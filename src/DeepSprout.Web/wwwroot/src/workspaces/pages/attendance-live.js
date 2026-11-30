@@ -1,6 +1,6 @@
 import * as u from '../ui.js';
 import {card,emptyState,esc,head,pill,stat,stats,tabs} from './institution/common.js';
-import {attendanceRequest,attendanceLabel,attendanceTime,sessionAttendancePath} from '../attendance-api.js';
+import {attendanceRequest,attendanceLabel,attendanceMethod,attendanceTime,sessionAttendancePath} from '../attendance-api.js';
 import {sessionMode,sessionWhen} from '../session-api.js';
 
 export const load = (role,id,view,session) => attendanceRequest('/'+role+'/'+encodeURIComponent(id)+
@@ -9,7 +9,6 @@ const area = role => role === 'Representative' ? 'organization' : 'supervisor';
 const routePath = (ctx,role,id,page,session) => (ctx.workspacePath || (path=>path))(
   area(role)+'/'+page+(session ? '/'+session : '')+'?initiative='+encodeURIComponent(id));
 const displayStatus = (status,excuse) => `<span class="ac-status is-${status === 'NotRecorded' ? 'none' : esc(status.toLowerCase())}">${esc(attendanceLabel(status,excuse))}</span>`;
-const methods = {QrScan:'QR check-in',BookingCode:'Typed code',OnlineRoster:'Online roster',ManualException:'Manual exception',Correction:'Correction'};
 
 export function summary(ctx,data,role,id) {
   if (!data) return '';
@@ -43,7 +42,7 @@ export function render(ctx,data,role,initiative,picker) {
         ${canVerify ? u.button('Validate QR or code','live-att-code',{},'button primary') : ''}`) : '')+
     card('Confirmed roster',roster.length ? u.table(['Participant','Mode','Attendance','Method','Actions'],roster.map(row=>({
       search:row.displayName,cells:[esc(row.displayName),esc(sessionMode(row.mode)),displayStatus(row.status,row.excuseStatus),
-        esc(methods[row.method] || row.method || '—'),rowActions(row,data)]
+        esc(attendanceMethod(row.method) || '—'),rowActions(row,data)]
     }))) : '<p>No confirmed registrations.</p>');
 }
 
@@ -82,14 +81,8 @@ export function action(action,target,ctx,data) {
   const request = (path,payload,method) => attendanceRequest(sessionAttendancePath(data.session.id)+path,payload,method);
   const finish = async () => { await ctx.render(); u.toast('Saved.'); };
   if (action === 'live-att-duty') return request('/duty/'+target.dataset.id,{active:target.dataset.active==='true'},'PUT').then(finish);
-  if (action === 'live-att-code') {
-    const camera = 'BarcodeDetector' in window && navigator.mediaDevices?.getUserMedia;
-    u.modal('Validate QR or code',u.field('credential','QR pass or typed code','','text',true,'maxlength="2048" autocomplete="off"')+
-      (camera ? '<button class="button quiet" type="button" data-start-camera>Scan with camera</button><video class="ac-scanner" muted playsinline hidden></video><p data-camera-error role="alert"></p>' : ''),
-      async values=>{ await request('/check-in',{credential:values.credential}); await finish(); },'Confirm check-in');
-    if (camera) bindCamera(document.getElementById('workspace-dialog'));
-    return;
-  }
+  if (action === 'live-att-code')
+    return checkInDialog(async values=>{ await request('/check-in',{credential:values.credential}); await finish(); });
   if (action === 'live-att-history') {
     const row = getRow();
     return u.modal('Attendance history',`<ol class="iw-history">${row.history.map(entry=>`<li>
@@ -116,6 +109,13 @@ export function action(action,target,ctx,data) {
         {decision:recommending ? values.decision : target.dataset.decision,reason:values.reason,version:row.version});
       await finish();
     },recommending ? 'Send recommendation' : 'Save final decision');
+}
+
+export function checkInDialog(save) {
+  const camera = 'BarcodeDetector' in window && navigator.mediaDevices?.getUserMedia;
+  u.modal('Validate QR or code',u.field('credential','QR pass or typed code','','text',true,'maxlength="2048" autocomplete="off"')+
+    (camera ? '<button class="button quiet" type="button" data-start-camera>Scan with camera</button><video class="ac-scanner" muted playsinline hidden></video><p data-camera-error role="alert"></p>' : ''),save,'Confirm check-in');
+  if (camera) bindCamera(document.getElementById('workspace-dialog'));
 }
 
 function bindCamera(dialog) {

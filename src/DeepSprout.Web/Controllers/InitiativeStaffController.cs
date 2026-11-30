@@ -18,8 +18,8 @@ namespace DeepSprout.Web.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/initiative-staff")]
-public sealed class InitiativeStaffController(
-    DeepSproutV5DbContext db, UserManager<ApplicationUser> users, TimeProvider clock) : ControllerBase
+public sealed partial class InitiativeStaffController(
+    DeepSproutV5DbContext db, UserManager<ApplicationUser> users, TimeProvider clock, OutdoorActivityBookings bookings) : ControllerBase
 {
     private const string Resource = "org.StaffAppointment";
     private const int SupervisorLimit = 3;
@@ -68,21 +68,22 @@ public sealed class InitiativeStaffController(
     }
 
     [HttpPost("owned/{initiativeId:guid}")]
-    public async Task<IActionResult> Invite(Guid initiativeId, InviteInput input, CancellationToken ct)
+    [HttpPost("{scope:regex(^outdoor$)}/owned/{initiativeId:guid}")]
+    public async Task<IActionResult> Invite(Guid initiativeId, InviteInput input, [FromRoute] string? scope, CancellationToken ct)
     {
         var email = input.Email.Trim();
-        if (!ValidRole(input.Role) || !new EmailAddressAttribute().IsValid(email))
+        if (!ValidRole(input.Role) || scope == "outdoor" && input.Role != "Supervisor" || !new EmailAddressAttribute().IsValid(email))
             return BadRequest("Choose Coach or Supervisor and enter a valid email address.");
         var normalizedEmail = users.NormalizeEmail(email);
         if (string.IsNullOrEmpty(normalizedEmail) || normalizedEmail.Length > 320) return BadRequest("Enter a valid email address.");
         if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-        var initiative = await LockOwned(initiativeId, actor, ct);
-        if (initiative is null) return NotFound();
+        var resource = await LockStaffResource(initiativeId, scope == "outdoor", actor, ct);
+        if (resource is null) return NotFound();
         var now = PersonalRecords.Now(clock);
-        if (!await Eligible(initiative.Id, now, ct)) return Conflict("This Initiative is closed for staff invitations.");
+        if (!await Eligible(resource, now, ct)) return Conflict("This resource is closed for staff invitations.");
 
-        var sameRole = Appointments(initiative.Id).Where(item => item.Role == input.Role);
+        var sameRole = Appointments(resource).Where(item => item.Role == input.Role);
         if (await sameRole.AnyAsync(item => item.Status == "Active" && (item.NormalizedEmail == normalizedEmail ||
                 db.Set<ApplicationUser>().Any(user => user.PersonId == item.PersonId && user.NormalizedEmail == normalizedEmail)), ct))
             return Conflict("This account already has an active appointment for that role.");
@@ -98,7 +99,8 @@ public sealed class InitiativeStaffController(
         var secret = RandomNumberGenerator.GetBytes(32);
         var appointment = new StaffAppointment
         {
-            InitiativeId = initiative.Id, Role = input.Role, Status = "Pending", NormalizedEmail = normalizedEmail,
+            InitiativeId = resource.Outdoor ? null : resource.Id, ExperienceId = resource.Outdoor ? resource.Id : null,
+            Role = input.Role, Status = "Pending", NormalizedEmail = normalizedEmail,
             TokenHash = SHA256.HashData(secret), ExpiresAtUtc = now.AddDays(7),
             InvitedByPersonId = actor, InvitedAtUtc = now, CreatedAtUtc = now
         };
@@ -112,16 +114,17 @@ public sealed class InitiativeStaffController(
     }
 
     [HttpPost("owned/{initiativeId:guid}/{id:guid}/{decision}")]
-    public async Task<IActionResult> EndAppointment(Guid initiativeId, Guid id, string decision, EndInput input, CancellationToken ct)
+    [HttpPost("{scope:regex(^outdoor$)}/owned/{initiativeId:guid}/{id:guid}/{decision}")]
+    public async Task<IActionResult> EndAppointment(Guid initiativeId, Guid id, string decision, EndInput input, [FromRoute] string? scope, CancellationToken ct)
     {
         if (decision is not ("cancel" or "revoke")) return NotFound();
         var reason = input.Reason?.Trim();
         if (decision == "revoke" && string.IsNullOrWhiteSpace(reason)) return BadRequest("Give a reason for revoking access.");
         if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-        var initiative = await LockOwned(initiativeId, actor, ct);
-        if (initiative is null) return NotFound();
-        var row = await Appointments(initiative.Id).SingleOrDefaultAsync(item => item.PublicId == id, ct);
+        var resource = await LockStaffResource(initiativeId, scope == "outdoor", actor, ct);
+        if (resource is null) return NotFound();
+        var row = await Appointments(resource).SingleOrDefaultAsync(item => item.PublicId == id, ct);
         if (row is null) return NotFound();
         var now = PersonalRecords.Now(clock);
         var target = decision == "cancel" ? "Cancelled" : "Revoked";
@@ -136,7 +139,8 @@ public sealed class InitiativeStaffController(
     }
 
     [HttpPost("invitation/{initiativeId:guid}/{id:guid}/{decision}")]
-    public async Task<IActionResult> Invitation(Guid initiativeId, Guid id, string decision, TokenInput input, CancellationToken ct)
+    [HttpPost("{scope:regex(^outdoor$)}/invitation/{initiativeId:guid}/{id:guid}/{decision}")]
+    public async Task<IActionResult> Invitation(Guid initiativeId, Guid id, string decision, TokenInput input, [FromRoute] string? scope, CancellationToken ct)
     {
         if (decision is not ("inspect" or "accept" or "decline")) return NotFound();
         var hash = TokenHash(input.Token);
@@ -145,9 +149,9 @@ public sealed class InitiativeStaffController(
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-            var initiative = await InitiativeTerms.Lock(db, initiativeId).AsNoTracking().SingleOrDefaultAsync(ct);
-            if (initiative is null) return NotFound();
-            var appointment = await Appointments(initiative.Id).SingleOrDefaultAsync(item => item.PublicId == id, ct);
+            var resource = await LockStaffResource(initiativeId, scope == "outdoor", null, ct);
+            if (resource is null) return NotFound();
+            var appointment = await Appointments(resource).SingleOrDefaultAsync(item => item.PublicId == id, ct);
             if (appointment?.TokenHash is null || !CryptographicOperations.FixedTimeEquals(hash, appointment.TokenHash))
                 return NotFound();
 
@@ -164,13 +168,15 @@ public sealed class InitiativeStaffController(
 
             var now = PersonalRecords.Now(clock);
             var status = EffectiveStatus(appointment, now);
-            var eligible = await Eligible(initiative.Id, now, ct);
+            var eligible = await Eligible(resource, now, ct);
             if (decision == "inspect")
             {
                 // The same verified recipient may see the invitation's final status after it was used.
-                var details = await InitiativeDisplay(initiative.Id, ct);
-                return Ok(new { initiativeId, appointment.Role, status, details.Title, details.Institution,
-                    canRespond = eligible && status == "Pending", canOpen = eligible && status == "Active" &&
+                var details = resource.Outdoor ? await OutdoorDisplay(resource.Id, ct) : await InitiativeDisplay(resource.Id, ct);
+                var canOpen = resource.Outdoor ? await AvailableOutdoor(resource.Id, ct) : eligible;
+                return Ok(new { initiativeId = resource.Outdoor ? (Guid?)null : initiativeId,
+                    activityId = resource.Outdoor ? initiativeId : (Guid?)null, appointment.Role, status, details.Title, details.Institution,
+                    canRespond = eligible && status == "Pending", canOpen = canOpen && status == "Active" &&
                         appointment.PersonId == account.PersonId && appointment.AcceptedAtUtc != null && appointment.EndedAtUtc == null,
                     expiresAtUtc = Utc(appointment.ExpiresAtUtc) });
             }
@@ -182,7 +188,7 @@ public sealed class InitiativeStaffController(
             }
             if (status != "Pending")
                 return Conflict($"This invitation is {status.ToLowerInvariant()}.");
-            if (!eligible) return Conflict("This Initiative is closed for staff invitations.");
+            if (!eligible) return Conflict("This resource is closed for staff invitations.");
             if (decision == "decline")
             {
                 appointment.PersonId = account.PersonId;
@@ -190,11 +196,11 @@ public sealed class InitiativeStaffController(
             }
             else
             {
-                var active = Appointments(initiative.Id).Where(item => item.Status == "Active" && item.Role == appointment.Role);
+                var active = Appointments(resource).Where(item => item.Status == "Active" && item.Role == appointment.Role);
                 if (await active.AnyAsync(item => item.PersonId == account.PersonId, ct))
                     return Conflict("You already have an active appointment for this role.");
                 // The Initiative lock keeps the count and activation together for all invitations to this Initiative.
-                if (appointment.Role == "Supervisor" && await active.CountAsync(ct) >= SupervisorLimit)
+                if (!resource.Outdoor && appointment.Role == "Supervisor" && await active.CountAsync(ct) >= SupervisorLimit)
                     return Conflict("This Initiative already has 3 active Supervisors. Try again if a slot opens before the link expires.");
                 appointment.PersonId = account.PersonId;
                 appointment.AcceptedAtUtc = now;
@@ -203,7 +209,8 @@ public sealed class InitiativeStaffController(
             }
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            return Ok(new { initiativeId, appointment.Role, appointment.Status });
+            return Ok(new { initiativeId = resource.Outdoor ? (Guid?)null : initiativeId,
+                activityId = resource.Outdoor ? initiativeId : (Guid?)null, appointment.Role, appointment.Status });
         }
         catch (DbUpdateConcurrencyException)
         {

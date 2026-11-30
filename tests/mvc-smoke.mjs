@@ -43,11 +43,11 @@ for (const { path: route, view } of routes) {
   if (route === 'admin.html') {
     assert.equal(response.status, 302, 'live Admin entry requires login');
     assert.match(response.headers.get('location') ?? '', /login\.html\?returnUrl=%2Fadmin\.html/i);
-    response = await fetch(new URL('/admin.html?demo=1', base), {redirect:'manual'});
-    if (response.status !== 200) {
-      assert.equal(response.status, 302, 'outside Development the query does not bypass login');
-      continue;
+    for (const flag of ['demo','legacy']) {
+      response = await fetch(new URL('/admin.html?'+flag+'=1', base), {redirect:'manual'});
+      assert.equal(response.status, 302, 'legacy Admin flags require login');
     }
+    continue;
   }
   if (protectedPage) {
     assert.equal(response.status, 302, route);
@@ -63,9 +63,6 @@ for (const { path: route, view } of routes) {
     assert.match(rendered, /method="post"/, route);
   } else {
     let expected = source;
-    if (route === 'admin.html') {
-      expected = expected.replace('data-community-auth="@(User.Identity?.IsAuthenticated.ToString())"', 'data-community-auth="False"');
-    }
     if (route === 'workspaces.html') {
       expected = expected.replace('data-community-account="@(User.Identity?.IsAuthenticated == true ? "signed-in" : "guest")"', 'data-community-account="guest"')
         .replace('data-community-admin="@(ViewData["CommunityAdmin"])"', 'data-community-admin=""')

@@ -33,6 +33,8 @@ if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("Configure ConnectionStrings:DeepSprout for the V5 SQL Server database.");
 builder.Services.AddDbContext<DeepSproutV5DbContext>(options => options.UseSqlServer(connectionString));
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<OutdoorActivityBookings>();
+builder.Services.AddHostedService<OutdoorActivityOfferWorker>();
 builder.Services.AddScoped<AttendanceQrService>();
 builder.Services.AddScoped<JwtTokenService>();
 builder.Services.AddScoped<PracticeCatalog>();

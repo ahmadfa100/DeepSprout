@@ -31,7 +31,7 @@
     cancelled: { label: 'Cancelled', icon: 'i-x' }
   };
 
-  // The browser bridge still serves the explicitly selected demo and Outdoor Activity previews.
+  // The browser bridge serves labelled previews. Live Outdoor Activity commands use the server.
   const Repo = () => window.DeepSproutRepo || null;
   const signedIn = document.body.dataset.exploreSignedIn === 'yes';
   const demoApplications = !signedIn || new URLSearchParams(location.search).get('account') === 'demo';
@@ -41,6 +41,33 @@
   let myApplications = [], applicationsError = '';
   let publishedSessions = [], mySessions = [], sessionHistoryError = '', sessionApi;
   let myAttendance = [], attendanceApi, attendanceError = '';
+  let publishedOutdoor = [], myOutdoor = {bookings:[],notices:[]}, outdoorApi, outdoorHistoryError = '', outdoorAttendanceDisplay;
+  const outdoorError = message => {
+    const node = $('ex-outdoor-error');
+    if (node) { node.textContent = message; node.hidden = !message; }
+  };
+  async function loadOutdoor() {
+    try {
+      outdoorApi ||= (await import('../../../workspaces/outdoor-api.js')).outdoorRequest;
+      publishedOutdoor = (await outdoorApi('/discover')).map(sqlOutdoor);
+      outdoorError('');
+    } catch (error) { outdoorError(error.message); }
+    if (signedIn && outdoorApi) {
+      try { myOutdoor = await outdoorApi('/mine'); outdoorHistoryError = ''; }
+      catch (error) { myOutdoor = {bookings:[],notices:[]}; outdoorHistoryError = error.message; }
+    }
+  }
+  function sqlOutdoor(row) {
+    const details = row.details || {};
+    const startDate = details.start || row.startsAtUtc?.slice(0,10);
+    const endDate = details.end || row.endsAtUtc?.slice(0,10);
+    return {...row,listing:'sql-outdoor',kind:'experience',kindLabel:row.kind === 'Experience' ? 'Outdoor Activity' : row.kind,
+      startDate,endDate,start:Account.parse(startDate),end:Account.parse(endDate),startTime:details.sessions?.[0]?.time || '',
+      mode:row.modes.length > 1 || row.modes[0] === 'Hybrid' ? 'hybrid' : row.modes[0] === 'Online' ? 'online' : 'in-person',
+      image:details.cover,imageAlt:details.coverAlt,summary:details.description};
+  }
+  const outdoorPrice = item => item.costKind === 'Paid' ? `${item.price} ${item.currency} · price disclosure` : 'Free';
+  const outdoorAvailability = item => ({Open:`${item.remaining} places left`,'Waiting list':'Full · waiting list open',Upcoming:'Bookings open soon',Full:'Full',Closed:'Bookings closed',Unavailable:'Online booking unavailable'})[item.window] || item.window;
   const sessionError = message => {
     const node = $('ex-session-error');
     if (node) { node.textContent = message; node.hidden = !message; }
@@ -127,6 +154,11 @@
   const APP_STATUS = {
     Pending: { label: 'Pending review', icon: 'i-hourglass', tone: 'pending' },
     Accepted: { label: 'Accepted', icon: 'i-check', tone: 'confirmed' },
+    Confirmed: { label: 'Confirmed', icon: 'i-check', tone: 'confirmed' },
+    ActivityRevised: { label: 'Activity updated', icon: 'i-info', tone: 'pending' },
+    ActivitySuspended: { label: 'Activity publication suspended', icon: 'i-info', tone: 'warning' },
+    ActivityRestored: { label: 'Activity publication restored', icon: 'i-info', tone: 'confirmed' },
+    BookingsClosed: { label: 'Booking window closed', icon: 'i-info', tone: 'pending' },
     Queued: { label: 'Waiting list', icon: 'i-clock', tone: 'waitlisted' },
     Offered: { label: 'Seat offered', icon: 'i-ticket', tone: 'offered' },
     Suspended: { label: 'Suspended', icon: 'i-info', tone: 'warning' },
@@ -192,7 +224,7 @@
   };
   // Live listings come from a verified Institution's published record. Fixture
   // listings are static preview samples and say so, whatever organiser they name.
-  const trust = item => item.listing==='outdoor' || item.listing==='live' ? '<span class="ex-trust is-demo">Browser demo</span>' : (['sql','sql-session'].includes(item.listing)
+  const trust = item => item.listing==='outdoor' || item.listing==='live' ? '<span class="ex-trust is-demo">Browser demo</span>' : (item.listing==='sql-outdoor' && !item.verified) ? '' : (['sql','sql-session','sql-outdoor'].includes(item.listing)
     ? `<span class="ex-trust is-verified is-live" title="Published by an Institution verified by DeepSprout">${icon('i-shield-check')}Verified institution</span>`
     : '<span class="ex-trust is-demo" title="Static sample listing in this preview — not a live record">Sample listing</span>');
   const statusChip = status => `<span class="ex-status" data-status="${status}">${icon(STATUS[status].icon)}${STATUS[status].label}</span>`;
@@ -209,14 +241,15 @@
 
   function cardHtml(item) {
     const isSession = item.listing === 'sql-session';
-    const place = isSession ? {text:item.registrationState === 'Full' ? 'Full' :
+    const isOutdoor = item.listing === 'sql-outdoor';
+    const place = isOutdoor ? {text:outdoorAvailability(item),full:['Full','Waiting list'].includes(item.window)} : isSession ? {text:item.registrationState === 'Full' ? 'Full' :
       sessionApi.modeSeats({...item,mode:item.sessionMode}),full:item.registrationState === 'Full'} :
       item.listing==='sql' ? {text:sqlAvailability(item),full:false} : item.listing==='outdoor' ? {text:!item.canBook?'Booking unavailable':`${item.remaining} places left${!item.remaining&&item.waitlist?' · waiting list':''}`,full:!item.remaining} : places(item);
     const sqlMine = item.listing === 'sql' ? myApplication(item.id) : null;
     const liveRegistration = isSession ? sessionRegistration(item.id) : null;
-    const mine = ['live','outdoor','sql','sql-session'].includes(item.listing) ? null : item.mine;
+    const mine = ['live','outdoor','sql','sql-session','sql-outdoor'].includes(item.listing) ? null : item.mine;
     // Listings without an approved photo get a calm kind-tinted art panel, never a stock image.
-    return `${item.image ? `<div class="ex-card-media"><img src="${root}${item.image}" alt="${esc(item.imageAlt || '')}" loading="lazy"></div>` : `<div class="ex-card-media is-art" data-kind="${esc(item.kind)}" aria-hidden="true"><span>${icon(KIND_ICON[item.kind])}</span></div>`}
+    return `${item.image ? `<div class="ex-card-media"><img src="${root}${esc(item.image)}" alt="${esc(item.imageAlt || '')}" loading="lazy"></div>` : `<div class="ex-card-media is-art" data-kind="${esc(item.kind)}" aria-hidden="true"><span>${icon(KIND_ICON[item.kind])}</span></div>`}
       <div class="ex-card-band"><span class="ex-kind">${icon(KIND_ICON[item.kind])}${esc(item.kindLabel)}</span>${trust(item)}</div>
       <div class="ex-card-body">
         <h3>${esc(item.title)}</h3>
@@ -225,12 +258,12 @@
           <li>${icon('i-calendar')}<span>${esc(when(item))}</span></li>
           <li>${icon(item.mode === 'online' ? 'i-globe' : item.mode === 'hybrid' ? 'i-compass' : 'i-pin')}<span>${esc(where(item))}</span></li>
           <li>${icon('i-users')}<span class="ex-places${place.full ? ' is-full' : ''}">${esc(place.text)}</span></li>
-          ${item.listing==='outdoor'?`<li>${icon('i-ticket')}<span>${esc(item.cost?.type==='Paid'?`${item.cost.price} ${item.cost.currency}`:'Free')}</span></li>`:''}
+          ${isOutdoor ? `<li>${icon('i-ticket')}<span>${esc(outdoorPrice(item))}</span></li>` : item.listing==='outdoor'?`<li>${icon('i-ticket')}<span>${esc(item.cost?.type==='Paid'?`${item.cost.price} ${item.cost.currency}`:'Free')}</span></li>`:''}
         </ul>
         <p class="ex-reveal">${esc(item.summary)}</p>
         <div class="ex-card-foot">
-          <button type="button" class="ex-card-link" data-open="${item.id}" ${isSession ? 'data-sql-session-link' : ''} aria-label="${esc(`View ${item.title}`)}">View details ${icon('i-arrow')}</button>
-          ${liveRegistration ? appChip(liveRegistration.status) : ''}${mine ? statusChip(mine.status) : ''}${sqlMine ? appChip(sqlMine.status) : ''}${['live','outdoor'].includes(item.listing) && item.mine ? appChip(item.mine.status) : ''}
+          <button type="button" class="ex-card-link" data-open="${item.id}" ${isSession ? 'data-sql-session-link' : ''} ${isOutdoor ? 'data-sql-outdoor-link' : ''} aria-label="${esc(`View ${item.title}`)}">View details ${icon('i-arrow')}</button>
+          ${isOutdoor && outdoorBooking(item.id) ? appChip(outdoorBooking(item.id).status) : ''}${liveRegistration ? appChip(liveRegistration.status) : ''}${mine ? statusChip(mine.status) : ''}${sqlMine ? appChip(sqlMine.status) : ''}${['live','outdoor'].includes(item.listing) && item.mine ? appChip(item.mine.status) : ''}
         </div>
       </div>`;
   }
@@ -242,7 +275,7 @@
   }
 
   function renderGrid() {
-    const items = [...publishedInitiatives, ...publishedSessions, ...outdoorPreviews(), ...account.listings()
+    const items = [...publishedInitiatives, ...publishedSessions, ...publishedOutdoor, ...outdoorPreviews(), ...account.listings()
       .filter(item => !item.past && (demoApplications || !['initiative','session'].includes(item.kind)))];
     const seen = new Set();
     items.forEach((item, index) => {
@@ -343,6 +376,7 @@
   /* -------------------------------------------------------- my registrations */
 
   function renderMine() {
+    renderOutdoorBookings();
     const list = $('ex-mine-list');
     const entries = account.allRegistrations().filter(entry => entry.listing && (demoApplications || !['initiative','session'].includes(entry.listing.kind)))
       .sort((a, b) => (a.status === 'cancelled') - (b.status === 'cancelled') || a.listing.startDate.localeCompare(b.listing.startDate));
@@ -378,10 +412,27 @@
   let draft = {};
 
   let sheetRequest = 0;
-  async function openSheet(id, origin, isSession = origin?.hasAttribute('data-sql-session-link')) {
+  async function openSheet(id, origin, isSession = origin?.hasAttribute('data-sql-session-link'),
+    isOutdoor = origin?.hasAttribute('data-sql-outdoor-link'), bookingId = origin?.dataset.booking) {
     const operation = ++sheetRequest;
     const fromSql = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
-    if (fromSql && isSession) {
+    if (fromSql && isOutdoor) {
+      try {
+        const data = await outdoorApi('/discover/'+encodeURIComponent(id));
+        if (operation !== sheetRequest) return;
+        const booking = bookingId ? data.bookings.find(row=>row.id === bookingId) : data.bookings[0];
+        let evidence, evidenceError;
+        if (booking) {
+          try {
+            outdoorAttendanceDisplay ||= await import('../../../workspaces/attendance-api.js');
+            evidence = await outdoorApi('/attendance/'+id+'/mine/'+booking.id);
+          } catch (error) { evidenceError = error.message; }
+        }
+        if (operation !== sheetRequest) return;
+        current = {...sqlOutdoor(data.activity),participation:data,bookingId,evidence,evidenceError};
+        history.replaceState(history.state,'','#experience='+id+(bookingId ? '&booking='+encodeURIComponent(bookingId) : ''));
+      } catch (error) { if (operation === sheetRequest) outdoorError(error.message); return; }
+    } else if (fromSql && isSession) {
       try {
         const details = await sessionApi.sessionRequest('/discover/'+encodeURIComponent(id));
         if (operation !== sheetRequest) return;
@@ -422,7 +473,7 @@
 
   function closeSheet() {
     sheetRequest++;
-    if (['sql','sql-session'].includes(current?.listing)) history.replaceState(history.state,'',location.pathname+location.search);
+    if (['sql','sql-session','sql-outdoor'].includes(current?.listing)) history.replaceState(history.state,'',location.pathname+location.search);
     const done = () => { sheet.close(); openedFrom?.focus?.(); };
     if (reduced()) { done(); return; }
     panel.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(24px)' }], { duration: 200, easing: 'ease-in' }).finished.then(done, done);
@@ -468,6 +519,7 @@
     `<li class="${index < stage ? 'is-done' : index === stage ? 'is-now' : ''}"${index === stage ? ' aria-current="step"' : ''}>${label}</li>`).join('')}</ol>`;
 
   function showDetail() {
+    if (current?.listing === 'sql-outdoor') { showSqlOutdoor(); return; }
     if (current?.listing === 'sql-session') { showSqlSession(); return; }
     if (current?.listing === 'sql') { showSqlInitiative(); return; }
     if (current?.listing === 'outdoor') { showActivityDetail(); return; }
@@ -493,7 +545,7 @@
     }
     view(frame({
       wrap: 'data-listing-view="detail"',
-      media: item.image ? { src: `${root}${item.image}`, alt: item.imageAlt } : null,
+      media: item.image ? { src: `${root}${esc(item.image)}`, alt: item.imageAlt } : null,
       kind: { icon: KIND_ICON[item.kind], label: item.kindLabel },
       badge: trust(item),
       title: item.title,
@@ -533,6 +585,7 @@
   }
 
   function sqlAvailability(item) {
+    if (item.status === 'Suspended') return 'Initiative publication suspended';
     return item.registration === 'Closed' ? 'Applications closed' :
       item.registration === 'Upcoming' ? 'Applications scheduled for '+fmtDay(item.registrationOpen) :
       item.seatsLeft ? `${item.seatsLeft} of ${item.capacity} student seats open` : 'All student seats are taken';
@@ -774,6 +827,137 @@
   }
 
   /* Outdoor Activity views read the same booking records as the organizing Institution and its Supervisors. */
+  const outdoorBooking = id => myOutdoor.bookings.find(row=>row.activityId === id)?.booking;
+  const outdoorMode = mode => ({InPerson:'In person',Online:'Online',Hybrid:'In person and online'})[mode] || mode;
+  const outdoorTime = (iso, zone = 'Asia/Amman') => iso ?
+    new Date(iso).toLocaleString('en-GB',{timeZone:zone,dateStyle:'medium',timeStyle:'short'})+' · '+zone : '';
+
+  function renderOutdoorBookings() {
+    const list = $('ex-outdoor-bookings'), notices = $('ex-outdoor-notices');
+    if (!list || !notices) return;
+    const button = (id,booking,label) => `<button type="button" class="ex-card-link" data-open="${esc(id)}"
+      data-sql-outdoor-link data-booking="${esc(booking)}">${esc(label)}</button>`;
+    list.innerHTML = myOutdoor.bookings.map(({activityId,name,title,booking,activityStatus})=>
+      `<li class="ex-mine-item" data-live-booking="${esc(booking.id)}"><div><strong>${esc(title)}</strong><small>${esc(name)}
+        ${activityStatus === 'Suspended' ? ' · Activity publication suspended' : ''}
+        ${booking.canDecline ? ' · Held until '+esc(outdoorTime(booking.offerExpiresAtUtc)) : ''}</small></div>
+        <div class="ex-mine-actions">${appChip(booking.status)}${button(activityId,booking.id,'View booking')}</div></li>`).join('') ||
+      (outdoorHistoryError ? `<li class="ex-error" role="alert">${esc(outdoorHistoryError)}</li>` :
+        `<li class="ex-mine-empty">${signedIn ? 'Your Outdoor Activity bookings and waiting-list places appear here.' : 'Sign in to view your bookings.'}</li>`);
+    notices.innerHTML = myOutdoor.notices.length ? `<details><summary>Booking notices</summary><ol class="ex-mine-list">
+      ${myOutdoor.notices.map(notice=>`<li class="ex-mine-item"><div><strong>${esc(notice.title)}</strong>
+        <small>${esc(outdoorTime(notice.createdAtUtc))}</small></div><div class="ex-mine-actions">
+        ${appChip(notice.templateCode.split('.').at(-1))}
+        ${button(notice.activityId,notice.bookingId,'Open booking')}</div></li>`).join('')}</ol></details>` : '';
+  }
+
+  function outdoorEvidence(item) {
+    if (item.evidenceError) return section('Attendance',`<p class="ex-error" role="alert">${esc(item.evidenceError)}</p>`);
+    const evidence = item.evidence;
+    if (!evidence || evidence.status !== 'Confirmed' && !evidence.sessions.length) return '';
+    const rows = evidence.sessions.map(row=>`<li data-outdoor-attendance="${esc(row.sessionId)}">
+      <strong>${esc(row.title)}</strong><p><span>${esc(row.available ? outdoorAttendanceDisplay.attendanceLabel(row.status) :
+        'Verification unavailable')}</span>${row.available && row.needsSupervisor && row.status === 'NotRecorded' ? ' · Needs Supervisor' : ''}
+      ${row.method ? ' · '+esc(outdoorAttendanceDisplay.attendanceMethod(row.method)) : ''}</p>
+      ${row.available && row.mode === 'InPerson' && row.status === 'NotRecorded' ?
+        `<p>Check-in opens ${esc(outdoorTime(row.opensAtUtc,row.timeZoneId))} and closes ${esc(outdoorTime(row.closesAtUtc,row.timeZoneId))}.</p>` : ''}
+      ${row.canIssue ? '<button type="button" class="ex-button is-quiet" data-outdoor-pass>Show check-in pass</button><div data-outdoor-pass-result></div>' : ''}
+      <p class="ex-error" data-outdoor-pass-error role="alert" hidden></p></li>`).join('');
+    return section('Attendance',rows ? `<ul class="exd-list">${rows}</ul>` : '<p>Attendance verification is unavailable for this schedule.</p>')+
+      (evidence.isCamp ? section('Camp completion',`<p>${esc(({Completed:'Verified completion',NotMet:'Criteria not met',
+        Pending:'Pending verification',Unavailable:'Verification unavailable'})[evidence.completion])}</p>
+        ${evidence.birdhousePending ? '<p>Birdhouse reward pending policy approval.</p>' : ''}`) : '');
+  }
+
+  function showSqlOutdoor() {
+    const item = current, data = item.participation, details = item.details || {};
+    const booking = item.bookingId ? data.bookings.find(row=>row.id === item.bookingId) : data.bookings[0];
+    const active = data.bookings.some(row=>['Pending','Queued','Offered','Confirmed'].includes(row.status));
+    const wait = item.window === 'Waiting list';
+    const cost = outdoorPrice(item);
+    const scheduled = (details.sessions || []).map(row=>`<li><span class="exd-when">${esc(fmtDay(row.date))} ·
+      ${esc(row.time)}–${esc(row.endTime)}</span><strong>${esc(row.title)}</strong><small>${esc(row.format)}</small></li>`).join('');
+    const form = data.canParticipate && !item.bookingId && !active && (item.window === 'Open' || wait) ?
+      `<form class="ex-form" data-live-outdoor-book data-request-id="${crypto.randomUUID()}">
+        <h3>${wait ? 'Join the waiting list' : 'Book a place'}</h3>
+        ${item.minAge > 0 || item.maxAge != null ? '<label class="ex-field">Your age (self-reported)<input name="age" type="number" min="1" max="120" required></label>' : ''}
+        <label class="ex-field">Participation mode<select name="mode">${item.modes.map(mode=>
+          `<option value="${esc(mode)}">${esc(outdoorMode(mode))}</option>`).join('')}</select></label>
+        <label class="ex-consent"><input name="eligibility" type="checkbox" required><span>I meet the published eligibility requirements.</span></label>
+        <label class="ex-consent"><input name="consent" type="checkbox" required><span>${esc(details.consent)}</span></label>
+        ${item.costKind === 'Paid' ? `<label class="ex-consent"><input name="price" type="checkbox" required><span>I acknowledge the price of ${esc(item.price)} ${esc(item.currency)}.</span></label>` : ''}
+        <button class="ex-button" type="submit">${wait ? 'Join waiting list' : 'Confirm booking'}</button></form>` : '';
+    const bookingView = booking ? `<section class="exd-booking" data-activity-booking="${esc(booking.id)}">
+      <p class="exd-booking-head"><span>Your booking</span>${appChip(booking.status)}</p>
+      <p class="exd-ref-line">Booking reference <strong class="ex-code">${esc(booking.id)}</strong></p>
+      <details class="exd-terms"><summary>Agreed terms · version ${esc(booking.revisionNo)}</summary>
+        <p>${esc(booking.consent || '')}</p><p>${esc(booking.cancellationPolicyRef || '')}</p><p>${esc(outdoorPrice(booking))}</p></details>
+      ${booking.canDecline ? `<div class="exd-offer"><p>Your seat is held until ${esc(outdoorTime(booking.offerExpiresAtUtc,item.timeZoneId))}.</p>
+        ${booking.canAccept ? '<button class="ex-button" type="button" data-live-outdoor-action="accept">Accept seat offer</button>' : ''}
+        <button class="ex-button is-quiet" type="button" data-live-outdoor-action="decline">Decline offer</button></div>` : ''}
+      ${booking.canCancel && !booking.canDecline ? `<button class="ex-button is-quiet" type="button" data-live-outdoor-action="cancel">${booking.status === 'Queued' ? 'Leave waiting list' : 'Cancel booking'}</button>` : ''}
+      ${booking.cancelReason ? `<p>${esc(booking.cancelReason)}</p>` : ''}</section>` :
+      item.bookingId ? '<p>This booking is unavailable to your account.</p>' : '';
+    view(frame({wrap:'data-sql-outdoor="'+esc(item.id)+'"',kind:{icon:'i-tent',label:item.kindLabel},badge:trust(item),
+      title:item.title,by:'Organized by <strong>'+esc(item.organizer)+'</strong>',summary:item.summary,
+      facts:[['When',esc(when(item)+' · '+item.timeZoneId),'i-calendar'],['Where',esc(where(item)),'i-pin'],
+        ['Availability',esc(outdoorAvailability(item)),'i-users'],['Price',esc(cost),'i-ticket']],
+      sections:[
+        scheduled ? section('Schedule',`<ol class="exd-timeline">${scheduled}</ol>`) : '',
+        section('Eligibility and consent',`<p>${esc(details.eligibility || item.audienceCode)}</p>
+          <p>${esc(details.consent || '')}</p>${details.conditions ? `<p>${esc(details.conditions)}</p>` : ''}
+          ${item.minAge > 0 || item.maxAge != null ? `<p>Eligible ages ${esc(item.minAge || 0)}–${esc(item.maxAge ?? 'any')}</p>` : ''}`),
+        section('Safety and logistics',`<p>${esc(details.safety || '')}</p><p>${esc(details.contact || '')}</p>
+          <p>${esc([details.meetingPoint,details.address,details.transport,details.accessibility].filter(Boolean).join(' · '))}</p>`),
+        section('Booking terms',`<p>${esc(item.cancellationPolicyRef || '')}</p>
+          ${item.window === 'Upcoming' && item.bookingOpensAtUtc ? `<p>Booking opens ${esc(outdoorTime(item.bookingOpensAtUtc,item.timeZoneId))}</p>` : ''}
+          ${item.bookingClosesAtUtc ? `<p>Booking closes ${esc(outdoorTime(item.bookingClosesAtUtc,item.timeZoneId))}</p>` : ''}
+          ${item.cancellationReason ? `<p>${esc(item.cancellationReason)}</p>` : ''}`),
+        outdoorEvidence(item)
+      ],action:bookingView+form+(!signedIn ? signInNote() : !data.canParticipate ? '<p>Individual access is required to book.</p>' : '')+
+        '<p class="ex-error" data-live-outdoor-error role="alert" hidden></p>'}));
+    body.querySelectorAll('[data-outdoor-pass]').forEach(button=>button.addEventListener('click',async ()=>{
+      const row = button.closest('[data-outdoor-attendance]');
+      const error = row.querySelector('[data-outdoor-pass-error]');
+      error.hidden = true;
+      button.disabled = true;
+      try {
+        const sessionId = row.dataset.outdoorAttendance;
+        const result = await outdoorApi('/attendance/'+item.id+'/sessions/'+sessionId+'/bookings/'+booking.id+'/pass','POST');
+        body.querySelectorAll('[data-outdoor-pass-result]').forEach(panel=>{ panel.innerHTML = ''; });
+        row.querySelector('[data-outdoor-pass-result]').innerHTML = outdoorAttendanceDisplay.attendancePass(result);
+      } catch (failure) { error.textContent = failure.message; error.hidden = false; }
+      finally { button.disabled = false; }
+    }));
+    body.querySelector('[data-live-outdoor-book]')?.addEventListener('submit',event=>{
+      event.preventDefault();
+      const f = event.currentTarget;
+      changeOutdoor(f.querySelector('button'),item,'/bookings',{
+        requestId:f.dataset.requestId,revision:item.revision,mode:f.elements.mode.value,
+        age:f.elements.age ? Number(f.elements.age.value) : null,eligibility:f.elements.eligibility.checked,
+        consent:f.elements.consent.checked,joinWaitingList:wait,priceAcknowledged:!!f.elements.price?.checked
+      });
+    });
+    body.querySelectorAll('[data-live-outdoor-action]').forEach(button=>button.addEventListener('click',()=>
+      changeOutdoor(button,item,'/bookings/'+booking.id+'/'+button.dataset.liveOutdoorAction)));
+  }
+
+  async function changeOutdoor(button,item,path,payload) {
+    button.closest('.ex-form, .exd-booking').inert = true;
+    let message = '';
+    try { await outdoorApi('/'+item.id+path,'POST',payload); }
+    catch (error) { message = error.message; }
+    finally { button.closest('.ex-form, .exd-booking').inert = false; }
+    await loadOutdoor();
+    renderGrid();
+    renderMine();
+    if (sheet.open && current === item) {
+      await openSheet(item.id,null,false,true,item.bookingId);
+      const alert = body.querySelector('[data-live-outdoor-error]');
+      if (alert && message) { alert.textContent = message; alert.hidden = false; }
+    }
+  }
+
   function activityRegistrations(){
     const r=Repo(),me=r?.me();if(!me)return '';
     return r.selectors.myActivityBookings(r.read(),me.id).map(b=>`<li class="ex-mine-item" data-booking-id="${esc(b.id)}"><div><strong>${esc(b.experience.title)}</strong><small>${esc(b.experience.organizer)} · ${esc(b.id)} · ${esc(b.status)}</small></div><div class="ex-mine-actions">${appChip(b.status)}<button class="ex-card-link" data-open="${esc(b.experienceId)}">View booking</button></div></li>`).join('');
@@ -856,7 +1040,7 @@
     const policies = [['Admission', item.policies.admission], ['Waiting list', item.waitlist ? item.offerManual ? 'Seats are offered in order. The institution decides when an unaccepted offer ends.' : `Seats are offered in order and held for ${item.offerHours} hours.` : 'No waiting list.'], ['Withdrawal', item.withdrawal], ['Attendance', item.policies.attendance], ['Excuses', item.policies.excuse], ['Conduct', item.policies.discipline], ['Privacy', item.policies.privacy], ['Notices', item.policies.notifications]].filter(([, v]) => v);
     view(frame({
       wrap: 'data-live-view="detail"',
-      media: item.image ? { src: `${root}${item.image}`, alt: item.imageAlt } : null,
+      media: item.image ? { src: `${root}${esc(item.image)}`, alt: item.imageAlt } : null,
       kind: { icon: 'i-flag', label: `Initiative · ${item.topic}` },
       badge: trust(item),
       title: item.title,
@@ -1128,10 +1312,11 @@
             <div><p class="ex-eyebrow">${esc(a.organizer)}</p><h3>${esc(a.title)}</h3><small>Application <strong class="ex-code">${esc(applicationCode(a.id))}</strong> · applied ${esc(fmtWhen(a.submittedAtUtc))}</small></div>
             <div class="ex-initiative-status">${appChip(a.status)}</div>
           </header>
+          ${a.initiativeStatus === 'Suspended' ? '<p class="ex-muted">Initiative publication suspended</p>' : ''}
           ${flash.has(a.id) ? `<p class="ex-flash" role="status">${icon('i-check')}${esc(flash.get(a.id))}</p>` : ''}
           <div class="ex-sheet-actions">
             <button type="button" class="ex-card-link" data-open="${esc(a.initiativeId)}">View Initiative</button>
-            ${a.status === 'Accepted' ? `<a class="ex-card-link" href="/workspaces.html?partner=live#/student/dashboard?initiative=${esc(a.initiativeId)}">Open Student workspace</a>` : ''}
+            ${a.status === 'Accepted' && a.operational ? `<a class="ex-card-link" href="/workspaces.html?partner=live#/student/dashboard?initiative=${esc(a.initiativeId)}">Open Student workspace</a>` : ''}
             ${a.canWithdraw ? `<button type="button" class="ex-button is-danger ex-small" data-sql-withdraw="${esc(a.id)}">Withdraw application</button>` : ''}
           </div>
           ${a.status === 'Accepted' ? initiativeSessions(a.initiativeId) : ''}
@@ -1162,7 +1347,7 @@
       const open = openDetails.has(a.id) || entries.length === 1 || a.status === 'Offered';
       return `<article class="ex-initiative${live ? '' : ' is-ended'}" data-admission="${a.id}">
         <header class="ex-initiative-head">
-          ${item.image ? `<img src="${root}${item.image}" alt="" loading="lazy">` : `<span class="ex-initiative-mark">${icon('i-flag')}</span>`}
+          ${item.image ? `<img src="${root}${esc(item.image)}" alt="" loading="lazy">` : `<span class="ex-initiative-mark">${icon('i-flag')}</span>`}
           <div><p class="ex-eyebrow">${esc(item.organizer)}</p><h3>${esc(item.title)}</h3><small>Application <strong class="ex-code">${esc(a.code)}</strong> · applied ${esc(fmt.date(Account.parse(a.created.slice(0, 10)), { year: true }))}</small></div>
           <div class="ex-initiative-status">${appChip(a.status)}${item.status !== 'Published' && item.status !== 'Completed' ? `<span class="ex-status" data-status="warning">Initiative ${esc(item.status.toLowerCase())}</span>` : ''}</div>
         </header>
@@ -1314,7 +1499,7 @@
 
   const loadCatalog = () => requestInitiatives().then(items=>{ publishedInitiatives=items.map(sqlItem); initiativeError(''); })
     .catch(error=>initiativeError(error.message));
-  Promise.all([Account.load(),loadCatalog(),loadMyApplications(),loadSessions().then(loadMySessions)]).then(([loaded]) => {
+  Promise.all([Account.load(),loadCatalog(),loadMyApplications(),loadSessions().then(loadMySessions),loadOutdoor()]).then(([loaded]) => {
     account = loaded;
     renderGrid();
     renderMine();
@@ -1325,7 +1510,8 @@
     const requestedSession = requested.get('session');
     if (requestedSession && /^[0-9a-f-]{36}$/i.test(requestedSession)) openSheet(requestedSession,null,true);
     const requestedExperience=requested.get('experience');
-    if(requestedExperience)openSheet(requestedExperience);
+    if (requestedExperience) openSheet(requestedExperience,null,false,/^[0-9a-f-]{36}$/i.test(requestedExperience),requested.get('booking'));
+    if (location.hash === '#my-bookings') $('my-bookings').scrollIntoView({ block: 'start' });
     if (location.hash === '#my-registrations') $('my-registrations').scrollIntoView({ block: 'start' });
     if (location.hash === '#my-initiatives') $('my-initiatives').scrollIntoView({ block: 'start' });
     // Notification links open a live quiz directly: explore.html#competition=<id>

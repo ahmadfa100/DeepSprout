@@ -5,6 +5,8 @@ export const sessionAttendancePath = id => '/sessions/'+encodeURIComponent(id);
 export const attendanceLabel = (status,excuse) => status === 'Absent' && excuse === 'Accepted' ? 'Excused Absence' :
   status === 'NotRecorded' ? 'Not Recorded' : status;
 export const attendanceTime = value => new Date(value).toLocaleString();
+export const attendanceMethod = method => ({QrScan:'QR check-in',BookingCode:'Typed code',OnlineRoster:'Online roster',
+  ManualException:'Manual exception',Correction:'Correction'})[method] || method;
 const escape = value => String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const qr = payload => {
   if (!window.qrcode) return '';
@@ -13,6 +15,12 @@ const qr = payload => {
   code.make();
   return code.createSvgTag({cellSize:4,margin:12,scalable:true});
 };
+
+export function attendancePass(result) {
+  return `<div class="ac-qr-box"><div role="img" aria-label="Check-in QR pass">${qr(result.qrPayload)}</div></div>
+    <p>Typed check-in code: <strong data-typed-attendance-code>${escape(result.code)}</strong></p>
+    <p>Expires ${escape(attendanceTime(result.expiresAtUtc))}. Show this pass to your Supervisor.</p>`;
+}
 
 export function participantAttendance(row,buttonClass) {
   if (!row || row.registrationStatus === 'Cancelled' && row.status === 'NotRecorded') return '';
@@ -45,9 +53,7 @@ export function bindParticipantAttendance(host,row,onChanged) {
   host.querySelector('[data-issue-attendance]')?.addEventListener('click',event=>run(event.currentTarget,async ()=>{
     const result = await attendanceRequest(sessionAttendancePath(row.sessionId)+'/pass',{});
     const pass = host.querySelector('[data-attendance-pass]');
-    pass.innerHTML = `<div class="ac-qr-box"><div role="img" aria-label="Check-in QR pass">${qr(result.qrPayload)}</div></div>
-      <p>Typed check-in code: <strong data-typed-attendance-code>${escape(result.code)}</strong></p>
-      <p>Expires ${escape(attendanceTime(result.expiresAtUtc))}. Show this pass to your Supervisor.</p>`;
+    pass.innerHTML = attendancePass(result);
   }));
   host.querySelector('[data-attendance-excuse]')?.addEventListener('submit',event=>{
     event.preventDefault();

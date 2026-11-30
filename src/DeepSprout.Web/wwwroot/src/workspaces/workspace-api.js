@@ -8,6 +8,7 @@ export async function workspaceRequest(path, payload, method = payload === undef
   }
   const response = await fetch(path,{cache:'no-store',headers,method,
     body:payload === undefined ? undefined : JSON.stringify(payload)});
+  if (response.status === 204) return null;
   if (response.ok) return response.json();
   if (response.status === 401) throw new Error('Sign in again to continue.');
   if (response.status === 404) throw new Error('This record or Initiative is unavailable to your account.');
@@ -18,5 +19,6 @@ export async function workspaceRequest(path, payload, method = payload === undef
     if (typeof problem === 'string') throw new Error(problem);
     if (problem.errors) throw new Error(Object.values(problem.errors).flat().join(' '));
   }
+  if (response.status === 403) throw new Error('This action is unavailable to your account.');
   throw new Error('The record could not be loaded or saved. Try again.');
 }

@@ -9,7 +9,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DeepSprout.Web.Services;
 
-public sealed class AttendanceQrService(DeepSproutV5DbContext db, IDataProtectionProvider protection, TimeProvider clock)
+public sealed partial class AttendanceQrService(DeepSproutV5DbContext db, IDataProtectionProvider protection, TimeProvider clock,
+    OutdoorActivityBookings outdoorBookings)
 {
     private const string Prefix = "DSQR2.";
     internal const string Resource = "session.Attendance";
@@ -30,18 +31,11 @@ public sealed class AttendanceQrService(DeepSproutV5DbContext db, IDataProtectio
         if (!InitiativeSessions.Allows(session.Mode, "InPerson") ||
             await db.Attendance.AnyAsync(row => row.SessionId == session.Id && row.PersonId == actor && row.Status != "NotRecorded", ct))
             throw new AttendanceQrException("A check-in pass is unavailable for this registration.");
-        var windowEnd = new DateTimeOffset(WindowEnd(session), TimeSpan.Zero);
-        var expires = now.AddMinutes(15);
-        if (expires > windowEnd) expires = windowEnd;
-        expires = DateTimeOffset.FromUnixTimeSeconds(expires.ToUnixTimeSeconds());
-        if (expires <= now) throw new AttendanceQrException("The check-in window has closed.");
-
-        var code = AttendanceQrCode.Create(expires);
-        registration.CredentialHash = AttendanceQrCode.Hash(code, now);
-        var payload = _protector.Protect($"{sessionId:N}|{code}", expires);
+        var pass = CreatePass(sessionId, WindowEnd(session), now);
+        registration.CredentialHash = AttendanceQrCode.Hash(pass.Code, now);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new AttendancePass(Prefix + payload, code, expires);
+        return pass;
     }
 
     public async Task<AttendanceCheckIn> CheckInAsync(Guid sessionId, long actor, string credential, CancellationToken ct = default)
@@ -54,21 +48,7 @@ public sealed class AttendanceQrService(DeepSproutV5DbContext db, IDataProtectio
         await EnsureCheckIn(session, now.UtcDateTime, ct);
         if (!InitiativeSessions.Allows(session.Mode, "InPerson"))
             throw new AttendanceQrException("This session uses online roster verification.");
-        var code = credential.Trim();
-        var method = "BookingCode";
-        if (code.StartsWith(Prefix, StringComparison.Ordinal))
-        {
-            try
-            {
-                var parts = _protector.Unprotect(code[Prefix.Length..]).Split('|', 2);
-                if (parts.Length != 2 || parts[0] != sessionId.ToString("N"))
-                    throw new AttendanceQrException("This QR pass belongs to another session.");
-                code = parts[1];
-                method = "QrScan";
-            }
-            catch (CryptographicException) { throw new AttendanceQrException("This QR pass is invalid or has expired."); }
-        }
-        var hash = AttendanceQrCode.Hash(code, now);
+        var (hash, method) = ReadPass(sessionId, credential, now);
         var candidates = await db.SessionRegistration.Where(row => row.SessionId == session.Id && row.Status == "Confirmed" &&
             row.Mode == "InPerson" && row.CredentialHash != null).ToListAsync(ct);
         var registration = candidates.SingleOrDefault(row => CryptographicOperations.FixedTimeEquals(row.CredentialHash!, hash));
@@ -99,32 +79,10 @@ public sealed class AttendanceQrService(DeepSproutV5DbContext db, IDataProtectio
         var entry = await Existing(session, registration, ct);
         if (command == "Correct")
         {
-            if (entry is null || version != InitiativeWork.Version(entry.RowVersion))
-                throw new AttendanceQrException("Attendance changed. Reload it before correcting.");
-            if (status == entry.Status) throw new AttendanceQrException("Choose a different factual status.");
             if (registration.PersonId == actor) throw new AttendanceQrException("A Supervisor cannot verify their own attendance.", 403);
         }
-        else
-        {
-            await RequireParticipant(session, registration, actor, ct);
-            if (entry is not null && entry.Status != "NotRecorded")
-                throw new AttendanceQrException("Attendance already exists. Use a correction.");
-            if (entry is not null && version != InitiativeWork.Version(entry.RowVersion))
-                throw new AttendanceQrException("Attendance changed. Reload it before recording.");
-        }
-        if (status == "Absent" && now < WindowEnd(session))
-            throw new AttendanceQrException("An absence can be recorded after the check-in window closes.");
-        if (command == "Online")
-        {
-            if (registration.Mode != "Online" || status == "NotRecorded")
-                throw new AttendanceQrException("Online roster verification requires an online registration.", 400);
-            if (status != "Absent" && (now < WindowStart(session) || now >= WindowEnd(session)))
-                throw new AttendanceQrException("Use a reasoned manual exception outside the check-in window.");
-        }
-        else if (string.IsNullOrWhiteSpace(reason) || status != "NotRecorded" && now < session.StartsAtUtc)
-            throw new AttendanceQrException("Enter a reason and wait until this session has started.", 400);
-        if (command != "Correct" && status == "NotRecorded")
-            throw new AttendanceQrException("Not Recorded is available as a factual correction.", 400);
+        else await RequireParticipant(session, registration, actor, ct);
+        ValidateRecording(session, registration.Mode, entry, status, command, reason, version, now);
         if (command == "Online" && entry is not null && string.IsNullOrWhiteSpace(reason))
             reason = "Verified against the online roster.";
         var method = command switch { "Online" => "OnlineRoster", "Correct" => "Correction", _ => "ManualException" };
@@ -174,6 +132,26 @@ public sealed class AttendanceQrService(DeepSproutV5DbContext db, IDataProtectio
     internal static DateTime WindowStart(Session session) => session.StartsAtUtc.AddMinutes(-session.CheckInBeforeMinutes);
     internal static DateTime WindowEnd(Session session) => session.EndsAtUtc.AddMinutes(session.CheckInAfterMinutes);
 
+    internal static async Task SetDuty(DeepSproutV5DbContext db, Session session, StaffAppointment appointment,
+        long actor, bool active, DateTime now, CancellationToken ct)
+    {
+        var duty = await db.Set<SessionDuty>().SingleOrDefaultAsync(row => row.SessionId == session.Id &&
+            row.StaffAppointmentId == appointment.Id && row.Status == "Active" && row.RevokedAtUtc == null, ct);
+        if (active == (duty is not null)) return;
+        if (active)
+            db.Add(new SessionDuty { SessionId = session.Id, StaffAppointmentId = appointment.Id, Status = "Active",
+                AssignedByPersonId = actor, AssignedAtUtc = now, CreatedAtUtc = now });
+        else
+        {
+            duty!.Status = "Revoked";
+            duty.RevokedAtUtc = now;
+        }
+        InitiativeWork.Audit(db, "session.Session", session.Id, actor, "Representative",
+            active ? "SessionDutyAssigned" : "SessionDutyEnded", null, active ? "Active" : "Revoked", null,
+            now, new { appointmentId = appointment.PublicId });
+        await db.SaveChangesAsync(ct);
+    }
+
     private async Task RequireDuty(Session session, long actor, DateTime now, CancellationToken ct)
     {
         if (!await Supervisors(session.InitiativeId, now).AnyAsync(row => row.PersonId == actor, ct))
@@ -208,21 +186,37 @@ public sealed class AttendanceQrService(DeepSproutV5DbContext db, IDataProtectio
     private async Task<AttendanceCheckIn> Save(Session session, SessionRegistration registration, Attendance? entry,
         long actor, string status, string method, string? reason, DateTime now, CancellationToken ct)
     {
-        var previous = entry is null ? null : new { entry.Status, entry.Method, entry.MethodReason, entry.RecordedByPersonId, entry.RecordedAtUtc };
+        registration.CredentialHash = null;
+        return await SaveFact(session, registration.PersonId, registration.Id, null, entry, actor, status, method, reason,
+            now, registration.PublicId, null, ct);
+    }
+
+    private async Task<AttendanceCheckIn> SaveFact(Session session, long personId, long? registrationId, long? bookingId, Attendance? entry,
+        long actor, string status, string method, string? reason, DateTime now, Guid sourceId, Guid? activityId, CancellationToken ct)
+    {
+        var previous = entry is null ? null : new { entry.Status, entry.Method, entry.MethodReason, entry.RecordedByPersonId,
+            entry.RecordedAtUtc, entry.OutcomeCode, entry.OutcomeNotes };
         if (entry is null)
         {
-            entry = new Attendance { SessionId = session.Id, RegistrationId = registration.Id, PersonId = registration.PersonId, CreatedAtUtc = now };
+            entry = new Attendance { SessionId = session.Id, RegistrationId = registrationId, BookingId = bookingId,
+                PersonId = personId, CreatedAtUtc = now };
             db.Add(entry);
+        }
+        if (bookingId != null && entry.Status != status)
+        {
+            entry.OutcomeCode = null;
+            entry.OutcomeNotes = null;
         }
         entry.Status = status;
         entry.Method = method;
         entry.MethodReason = reason;
         entry.RecordedByPersonId = actor;
         entry.RecordedAtUtc = now;
-        registration.CredentialHash = null;
         await db.SaveChangesAsync(ct);
         InitiativeWork.Audit(db, Resource, entry.Id, actor, "Supervisor", previous is null ? "AttendanceRecorded" : "AttendanceCorrected",
-            previous?.Status, status, reason, now, new { sessionId = session.PublicId, registrationId = registration.PublicId, method, previous });
+            previous?.Status, status, reason, now, new { sessionId = session.PublicId, activityId,
+                registrationId = bookingId is null ? sourceId : (Guid?)null, bookingId = bookingId is not null ? sourceId : (Guid?)null,
+                method, previous });
         await db.SaveChangesAsync(ct);
         return new AttendanceCheckIn(status, InitiativeWork.Version(entry.RowVersion));
     }
@@ -248,7 +242,7 @@ internal static class AttendanceQrCode
         return $"DS-{new string(letters[..5])}-{new string(letters[5..10])}-{new string(letters[10..15])}-{new string(letters[15..])}-{expires.ToUnixTimeSeconds():D12}";
     }
 
-    internal static byte[] Hash(string code, DateTimeOffset now)
+    internal static byte[] Hash(string code, DateTimeOffset now, Guid? outdoorSession = null)
     {
         var normalized = code.Trim().ToUpperInvariant().Replace("-", "").Replace(" ", "");
         if (normalized.Length != 34 || !normalized.StartsWith("DS", StringComparison.Ordinal) ||
@@ -256,7 +250,8 @@ internal static class AttendanceQrCode
             !long.TryParse(normalized[22..], NumberStyles.None, CultureInfo.InvariantCulture, out var expires))
             throw new AttendanceQrException("Enter a valid DeepSprout check-in code.", 400);
         if (expires <= now.ToUnixTimeSeconds()) throw new AttendanceQrException("This check-in code has expired.");
-        // The stored hash binds both the random secret and expiry to this registration.
-        return SHA256.HashData(Encoding.ASCII.GetBytes(normalized));
+        // Outdoor bookings cover several sessions, so their one stored hash also binds the specific session.
+        var value = outdoorSession is { } session ? $"{session:N}|{normalized}" : normalized;
+        return SHA256.HashData(Encoding.ASCII.GetBytes(value));
     }
 }

@@ -361,6 +361,7 @@ const initiativesApi = '/api/initiatives';
 const ownerApi = initiativesApi+'/owned';
 const exploreApi = initiativesApi+'/explore';
 const explorePage = '/src/pages/member/explore/explore.html';
+const outdoorApi = '/api/outdoor-activities';
 
 async function seedInitiativeOwners(prefix) {
   await sql(`INSERT org.Organization(Kind,Name,Status,CountryCode,HeadquartersCity)
@@ -386,6 +387,599 @@ function futureDate(offset) {
   date.setUTCDate(date.getUTCDate()+offset);
   return date.toISOString().slice(0,10);
 }
+
+function outdoorDraft(title, change = {}) {
+  const start = futureDate(10);
+  return {kind:'Trip',title,description:'A guided trip along the nature trail.',objective:'Explore outdoors together.',
+    venue:'Forest trail',city:'Amman',country:'Jordan',address:'North entrance',timezone:'Asia/Amman',
+    audience:'Local participants',eligibility:'Able to walk two km.',minAge:16,maxAge:60,
+    consent:'I have read and accept the safety instructions.',safety:'Bring water and stay with the group.',
+    contact:'Outdoor desk',start,end:start,registrationOpen:futureDate(-1),registrationClose:futureDate(9),
+    capacity:1,waitlist:true,offerHours:24,cost:{type:'Free'},cancellation:'Cancel before the trip starts.',
+    cancellationPolicy:{mode:'before-start'},completion:'Attend the scheduled walk.',
+    completionRule:{kind:'all-required',minimum:1,requiredSessionIds:['trail']},
+    sessions:[{id:'trail',title:'Guided walk',date:start,time:'10:00',endTime:'12:00',format:'In-person',
+      required:true,criteria:'Attend the guided walk.'}],...change};
+}
+
+function fieldCamp(title) {
+  const draft = outdoorDraft(title,{kind:'Camp',capacity:2});
+  const sessions = [
+    {...draft.sessions[0],id:'welcome',title:'Welcome walk',checkInPolicy:{mode:'window',before:20,after:30}},
+    {...draft.sessions[0],id:'trail',title:'Trail practice',checkInPolicy:{mode:'window',before:20,after:30}},
+    {...draft.sessions[0],id:'reflection',title:'Online reflection',format:'Online',checkInPolicy:{mode:'window',before:20,after:30}}
+  ];
+  return {...draft,sessions,completionRule:{kind:'all-required',minimum:1,requiredSessionIds:sessions.map(row=>row.id)}};
+}
+
+const outdoorStaffApi = '/api/initiative-staff/outdoor';
+const outdoorAttendance = activity => outdoorApi+'/attendance/'+activity;
+const fieldSession = (activity,session) => outdoorAttendance(activity)+'/sessions/'+session;
+const fieldBooking = (activity,session,booking) => fieldSession(activity,session)+'/bookings/'+booking;
+
+async function inviteOutdoor(f, prefix, activity, name) {
+  return saved(await f.send('rep',outdoorStaffApi+'/owned/'+activity,{role:'Supervisor',email:`${prefix}-${name}@example.test`}));
+}
+
+async function fieldWindow(session, seconds = 120, after = 30) {
+  await sql(`UPDATE session.Session SET StartsAtUtc=DATEADD(minute,-2,SYSUTCDATETIME()),
+    EndsAtUtc=DATEADD(second,${seconds},SYSUTCDATETIME()),CheckInAfterMinutes=${after} WHERE PublicId='${session}'`);
+}
+
+test('Outdoor attendance verifies exact duties, booking passes, factual corrections and evidence-based Camp completion', async () => {
+  const prefix = 'outdoor-field';
+  const f = await outdoorFixture(prefix,['supervisor','initiative','member','cancelled','offered','queued']);
+  await confirmStaffTestEmail([`${prefix}-supervisor`,`${prefix}-initiative`]);
+  const id = randomUUID();
+  const draft = await saved(await f.put(id,fieldCamp('Woodland field camp')));
+  await saved(await f.publish(id,draft.version));
+  const other = randomUUID();
+  const otherDraft = await saved(await f.put(other,fieldCamp('Different field camp')));
+  await saved(await f.publish(other,otherDraft.version));
+  const a = outdoorAttendance(id);
+  const review = booking => a+'/bookings/'+booking+'/review';
+  const decision = booking => a+'/bookings/'+booking+'/completion';
+  const ownerRead = async () => saved(await f.accounts.rep.request(a+'/owned'));
+  const sessions = (await ownerRead()).sessions;
+  assert.equal(sessions.length,3);
+  const [walk,trail,online] = ['Welcome walk','Trail practice','Online reflection'].map(title=>sessions.find(row=>row.title===title).id);
+  const member = await saved(await f.book('member',id,{mode:'Hybrid'}));
+  const cancelled = await saved(await f.book('cancelled',id,{mode:'Hybrid'}));
+  const offered = await saved(await f.book('offered',id,{mode:'Hybrid',joinWaitingList:true}));
+  const queued = await saved(await f.book('queued',id,{mode:'Hybrid',joinWaitingList:true}));
+  await saved(await f.respond('cancelled',id,cancelled.id,'cancel'));
+  assert.equal((await f.mine('offered'))[0].booking.status,'Offered');
+  assert.equal((await f.mine('queued'))[0].booking.status,'Queued');
+  const memberView = async () => saved(await f.accounts.member.request(a+'/mine/'+member.id));
+  assert.equal((await memberView()).completion,'Pending');
+  assert.ok((await memberView()).sessions.every(row=>row.status==='NotRecorded' && !row.canIssue));
+  assert.equal((await f.accounts.other.request(a+'/owned')).status,404);
+  assert.equal((await f.accounts.cancelled.request(a+'/mine/'+member.id)).status,404);
+  assert.equal((await f.accounts.supervisor.request(a+'/assigned')).status,404);
+
+  const initiative = await admissionDraft(f.accounts.rep,f.tokens.rep,f.north,'Field Initiative');
+  await groupStaff(f.accounts.rep,f.tokens.rep,f.accounts.initiative,f.tokens.initiative,`${prefix}-initiative`,initiative,'Supervisor');
+  assert.equal((await f.accounts.initiative.request(a+'/assigned')).status,404);
+  const invite = await inviteOutdoor(f,prefix,id,'supervisor');
+  const invitation = outdoorStaffApi+'/invitation/'+id+'/'+invite.id;
+  assert.equal((await f.send('initiative',invitation+'/accept',{token:invite.token})).status,403);
+  assert.equal((await f.send('supervisor',invitation+'/accept',{token:'A'.repeat(43)})).status,404);
+  assert.equal((await saved(await f.send('supervisor',invitation+'/accept',{token:invite.token}))).activityId,id);
+  assert.equal((await f.send('supervisor',invitation+'/accept',{token:invite.token})).status,409);
+  assert.equal((await f.accounts.supervisor.request(outdoorAttendance(other)+'/assigned')).status,404);
+  assert.equal((await saved(await f.accounts.supervisor.request(outdoorStaffApi+'/mine')))[0].canOpen,true);
+  assert.deepEqual((await saved(await f.accounts.supervisor.request(a+'/assigned'))).sessions,[]);
+  assert.equal((await f.send('supervisor',fieldSession(id,walk)+'/check-in',{credential:'invented'})).status,403);
+  for (const sessionId of [walk,trail,online])
+    await saved(await f.send('rep',fieldSession(id,sessionId)+'/duty/'+invite.id,{active:true},'PUT'));
+
+  await fieldWindow(walk);
+  await fieldWindow(trail,7,0);
+  await fieldWindow(online);
+  const record = (session,booking,input,who = 'supervisor') => f.send(who,fieldBooking(id,session,booking)+'/record',input);
+  const issue = (session,booking,who = 'member') => f.send(who,fieldBooking(id,session,booking)+'/pass');
+  const verify = (session,credential) => f.send('supervisor',fieldSession(id,session)+'/check-in',{credential});
+  const expired = await saved(await issue(trail,member.id));
+  await fieldWindow(trail);
+  const manual = {status:'Present',method:'Manual',reason:'Verified at the meeting point.'};
+  for (const row of [cancelled,offered,queued])
+    assert.equal((await record(walk,row.id,manual)).status,404);
+  assert.equal((await issue(walk,member.id,'other')).status,404);
+  assert.equal((await record(walk,member.id,{...manual,reason:''})).status,400);
+  assert.equal((await verify(walk,expired.code)).status,409);
+  const pass = await saved(await issue(walk,member.id));
+  assert.equal((await verify(trail,pass.qrPayload)).status,409);
+  assert.equal((await f.send('supervisor',fieldSession(other,walk)+'/check-in',{credential:pass.qrPayload})).status,404);
+  const forged = pass.qrPayload.replace(/^DSQR2\..{10}/,'DSQR2.AAAAAAAAAA');
+  assert.equal((await verify(walk,forged)).status,409);
+  const scans = await Promise.all([verify(walk,pass.qrPayload),verify(walk,pass.qrPayload)]);
+  assert.equal(scans.filter(response=>response.ok).length,1);
+  assert.equal((await scans.find(response=>response.ok).json()).status,'Present');
+  const wait = Date.parse(expired.expiresAtUtc)-Date.now()+100;
+  if (wait > 0) await delay(wait);
+  assert.match(await (await verify(trail,expired.code)).text(),/expired/);
+  await sql(`UPDATE session.Session SET StartsAtUtc=DATEADD(minute,-12,SYSUTCDATETIME()) WHERE PublicId='${trail}'`);
+  const typed = await saved(await issue(trail,member.id));
+  assert.equal((await saved(await verify(trail,typed.code))).status,'Late');
+  assert.equal((await verify(trail,typed.code)).status,409);
+  assert.equal((await issue(online,member.id)).status,409);
+  assert.equal((await record(online,member.id,{status:'Present',method:'Online'})).status,200);
+  assert.deepEqual((await memberView()).sessions.map(row=>row.method).sort(),['BookingCode','OnlineRoster','QrScan']);
+
+  await sql(`INSERT provider.ProviderIncident(ExperienceId,ReportedByPersonId,Summary,OccurredAtUtc,Status)
+    SELECT e.Id,p.Id,'Restricted field incident',SYSUTCDATETIME(),'Open' FROM provider.Experience e CROSS JOIN iam.Person p
+    WHERE e.PublicId='${id}' AND p.NormalizedEmail=UPPER('${prefix}-rep@example.test');`);
+  assert.deepEqual((await ownerRead()).incidentCounts,[{status:'Open',count:1}]);
+  const scoped = await saved(await f.accounts.supervisor.request(a+'/assigned'));
+  assert.deepEqual(scoped.incidentCounts,[]);
+  assert.doesNotMatch(JSON.stringify(scoped),/Restricted field incident/);
+  assert.ok(scoped.sessions.every(row=>row.roster.length===1 && row.roster[0].bookingId===member.id));
+
+  await sql(`UPDATE session.Session SET StartsAtUtc=DATEADD(hour,-2,SYSUTCDATETIME()),
+    EndsAtUtc=DATEADD(hour,-1,SYSUTCDATETIME()) WHERE ExperienceId=(SELECT Id FROM provider.Experience WHERE PublicId='${id}');
+    UPDATE provider.ExperienceRevision SET EndsAtUtc=DATEADD(hour,-1,SYSUTCDATETIME())
+    WHERE ExperienceId=(SELECT Id FROM provider.Experience WHERE PublicId='${id}');`);
+  const decisionInput = {status:'Completed',reason:'Reviewed the three published criteria.'};
+  assert.equal((await f.send('rep',decision(member.id),decisionInput)).status,409);
+  assert.equal((await f.send('supervisor',decision(member.id),decisionInput)).status,404);
+  async function qualify(sessionId) {
+    const row = (await ownerRead()).sessions.find(item=>item.id===sessionId).roster[0];
+    return saved(await f.send('supervisor',fieldBooking(id,sessionId,member.id)+'/outcome',
+      {status:'Completed',version:row.version,reason:'Observed the published criterion.'}));
+  }
+  await qualify(walk);
+  assert.equal((await f.send('rep',decision(member.id),decisionInput)).status,409);
+  await qualify(trail);
+  await qualify(online);
+  const candidate = await saved(await f.accounts.rep.request(review(member.id)));
+  assert.equal(candidate.met,3);
+  assert.equal(candidate.canDecide,true);
+  const approvals = await Promise.all([f.send('rep',decision(member.id),decisionInput),f.send('rep',decision(member.id),decisionInput)]);
+  assert.equal(approvals.filter(response=>response.ok).length,1);
+  assert.equal((await approvals.find(response=>response.ok).json()).birdhousePending,true);
+  assert.equal((await memberView()).completion,'Completed');
+  assert.equal((await memberView()).birdhousePending,true);
+  const gardens = await Promise.all([1,2].map(async ()=>saved(await f.accounts.member.request('/api/personal-garden'))));
+  assert.ok(gardens.every(garden=>garden.birdhouses.length===0 && garden.rabbits.length===3));
+  assert.equal(new Set(gardens[0].rabbits.map(row=>row.key)).size,3);
+  assert.deepEqual(gardens[0].rabbits,gardens[1].rabbits);
+  assert.equal(await sql(`SELECT COUNT(*) FROM session.Completion c JOIN provider.ExperienceBooking b ON c.BookingId=b.Id
+    WHERE b.PublicId='${member.id}'`),'1');
+
+  const current = (await ownerRead()).sessions.find(row=>row.id===walk).roster[0];
+  assert.equal((await record(walk,member.id,{status:'Absent',method:'Correct',version:current.version,reason:''})).status,400);
+  await saved(await record(walk,member.id,{status:'Absent',method:'Correct',version:current.version,reason:'Corrected against verified roll call.'}));
+  const changed = (await ownerRead()).sessions.find(row=>row.id===walk).roster[0];
+  assert.equal(changed.status,'Absent');
+  assert.ok(changed.history.some(item=>item.beforeStatus==='Present' && item.afterStatus==='Absent' && item.actor===`${prefix}-supervisor`));
+  assert.equal((await memberView()).completion,'Pending');
+  assert.equal((await saved(await f.accounts.rep.request(review(member.id)))).history.at(-1).afterStatus,'Pending');
+  await sql(`INSERT session.AbsenceExcuse(AttendanceId,PersonId,Reason,Status,DecidedByPersonId,DecidedAtUtc)
+    SELECT a.Id,a.PersonId,'Private excuse fixture','Accepted',p.Id,SYSUTCDATETIME()
+    FROM session.Attendance a JOIN session.Session s ON s.Id=a.SessionId
+    JOIN provider.ExperienceBooking b ON b.Id=a.BookingId CROSS JOIN iam.Person p
+    WHERE s.PublicId='${walk}' AND b.PublicId='${member.id}' AND p.NormalizedEmail=UPPER('${prefix}-rep@example.test')`);
+  assert.equal((await memberView()).sessions.find(row=>row.sessionId===walk).status,'Absent');
+  const correctedGarden = await saved(await f.accounts.member.request('/api/personal-garden'));
+  assert.equal(correctedGarden.rabbits.length,2);
+  assert.equal(correctedGarden.birdhouses.length,0);
+  await saved(await f.send('rep',outdoorStaffApi+'/owned/'+id+'/'+invite.id+'/revoke',{reason:'Field assignment ended.'}));
+  assert.equal((await f.accounts.supervisor.request(a+'/assigned')).status,404);
+  assert.equal((await record(walk,member.id,manual)).status,404);
+  assert.equal((await memberView()).sessions.find(row=>row.sessionId===walk).status,'Absent');
+  assert.equal(await sql(`SELECT COUNT(*) FROM partnership.PartnershipLink l JOIN provider.Experience e ON l.ExperienceId=e.Id
+    WHERE e.PublicId='${id}'`),'0');
+});
+
+test('Outdoor attendance connects a Phase 5C schedule once and enforces booked minimum and unavailable review criteria', async () => {
+  const prefix = 'outdoor-criteria';
+  const f = await outdoorFixture(prefix,['supervisor','member']);
+  await confirmStaffTestEmail([`${prefix}-supervisor`]);
+  const id = randomUUID(), unsupported = randomUUID();
+  const camp = fieldCamp('Published minimum');
+  const savedDraft = await saved(await f.put(id,{...camp,completionRule:{kind:'minimum',minimum:1}}));
+  await saved(await f.publish(id,savedDraft.version));
+  const a = outdoorAttendance(id);
+  const booking = await saved(await f.book('member',id,{mode:'Hybrid'}));
+  const original = (await saved(await f.accounts.rep.request(a+'/owned'))).sessions.map(row=>row.id);
+  // Simulate a Phase 5C snapshot in this disposable fixture before any duty or attendance exists.
+  await sql(`DELETE FROM session.Session WHERE ExperienceId=(SELECT Id FROM provider.Experience WHERE PublicId='${id}')`);
+  assert.equal((await saved(await f.accounts.rep.request(a+'/owned'))).canPrepare,true);
+  assert.equal((await saved(await f.accounts.member.request(a+'/mine/'+booking.id))).completion,'Unavailable');
+  assert.equal((await f.send('other',a+'/prepare')).status,404);
+  await Promise.all([f.send('rep',a+'/prepare'),f.send('rep',a+'/prepare')].map(async response=>saved(await response)));
+  const sessions = (await saved(await f.accounts.rep.request(a+'/owned'))).sessions;
+  assert.deepEqual(sessions.map(row=>row.id),original);
+  assert.equal((await saved(await f.accounts.member.request(a+'/mine/'+booking.id))).completion,'Pending');
+  const walk = sessions.find(row=>row.title==='Welcome walk').id;
+  const invite = await inviteOutdoor(f,prefix,id,'supervisor');
+  await saved(await f.send('supervisor',outdoorStaffApi+'/invitation/'+id+'/'+invite.id+'/accept',{token:invite.token}));
+  await saved(await f.send('rep',fieldSession(id,walk)+'/duty/'+invite.id,{active:true},'PUT'));
+  await fieldWindow(walk);
+  const base = fieldBooking(id,walk,booking.id);
+  const fact = await saved(await f.send('supervisor',base+'/record',{status:'Present',method:'Manual',reason:'Verified live at the trailhead.'}));
+  await sql(`UPDATE session.Session SET StartsAtUtc=DATEADD(hour,-2,SYSUTCDATETIME()),
+    EndsAtUtc=DATEADD(hour,-1,SYSUTCDATETIME()) WHERE ExperienceId=(SELECT Id FROM provider.Experience WHERE PublicId='${id}');
+    UPDATE provider.ExperienceRevision SET EndsAtUtc=DATEADD(hour,-1,SYSUTCDATETIME())
+    WHERE ExperienceId=(SELECT Id FROM provider.Experience WHERE PublicId='${id}');`);
+  await saved(await f.send('supervisor',base+'/outcome',{status:'Completed',version:fact.version,reason:'Observed the required task.'}));
+  const review = await saved(await f.accounts.rep.request(a+'/bookings/'+booking.id+'/review'));
+  assert.equal(review.candidate,'Completed');
+  assert.equal(review.met,1);
+  assert.equal(review.evidence[0].method,'ManualException');
+  const roster = (await saved(await f.accounts.rep.request(a+'/owned'))).sessions.find(row=>row.id===walk).roster[0];
+  assert.ok(roster.history.some(item=>item.actor===prefix+'-supervisor' && item.reason==='Verified live at the trailhead.'));
+
+  const custom = await saved(await f.put(unsupported,{...camp,title:'Custom review requirements',
+    completionRule:{kind:'review',minimum:1,conditions:'A field portfolio must be independently verified.'}}));
+  await saved(await f.publish(unsupported,custom.version));
+  const booking2 = await saved(await f.book('member',unsupported,{mode:'Hybrid'}));
+  const unsupportedView = await saved(await f.accounts.member.request(outdoorAttendance(unsupported)+'/mine/'+booking2.id));
+  assert.equal(unsupportedView.completion,'Unavailable');
+  assert.equal((await f.send('rep',outdoorAttendance(unsupported)+'/bookings/'+booking2.id+'/completion',
+    {status:'Completed',reason:'Cannot substitute a different criterion.'})).status,409);
+});
+
+test('Outdoor attendance and Camp completion persist in Institution, Supervisor and Individual browsers', async () => {
+  const prefix = 'outdoor-attendance-browser';
+  const f = await outdoorFixture(prefix,['supervisor','member']);
+  await confirmStaffTestEmail([`${prefix}-supervisor`]);
+  await finishSetup(f.accounts.member);
+  const id = randomUUID();
+  const title = 'Browser Woodland Camp';
+  const camp = fieldCamp(title);
+  const draft = await saved(await f.put(id,{...camp,sessions:camp.sessions.slice(0,2),
+    completionRule:{...camp.completionRule,requiredSessionIds:['welcome','trail']}}));
+  await saved(await f.publish(id,draft.version));
+  const booking = await saved(await f.book('member',id));
+  const attendancePath = outdoorAttendance(id);
+  const sessions = (await saved(await f.accounts.rep.request(attendancePath+'/owned'))).sessions;
+  const browser = await chromium.launch({headless:true});
+  const errors = [];
+  async function tab(name,width) {
+    const context = await browser.newContext({viewport:{width,height:850},reducedMotion:'reduce'});
+    await context.addCookies([{name:'DeepSproutAuth',value:f.accounts[name].authCookie().slice('DeepSproutAuth='.length),url:origin}]);
+    const page = await context.newPage();
+    page.on('pageerror',error=>errors.push(error.message));
+    page.setDefaultTimeout(12000);
+    return page;
+  }
+  try {
+    const rep = await tab('rep',1200), supervisor = await tab('supervisor',1100), member = await tab('member',390);
+    const workspace = origin+'/workspaces.html?partner=live#/';
+    await rep.goto(workspace+'organization/activities/'+id+'?tab=staff&institution='+f.north);
+    await rep.getByRole('button',{name:'Invite Activity Supervisor'}).click();
+    const inviteDialog = rep.getByRole('dialog');
+    await inviteDialog.getByLabel('Confirmed email address').fill(prefix+'-supervisor@example.test');
+    await inviteDialog.getByRole('button',{name:'Create invitation'}).click();
+    await inviteDialog.getByLabel('Invitation link').waitFor();
+    const link = await inviteDialog.getByLabel('Invitation link').inputValue();
+    await inviteDialog.getByRole('button',{name:'Close',exact:true}).last().click();
+    await supervisor.goto(link);
+    await supervisor.getByRole('button',{name:'Accept as Supervisor'}).click();
+    await supervisor.waitForURL(/supervisor\/experiences\?activity=/);
+    await supervisor.getByText('No sessions are assigned or available for this view.').waitFor();
+    await rep.getByRole('link',{name:'Attendance',exact:true}).click();
+    for (const session of sessions) {
+      const panel = rep.locator('section').filter({has:rep.getByRole('heading',{name:session.title,exact:true})});
+      await panel.getByRole('button',{name:/Assign duty:/}).click();
+      await panel.getByRole('button',{name:/Remove duty:/}).waitFor();
+      await fieldWindow(session.id);
+    }
+    const details = member.locator('#ex-sheet');
+    await member.goto(origin+explorePage+'#experience='+id+'&booking='+booking.id);
+    await details.getByRole('heading',{name:'Camp completion'}).waitFor();
+    await details.getByText('Pending verification',{exact:true}).waitFor();
+    for (const session of sessions) {
+      const item = details.locator('[data-outdoor-attendance="'+session.id+'"]');
+      await item.getByRole('button',{name:'Show check-in pass'}).click();
+      await item.locator('[data-typed-attendance-code]').waitFor();
+      const code = await item.locator('[data-typed-attendance-code]').innerText();
+      await supervisor.reload();
+      const panel = supervisor.locator('section').filter({has:supervisor.getByRole('heading',{name:session.title,exact:true})});
+      await panel.getByRole('button',{name:'Validate QR or code'}).click();
+      const dialog = supervisor.getByRole('dialog');
+      await dialog.getByLabel('QR pass or typed code').fill(code);
+      await dialog.getByRole('button',{name:'Confirm check-in'}).click();
+      await panel.getByRole('cell',{name:'Typed code',exact:true}).waitFor();
+      await member.reload();
+      await item.getByText('Present',{exact:true}).waitFor();
+    }
+    await sql(`UPDATE session.Session SET StartsAtUtc=DATEADD(hour,-2,SYSUTCDATETIME()),
+      EndsAtUtc=DATEADD(hour,-1,SYSUTCDATETIME()) WHERE ExperienceId=(SELECT Id FROM provider.Experience WHERE PublicId='${id}');
+      UPDATE provider.ExperienceRevision SET EndsAtUtc=DATEADD(hour,-1,SYSUTCDATETIME())
+      WHERE ExperienceId=(SELECT Id FROM provider.Experience WHERE PublicId='${id}');`);
+    await supervisor.reload();
+    for (const session of sessions) {
+      const panel = supervisor.locator('section').filter({has:supervisor.getByRole('heading',{name:session.title,exact:true})});
+      await panel.getByRole('button',{name:'Record session outcome'}).click();
+      const dialog = supervisor.getByRole('dialog');
+      await dialog.getByLabel('Evidence').fill('Observed the published session criterion.');
+      await dialog.getByRole('button',{name:'Save outcome'}).click();
+      await panel.getByRole('button',{name:'Update session outcome'}).waitFor();
+    }
+    await rep.getByRole('link',{name:'Completion & reports',exact:true}).click();
+    await rep.getByRole('button',{name:'Review evidence'}).click();
+    await inviteDialog.getByLabel('Decision reason').fill('Both required sessions were verified.');
+    await inviteDialog.getByRole('button',{name:'Save decision'}).click();
+    await rep.getByRole('cell',{name:'Completed',exact:true}).waitFor();
+    await member.reload();
+    await details.getByText('Verified completion',{exact:true}).waitFor();
+    await details.getByText('Birdhouse reward pending policy approval.').waitFor();
+    const newLogin = session();
+    await newLogin.signIn(prefix+'-member',false);
+    assert.equal((await saved(await newLogin.request(attendancePath+'/mine/'+booking.id))).completion,'Completed');
+    assert.deepEqual(errors,[]);
+  } finally { await browser.close(); }
+});
+
+async function outdoorFixture(prefix,names = []) {
+  const accounts = Object.fromEntries(['rep','other',...names].map(name=>[name,session()]));
+  await Promise.all(Object.entries(accounts).map(([name,account])=>account.signIn(prefix+'-'+name)));
+  const {north,south} = await seedInitiativeOwners(prefix);
+  const tokens = Object.fromEntries(await Promise.all(Object.entries(accounts).map(async ([name,account])=>
+    [name,await communityToken(account)])));
+  const owner = outdoorApi+'/owned/'+north;
+  const send = (name,path,input,method) => command(accounts[name],tokens[name],path,input,method);
+  const put = (id,draft,stage=6,version) => send('rep',owner+'/'+id+'/draft',{draft,stage,version},'PUT');
+  const publish = (id,version,reason) => send('rep',owner+'/'+id+'/publish',{version,reason});
+  const book = (name,id,extra = {}) => send(name,outdoorApi+'/'+id+'/bookings',{
+    requestId:randomUUID(),revision:1,age:25,mode:'InPerson',consent:true,eligibility:true,...extra});
+  const respond = (name,id,booking,decision) => send(name,outdoorApi+'/'+id+'/bookings/'+booking+'/'+decision);
+  const mine = async name => (await saved(await accounts[name].request(outdoorApi+'/mine'))).bookings;
+  return {accounts,tokens,north,south,owner,send,put,publish,book,respond,mine};
+}
+
+test('Outdoor Activities authorize verified owners, preserve drafts and publish real organizer and eligibility terms', async () => {
+  const f = await outdoorFixture('outdoor-publish',['member']);
+  const id = randomUUID(), title = 'V5 School Nature Trip';
+  const draft = outdoorDraft(title);
+  let state = await saved(await f.put(id,{...draft,title:''},3));
+  assert.equal((await f.publish(id,state.version)).status,400);
+  assert.equal((await f.accounts.member.request(outdoorApi+'/discover/'+id)).status,404);
+  const reopened = await saved(await f.accounts.rep.request(f.owner+'/'+id));
+  assert.equal(reopened.activities[0].stage,3);
+  assert.equal(reopened.activities[0].draft.contact,'Outdoor desk');
+  assert.equal((await f.send('other',outdoorApi+'/owned/'+f.south+'/'+id+'/draft',{draft,stage:6,version:state.version},'PUT')).status,404);
+  assert.equal((await f.accounts.other.request(f.owner+'/'+id)).status,404);
+  assert.equal((await f.send('member',f.owner+'/'+id+'/publish',{version:state.version})).status,404);
+  assert.equal((await f.accounts.rep.request(f.owner+'/'+id+'/publish',{method:'POST'})).status,400);
+  state = await saved(await f.put(id,draft,6,state.version));
+  assert.equal((await saved(await f.publish(id,state.version))).revision,1);
+  const publicRow = (await saved(await f.accounts.member.request(outdoorApi+'/discover'))).find(row=>row.id===id);
+  assert.equal(publicRow.organizer,'outdoor-publish North');
+  assert.equal(publicRow.title,title);
+  assert.equal(publicRow.window,'Open');
+  assert.equal(publicRow.draft,null);
+  assert.match(publicRow.bookingClosesAtUtc,/Z$/);
+  assert.equal((await f.book('member',id,{age:14})).status,400);
+  assert.equal((await f.book('member',id,{consent:false})).status,400);
+  assert.equal((await f.book('member',id,{eligibility:false})).status,400);
+  const initiative = await admissionDraft(f.accounts.rep,f.tokens.rep,f.north,'Independent Initiative');
+  await groupAdmission(f.accounts.rep,f.tokens.rep,f.accounts.member,f.tokens.member,initiative);
+  assert.deepEqual(await f.mine('member'),[]);
+
+  const restricted = randomUUID();
+  const special = await saved(await f.put(restricted,outdoorDraft('Trip requiring guardian evidence',{
+    conditions:'Bring verified guardian consent.'})));
+  assert.equal((await saved(await f.publish(restricted,special.version))).bookingSupported,false);
+  assert.equal((await f.book('member',restricted)).status,409);
+  const camp = randomUUID(), campEnd = futureDate(11);
+  const campDraft = outdoorDraft('V5 Woodland Camp',{kind:'Camp',end:campEnd});
+  const incompleteCamp = await saved(await f.put(camp,campDraft));
+  assert.equal((await f.publish(camp,incompleteCamp.version)).status,400);
+  const completeCamp = await saved(await f.put(camp,{...campDraft,sessions:[
+    ...campDraft.sessions,{...campDraft.sessions[0],id:'day-two',title:'Day two',date:campEnd}
+  ]},6,incompleteCamp.version));
+  await saved(await f.publish(camp,completeCamp.version));
+  const listedCamp = (await saved(await f.accounts.member.request(outdoorApi+'/discover/'+camp))).activity;
+  assert.equal(listedCamp.kind,'Camp');
+  assert.equal(listedCamp.details.sessions.length,2);
+  const paid = randomUUID();
+  const priced = await saved(await f.put(paid,outdoorDraft('Trip with a price disclosure',{cost:{type:'Paid',price:12,currency:'JOD'}})));
+  await saved(await f.publish(paid,priced.version));
+  assert.equal((await f.book('member',paid)).status,400);
+  await saved(await f.book('member',paid,{priceAcknowledged:true,personId:999}));
+  assert.equal((await f.mine('member')).find(row=>row.activityId===paid).booking.status,'Confirmed');
+  assert.equal((await f.mine('other')).some(row=>row.activityId===paid),false);
+  const cutoff = await saved(await f.accounts.rep.request(f.owner+'/'+paid));
+  assert.equal((await saved(await f.send('rep',f.owner+'/'+paid+'/close-bookings',
+    {version:cutoff.activities[0].version,reason:'The booking window has closed.'}))).revision,2);
+  assert.equal((await f.book('other',paid,{revision:2,priceAcknowledged:true})).status,409);
+  assert.equal((await f.mine('member')).find(row=>row.activityId===paid).booking.revisionNo,1);
+  assert.equal((await saved(await f.accounts.other.request(outdoorApi+'/discover/'+paid))).activity.window,'Closed');
+  const revision = await saved(await f.accounts.rep.request(f.owner+'/'+paid));
+  const revised = await saved(await f.put(paid,{...revision.activities[0].details,description:'A revised trip description.'},
+    6,revision.activities[0].version));
+  assert.equal((await saved(await f.publish(paid,revised.version,'Clarify the route.'))).revision,3);
+  const revisedPublic = (await saved(await f.accounts.other.request(outdoorApi+'/discover/'+paid))).activity;
+  assert.equal(revisedPublic.window,'Closed');
+  assert.equal(revisedPublic.details.description,'A revised trip description.');
+  assert.equal((await f.mine('member')).find(row=>row.activityId===paid).booking.revisionNo,1);
+  await sql(`UPDATE provider.Experience SET Status='Suspended' WHERE PublicId='${id}'`);
+  assert.equal((await f.book('other',id)).status,409);
+  assert.equal((await f.accounts.other.request(outdoorApi+'/discover/'+id)).status,404);
+  await sql(`UPDATE iam.Person SET Status='Suspended' WHERE NormalizedEmail=UPPER('outdoor-publish-member@example.test')`);
+  assert.equal((await f.book('member',camp)).status,401);
+  await sql(`UPDATE org.OrganizationMember SET Status='Revoked',RevokedAtUtc=SYSUTCDATETIME(),RevokeReason='Fixture'
+    WHERE OrganizationId=(SELECT Id FROM org.Organization WHERE PublicId='${f.north}')`);
+  assert.equal((await f.accounts.rep.request(f.owner+'/'+id)).status,404);
+});
+
+test('Outdoor Activities serialize booking, queue, decline, unattended expiry, reoffer and cancellation in V5 SQL', async () => {
+  const f = await outdoorFixture('outdoor-queue',['a','b','c','d','e']);
+  const id = randomUUID();
+  const draft = await saved(await f.put(id,outdoorDraft('One place on the trail')));
+  await saved(await f.publish(id,draft.version));
+  const concurrent = await Promise.all(['a','b','a','b'].map(person=>f.book(person,id)));
+  const confirmed = await Promise.all(concurrent.filter(response=>response.ok).map(response=>response.json()));
+  assert.equal(new Set(confirmed.map(row=>row.id)).size,1);
+  assert.equal(confirmed.length,2);
+  assert.ok(confirmed.every(row=>row.status==='Confirmed'));
+  const first = (await f.mine('a')).length ? 'a' : 'b';
+  const second = first === 'a' ? 'b' : 'a';
+  const queue = {};
+  for (const name of [second,'c','d','e']) {
+    queue[name] = await saved(await f.book(name,id,{joinWaitingList:true}));
+    assert.equal(queue[name].status,'Queued');
+  }
+  assert.equal((await f.respond(first,id,confirmed[0].id,'cancel')).status,200);
+  const offered = (await f.mine(second))[0].booking;
+  assert.equal(offered.id,queue[second].id);
+  assert.equal(offered.status,'Offered');
+  assert.equal(Date.parse(offered.offerExpiresAtUtc)-Date.parse(offered.offeredAtUtc),86_400_000);
+  assert.equal((await f.respond('c',id,offered.id,'accept')).status,404);
+  assert.equal((await saved(await f.respond(second,id,offered.id,'decline'))).status,'OfferDeclined');
+  assert.equal((await f.respond(second,id,offered.id,'accept')).status,409);
+  assert.equal((await f.mine('c'))[0].booking.status,'Offered');
+
+  // Move only this fixture's offer deadline into the past. Poll the SQL row directly so HTTP cannot trigger the worker.
+  await sql(`UPDATE provider.ExperienceBooking SET OfferExpiresAtUtc=DATEADD(second,-1,SYSUTCDATETIME()) WHERE PublicId='${queue.c.id}'`);
+  const offerState = async () => await sql(`SELECT STRING_AGG(Status,',') WITHIN GROUP(ORDER BY Id)
+    FROM provider.ExperienceBooking WHERE PublicId IN ('${queue.c.id}','${queue.d.id}','${queue.e.id}')`);
+  for (let attempt=0; attempt<44 && await offerState()!=='OfferExpired,Offered,Queued'; attempt++) await delay(400);
+  assert.equal(await offerState(),'OfferExpired,Offered,Queued');
+  assert.equal((await f.respond('c',id,queue.c.id,'accept')).status,409);
+  assert.equal((await f.mine('c'))[0].booking.status,'OfferExpired');
+
+  const race = await Promise.all([
+    f.respond('d',id,queue.d.id,'accept'),
+    f.respond('d',id,queue.d.id,'accept'),
+    (async()=>{
+      await sql(`UPDATE provider.ExperienceBooking SET OfferExpiresAtUtc=DATEADD(second,-1,SYSUTCDATETIME())
+        WHERE PublicId='${queue.d.id}' AND Status='Offered'`);
+      return f.respond('d',id,queue.d.id,'accept');
+    })()
+  ]);
+  assert.ok(race.filter(response=>response.ok).length<=1);
+  const heldOrConfirmed = async () => await sql(`SELECT COUNT(*) FROM provider.ExperienceBooking b
+    JOIN provider.Experience e ON b.ExperienceId=e.Id WHERE e.PublicId='${id}' AND
+      (b.Status='Confirmed' OR b.Status='Offered' AND b.OfferExpiresAtUtc>SYSUTCDATETIME())`);
+  assert.equal(await heldOrConfirmed(),'1');
+  const roster = await saved(await f.accounts.rep.request(f.owner+'/'+id));
+  assert.equal(roster.bookings.length,5);
+  assert.equal(roster.activities[0].remaining,0);
+  assert.equal(roster.bookings.find(row=>row.booking.id===queue.c.id).booking.status,'OfferExpired');
+  const participant = race.some(response=>response.ok) ? 'd' : 'e';
+  if (participant === 'e') assert.equal((await saved(await f.respond('e',id,queue.e.id,'accept'))).status,'Confirmed');
+  assert.equal((await f.mine(participant))[0].booking.status,'Confirmed');
+  assert.equal((await f.respond(participant,id,queue[participant].id,'accept')).status,409);
+  const notices = (await saved(await f.accounts.c.request(outdoorApi+'/mine'))).notices;
+  assert.ok(notices.some(row=>row.bookingId===queue.c.id && row.templateCode==='OutdoorActivity.Offered'));
+  assert.ok(notices.some(row=>row.bookingId===queue.c.id && row.templateCode==='OutdoorActivity.OfferExpired'));
+  assert.equal(await sql(`SELECT COUNT(*) FROM ops.AuditEvent a JOIN provider.ExperienceBooking b ON a.ResourceId=b.Id
+    WHERE b.PublicId='${queue.c.id}' AND a.ResourceKind='provider.ExperienceBooking' AND a.Action IN ('Queued','Offered','OfferExpired')`),'3');
+
+  const version = roster.activities[0].version;
+  const closing = await Promise.all([
+    f.send('rep',f.owner+'/'+id+'/cancel',{version,reason:'The venue is closed.'}),
+    f.book('a',id,{joinWaitingList:true})
+  ]);
+  assert.equal(closing[0].status,200);
+  assert.equal(await heldOrConfirmed(),'0');
+  assert.equal((await f.book('b',id)).status,409);
+  assert.equal((await f.accounts.other.request(outdoorApi+'/discover/'+id)).status,404);
+  assert.ok((await f.mine('d')).some(row=>row.activityId===id));
+  assert.equal(await sql(`SELECT COUNT(*) FROM session.Attendance a JOIN provider.ExperienceBooking b ON a.BookingId=b.Id
+    JOIN provider.Experience e ON b.ExperienceId=e.Id WHERE e.PublicId='${id}'`),'0');
+  assert.equal(await sql(`SELECT COUNT(*) FROM session.Completion a JOIN provider.ExperienceBooking b ON a.BookingId=b.Id
+    JOIN provider.Experience e ON b.ExperienceId=e.Id WHERE e.PublicId='${id}'`),'0');
+  assert.equal(await sql(`SELECT COUNT(*) FROM partnership.PartnershipLink p JOIN provider.Experience e ON p.ExperienceId=e.Id
+    WHERE e.PublicId='${id}'`),'0');
+});
+
+test('Outdoor Activities reuse the seven-stage builder and sync live booking and offer actions across browsers', async () => {
+  const f = await outdoorFixture('outdoor-browser',['reader','waiter']);
+  await Promise.all([finishSetup(f.accounts.reader),finishSetup(f.accounts.waiter)]);
+  const browser = await chromium.launch({headless:true});
+  const errors = [];
+  async function page(name,width) {
+    const context = await browser.newContext({viewport:{width,height:850},reducedMotion:'reduce'});
+    await context.addCookies([{name:'DeepSproutAuth',
+      value:f.accounts[name].authCookie().slice('DeepSproutAuth='.length),url:origin}]);
+    const tab = await context.newPage();
+    tab.on('pageerror',error=>errors.push(error.message));
+    tab.setDefaultTimeout(12000);
+    return tab;
+  }
+  try {
+    const rep = await page('rep',1240), reader = await page('reader',390), waiter = await page('waiter',1100);
+    const title = 'Browser Outdoor Trail';
+    const institution = 'institution='+f.north;
+    const workspace = origin+'/workspaces.html?partner=live#/';
+    await rep.goto(workspace+'organization/activities?'+institution);
+    await rep.getByRole('link',{name:'Create Outdoor Activity',exact:true}).first().click();
+    const form = rep.locator('[data-form=builder]');
+    const fill = (name,value) => form.locator('[name="'+name+'"]').fill(value);
+    const next = () => form.getByRole('button',{name:'Continue',exact:true}).click();
+    await fill('title',title);
+    await fill('description','A guided walk through the woodland.');
+    await fill('objective','Explore the woodland in a small group.');
+    await next();
+    await form.getByRole('heading',{name:'Location & logistics'}).waitFor();
+    const id = rep.url().match(/activities\/([0-9a-f-]{36})/)[1];
+    await rep.reload();
+    await form.getByRole('heading',{name:'Location & logistics'}).waitFor();
+    await fill('venue','Forest entrance');
+    await fill('address','North gate');
+    await next();
+    await fill('eligibility','Participants should be comfortable walking.');
+    await fill('safety','Bring water and stay with the group.');
+    await fill('contact','Institution outdoor desk');
+    await next();
+    await fill('capacity','1');
+    await next();
+    await next();
+    await fill('completion','Attend the woodland walk.');
+    await next();
+    await form.getByRole('button',{name:'Publish to Explore'}).click();
+    await rep.getByRole('link',{name:'View in Explore'}).waitFor();
+
+    async function view(tab) {
+      await tab.goto(origin+explorePage+'#experience='+id);
+      const sheet = tab.locator('#ex-sheet');
+      await sheet.getByRole('heading',{name:title}).waitFor();
+      assert.match(await sheet.innerText(),/Organized by outdoor-browser North/);
+      return sheet;
+    }
+    async function submit(sheet,name) {
+      await sheet.locator('[name=eligibility]').check();
+      await sheet.locator('[name=consent]').check();
+      await sheet.getByRole('button',{name,exact:true}).click();
+    }
+    const detail = await view(reader);
+    await submit(detail,'Confirm booking');
+    await detail.getByRole('button',{name:'Cancel booking',exact:true}).waitFor();
+    const bookingId = await detail.locator('[data-activity-booking]').getAttribute('data-activity-booking');
+    const waiting = await view(waiter);
+    await submit(waiting,'Join waiting list');
+    await waiting.getByRole('button',{name:'Leave waiting list'}).waitFor();
+    await rep.goto(workspace+'organization/activities/'+id+'?tab=bookings&'+institution);
+    await rep.getByRole('cell',{name:'outdoor-browser-reader '+bookingId}).waitFor();
+    await detail.getByRole('button',{name:'Cancel booking',exact:true}).click();
+    await detail.getByText('Cancelled',{exact:true}).first().waitFor();
+    await waiter.reload();
+    await waiting.getByRole('button',{name:'Accept seat offer'}).click();
+    await waiting.getByRole('button',{name:'Cancel booking',exact:true}).waitFor();
+    const acceptedId = await waiting.locator('[data-activity-booking]').getAttribute('data-activity-booking');
+    await waiting.getByRole('button',{name:'Close',exact:true}).click();
+    const mine = waiter.locator('#my-bookings');
+    await mine.getByText('Booking notices',{exact:true}).click();
+    await mine.getByRole('listitem').filter({hasText:'Seat offered'}).getByRole('button',{name:'Open booking'}).click();
+    await waiting.locator('[data-activity-booking="'+acceptedId+'"]').waitFor();
+    assert.equal(await waiting.getByRole('button',{name:'Accept seat offer'}).count(),0);
+    await rep.reload();
+    await rep.getByRole('cell',{name:'outdoor-browser-waiter '+acceptedId}).waitFor();
+    assert.match(await rep.getByRole('row').filter({hasText:acceptedId}).innerText(),/Confirmed/);
+
+    const returned = session();
+    await returned.signIn('outdoor-browser-waiter',false);
+    const history = (await saved(await returned.request(outdoorApi+'/mine'))).bookings;
+    assert.equal(history.find(row=>row.activityId===id).booking.id,acceptedId);
+    assert.equal(history.find(row=>row.activityId===id).booking.status,'Confirmed');
+    assert.deepEqual(errors,[]);
+  } finally { await browser.close(); }
+});
 
 function initiativeDraft(title) {
   const start=futureDate(7), end=futureDate(12);
@@ -1586,6 +2180,375 @@ test('Platform Admin entry, revocation and suspension use SQL authority and keep
   assert.equal((await admin.request('/workspaces.html?community=live')).status,403);
   assert.equal((await admin.request('/api/community/moderation')).status,403);
   assert.equal((await act('suspend')).status,403);
+});
+
+test('Platform Admin governance reads SQL accounts and publications and preserves grants and participant evidence', async () => {
+  const prefix = 'admin-governance';
+  const f = await outdoorFixture(prefix,['admin','member','coach','supervisor']);
+  await sqlAdmin(prefix+'-admin');
+  await confirmStaffTestEmail([prefix+'-coach',prefix+'-supervisor']);
+  const adminApi = '/api/admin/';
+  const read = async path => saved(await f.accounts.admin.request(adminApi+path));
+  const write = (path,body) => f.send('admin',adminApi+path,body);
+  assert.equal((await session().request(adminApi+'overview')).status,401);
+  assert.equal((await session().request('/admin.html?legacy=1')).status,302);
+  for (const account of ['member','rep','coach','supervisor']) {
+    assert.equal((await f.accounts[account].request(adminApi+'overview')).status,403);
+    assert.equal((await f.accounts[account].request('/admin.html?demo=1&admin=true')).status,403);
+    assert.equal((await f.accounts[account].request('/admin.html?legacy=1')).status,403);
+  }
+  const initiative = await admissionDraft(f.accounts.rep,f.tokens.rep,f.north,'Governed Study Initiative');
+  const application = await groupAdmission(f.accounts.rep,f.tokens.rep,f.accounts.member,f.tokens.member,initiative);
+  await groupStaff(f.accounts.rep,f.tokens.rep,f.accounts.coach,f.tokens.coach,prefix+'-coach',initiative,'Coach');
+  await groupStaff(f.accounts.rep,f.tokens.rep,f.accounts.supervisor,f.tokens.supervisor,prefix+'-supervisor',initiative,'Supervisor');
+  for (const account of ['coach','supervisor','rep']) {
+    assert.equal((await f.accounts[account].request(adminApi+'accounts')).status,403);
+    assert.equal((await f.accounts[account].request(adminApi+'resources/initiatives')).status,403);
+    assert.equal((await f.accounts[account].request('/api/community/moderation')).status,403);
+  }
+
+  const exact = await read('accounts?q='+encodeURIComponent(prefix+'-coach@example.test')+'&status=Active');
+  assert.deepEqual(exact.items.map(row=>row.displayName),[prefix+'-coach']);
+  const coachId = exact.items[0].id;
+  const accountPath = 'accounts/'+coachId;
+  const coach = await read(accountPath);
+  assert.ok(coach.grants.some(grant=>grant.role==='Initiative Coach' && grant.effective));
+  assert.equal(coach.canSuspend,true);
+  assert.doesNotMatch(JSON.stringify(coach),/passwordHash|securityStamp|setupAnswersJson|shieldSettingsJson/i);
+  const self = (await read('accounts?q='+prefix+'-admin')).items.find(row=>row.isAdmin);
+  assert.equal((await read('accounts/'+self.id)).canSuspend,false);
+  assert.equal((await write('accounts/'+self.id+'/suspend',{version:0,reason:'Should be denied.'})).status,404);
+  assert.equal((await write(accountPath+'/suspend',{version:coach.version,reason:' '})).status,400);
+  const suspendAccount = () => write(accountPath+'/suspend',{version:coach.version,reason:'Account access review.'});
+  const suspensions = await Promise.all([suspendAccount(),suspendAccount()]);
+  assert.deepEqual(suspensions.map(response=>response.status).sort(),[204,409]);
+  assert.equal((await f.accounts.coach.request('/api/initiative-staff/mine')).status,401);
+  const suspended = await read(accountPath);
+  assert.equal(suspended.status,'Suspended');
+  assert.ok(suspended.grants.some(grant=>grant.role==='Initiative Coach' && grant.status==='Active' && !grant.effective));
+  assert.equal((await f.accounts.admin.request(adminApi+accountPath+'/restore',{method:'POST'})).status,400);
+  assert.equal((await write(accountPath+'/restore',{version:suspended.version,reason:'Access review complete.'})).status,204);
+  assert.equal((await f.accounts.coach.request('/api/initiative-staff/mine')).status,401);
+  const coachAgain = session();
+  await coachAgain.signIn(prefix+'-coach',false);
+  assert.equal((await coachAgain.request('/api/initiative-staff/mine')).status,200);
+  const restoredAccount = await read(accountPath);
+  assert.deepEqual(restoredAccount.grants,coach.grants);
+  assert.deepEqual(restoredAccount.history.map(row=>[row.action,row.beforeStatus,row.afterStatus,row.actor]),[
+    ['RestoreAccount','Suspended','Active',prefix+'-admin'],['SuspendAccount','Active','Suspended',prefix+'-admin']
+  ]);
+
+  const owned = await saved(await f.accounts.rep.request(ownerApi+'/'+initiative));
+  await saved(await f.send('rep',ownerApi+'/'+initiative+'/status/RegistrationClosed',{version:owned.initiative.version}));
+  const initiativePath = 'resources/initiatives/'+initiative;
+  const published = await read(initiativePath);
+  assert.equal(published.resource.organizer,prefix+' North');
+  assert.equal(published.resource.status,'RegistrationClosed');
+  assert.equal(published.issues,null);
+  assert.ok((await read('resources/initiatives?q=Governed%20Study')).items.some(item=>item.id===initiative));
+  const transition = (path,state,version,reason='Governance review.') => write(path+'/'+state,{version,reason});
+  await saved(await transition(initiativePath,'suspend',published.version));
+  assert.equal((await transition(initiativePath,'suspend',published.version)).status,409);
+  assert.equal((await f.send('rep',adminApi+initiativePath+'/restore',{version:published.version,reason:'Outside scope.'})).status,403);
+  const hidden = await read(initiativePath);
+  assert.equal(hidden.restoreTo,'RegistrationClosed');
+  assert.equal((await saved(await f.accounts.rep.request(ownerApi+'/'+initiative))).initiative.status,'Suspended');
+  assert.equal((await saved(await f.accounts.member.request(exploreApi+'/'+initiative))).status,'Suspended');
+  const kept = (await saved(await f.accounts.member.request('/api/initiative-applications/mine'))).find(row=>row.id===application.id);
+  assert.equal(kept.status,'Accepted');
+  assert.equal(kept.initiativeStatus,'Suspended');
+  assert.ok(!(await saved(await f.accounts.member.request(exploreApi))).some(row=>row.id===initiative));
+  await saved(await transition(initiativePath,'restore',hidden.version));
+  assert.equal((await read(initiativePath)).resource.status,'RegistrationClosed');
+  assert.equal((await saved(await f.accounts.member.request(exploreApi+'/'+initiative))).registration,'Closed');
+
+  const activityId = randomUUID();
+  const activityDraft = outdoorDraft('Governed Nature Trip');
+  activityDraft.sessions[0].checkInPolicy = {mode:'window',before:20,after:30};
+  const draft = await saved(await f.put(activityId,activityDraft));
+  await saved(await f.publish(activityId,draft.version));
+  const booking = await saved(await f.book('member',activityId));
+  const a = outdoorAttendance(activityId);
+  const sessionId = (await saved(await f.accounts.rep.request(a+'/owned'))).sessions[0].id;
+  const invite = await inviteOutdoor(f,prefix,activityId,'supervisor');
+  await saved(await f.send('supervisor',outdoorStaffApi+'/invitation/'+activityId+'/'+invite.id+'/accept',{token:invite.token}));
+  await saved(await f.send('rep',fieldSession(activityId,sessionId)+'/duty/'+invite.id,{active:true},'PUT'));
+  await fieldWindow(sessionId);
+  const manual = {method:'Manual',status:'Present',reason:'Verified the original booking at the venue.'};
+  const attendance = fieldBooking(activityId,sessionId,booking.id)+'/record';
+  assert.equal((await f.send('admin',attendance,manual)).status,404);
+  await saved(await f.send('supervisor',attendance,manual));
+  await sql(`INSERT provider.ProviderIncident(ExperienceId,ReportedByPersonId,Summary,OccurredAtUtc,Status)
+    SELECT e.Id,p.Id,'Sensitive incident text',SYSUTCDATETIME(),'Open' FROM provider.Experience e CROSS JOIN iam.Person p
+    WHERE e.PublicId='${activityId}' AND p.NormalizedEmail=UPPER('${prefix}-rep@example.test')`);
+  const activityPath = 'resources/activities/'+activityId;
+  const activity = await read(activityPath);
+  assert.equal(activity.resource.organizer,prefix+' North');
+  assert.deepEqual(activity.issues,{Open:1});
+  assert.doesNotMatch(JSON.stringify(activity),/Sensitive incident text/);
+  assert.equal((await f.accounts.admin.request(adminApi+'resources/providers')).status,404);
+  assert.equal((await f.accounts.admin.request(adminApi+'resources/initiatives/'+activityId)).status,404);
+  await saved(await transition(activityPath,'suspend',activity.version));
+  const suspendedActivity = await read(activityPath);
+  assert.equal(suspendedActivity.resource.status,'Suspended');
+  assert.equal((await saved(await f.accounts.rep.request(f.owner+'/'+activityId))).activities[0].status,'Suspended');
+  assert.equal((await f.accounts.supervisor.request(a+'/assigned')).status,404);
+  assert.equal((await f.book('other',activityId)).status,409);
+  const mine = await saved(await f.accounts.member.request(outdoorApi+'/mine'));
+  assert.equal(mine.bookings.find(row=>row.activityId===activityId).booking.id,booking.id);
+  assert.equal(mine.bookings.find(row=>row.activityId===activityId).activityStatus,'Suspended');
+  assert.ok(mine.notices.some(row=>row.bookingId===booking.id && row.templateCode==='OutdoorActivity.ActivitySuspended'));
+  assert.equal((await saved(await f.accounts.member.request(a+'/mine/'+booking.id))).sessions[0].status,'Present');
+  await saved(await transition(activityPath,'restore',suspendedActivity.version));
+  assert.ok((await saved(await f.accounts.member.request(outdoorApi+'/discover'))).some(row=>row.id===activityId));
+  const evidence = await saved(await f.accounts.rep.request(a+'/owned'));
+  assert.equal(evidence.sessions[0].roster[0].history.length,1);
+  assert.equal(evidence.confirmed,1);
+  const history = await read('audit?kind=provider.Experience');
+  assert.ok(history.items.some(row=>row.action==='SuspendPublication' && row.afterStatus==='Suspended' && row.actor===prefix+'-admin'));
+  assert.ok(history.items.some(row=>row.action==='RestorePublication' && row.afterStatus==='Published'));
+
+  const post = await f.send('member','/api/community/posts',{category:'progress',title:'Admin counts fixture',
+    message:'A saved post to review.',requestId:randomUUID()});
+  assert.equal(post.status,201);
+  const moderation = await saved(await f.accounts.admin.request('/api/community/moderation?view=queue'));
+  const overview = await read('overview');
+  assert.equal(overview.community.pendingPosts,moderation.counts.posts);
+  assert.equal(overview.community.openReports,moderation.counts.reports);
+  assert.ok(overview.community.pendingPosts > 0);
+  assert.equal(String(overview.accounts.Active),await sql("SELECT COUNT(*) FROM iam.Person p JOIN dbo.AspNetUsers u ON u.PersonId=p.Id WHERE p.Status='Active'"));
+  assert.equal(String(overview.institutions.Verified),await sql("SELECT COUNT(*) FROM org.Organization WHERE Kind='Institution' AND Status='Verified'"));
+  assert.equal(String(overview.activities.Published),await sql("SELECT COUNT(*) FROM provider.Experience WHERE Status='Published'"));
+});
+
+test('Platform Admin content and practice catalog read V5 history and protect unapproved publication', async () => {
+  const prefix = 'admin-content-sql';
+  const f = await outdoorFixture(prefix,['admin','member','student','coach','supervisor']);
+  const {admin,member,student,rep,coach,supervisor} = f.accounts;
+  await sqlAdmin(prefix+'-admin');
+  await confirmStaffTestEmail([prefix+'-coach',prefix+'-supervisor']);
+  const initiative = await admissionDraft(rep,f.tokens.rep,f.north,'CMS Authorization Fixture');
+  await groupAdmission(rep,f.tokens.rep,student,f.tokens.student,initiative);
+  await groupStaff(rep,f.tokens.rep,coach,f.tokens.coach,prefix+'-coach',initiative,'Coach');
+  await groupStaff(rep,f.tokens.rep,supervisor,f.tokens.supervisor,prefix+'-supervisor',initiative,'Supervisor');
+  await sql(`UPDATE iam.Person SET IndividualEnabledAtUtc=NULL WHERE NormalizedEmail=UPPER('${prefix}-student@example.test')`);
+
+  const target = 'landing.hero.lead';
+  const releaseId = Number(await sql(`DECLARE @actor bigint=(SELECT Id FROM iam.Person WHERE NormalizedEmail=UPPER('${prefix}-admin@example.test'));
+    INSERT governance.ContentRelease(TargetCode,VersionNo,Status,PayloadJson,PublishedByPersonId,PublishedAtUtc) VALUES
+      ('${target}',1,'Superseded',JSON_MODIFY(N'{}','$.text','phase6b-old-payload'),@actor,SYSUTCDATETIME()),
+      ('${target}',2,'Published',JSON_MODIFY(N'{}','$.text','phase6b-published-payload'),@actor,SYSUTCDATETIME()),
+      ('${target}',3,'Draft',JSON_MODIFY(N'{}','$.text','phase6b-draft-payload'),NULL,NULL);
+    DECLARE @release bigint=(SELECT Id FROM governance.ContentRelease WHERE TargetCode='${target}' AND VersionNo=2);
+    INSERT ops.AuditEvent(ActorPersonId,ActorCapacity,ResourceKind,ResourceId,[Action],BeforeStatus,AfterStatus,Reason,AtUtc,DetailJson)
+      VALUES(@actor,'Admin','ContentRelease',@release,'Publish','Draft','Published',N'Phase 6B fixture attribution',SYSUTCDATETIME(),JSON_MODIFY(N'{}','$.snapshot','phase6b-private-audit'));
+    SELECT @release;`));
+  const content = '/api/admin/content', catalog = '/api/admin/practice-catalog';
+  const detailPath = content+'/'+releaseId;
+  for (const endpoint of [content,detailPath,catalog,catalog+'/unknown-practice']) {
+    assert.equal((await session().request(endpoint)).status,401);
+    for (const account of [member,rep,coach,supervisor,student])
+      assert.equal((await account.request(endpoint)).status,403);
+  }
+  assert.equal((await student.request('/admin.html?legacy=1')).status,403);
+  assert.equal((await admin.request(content+'?status=Archived')).status,400);
+  assert.equal((await admin.request(catalog+'?page=0')).status,400);
+  assert.equal((await admin.request(content+'/0')).status,404);
+  assert.equal((await admin.request(catalog+'/unknown-practice')).status,404);
+  const historyResponse = await admin.request(detailPath);
+  assert.match(historyResponse.headers.get('cache-control'),/no-store/);
+  const history = await saved(historyResponse);
+  assert.equal(history.release.publisher,prefix+'-admin');
+  assert.deepEqual(history.versions.map(row=>[row.versionNo,row.status]),[[3,'Draft'],[2,'Published'],[1,'Superseded']]);
+  assert.deepEqual(history.history.map(row=>[row.actor,row.beforeStatus,row.afterStatus,row.reason]),
+    [[prefix+'-admin','Draft','Published','Phase 6B fixture attribution']]);
+  assert.doesNotMatch(JSON.stringify(history),/phase6b-.*-payload|phase6b-private-audit|payloadJson|detailJson/i);
+  const drafts = await saved(await admin.request(content+'?q=landing.hero&status=Draft'));
+  assert.equal(drafts.items.length,1);
+  assert.equal(drafts.items[0].publishedAtUtc,null);
+
+  await activateFor(member,['visual-observation']);
+  const plan = await saved(await member.request(recovery));
+  const action = plan.actions.find(row=>row.kind==='Practice'&&row.date===plan.today);
+  const definitions = JSON.parse(await readFile(join(web,'wwwroot','src','data','practices.json'),'utf8')).definitions;
+  const result = await scoreInsightPractice(member,plan,action,definitions.find(row=>row.id===action.activityCode));
+  assert.equal(result.score,1);
+  const gardenBefore = await saved(await member.request('/api/personal-garden'));
+  const attempt = Number(result.id.slice(12));
+  const attemptSnapshot = () => sql(`SELECT CONCAT(PracticeVersionId,'|',ScoreValue,'|',Valid,'|',OutcomeCode)
+    FROM activity.PracticeAttempt WHERE Id=${attempt}`);
+  const before = await attemptSnapshot();
+  const code = action.activityCode;
+  const items = await saved(await admin.request(catalog+'?q='+encodeURIComponent(code)));
+  assert.equal(items.items.find(row=>row.code===code).inSql,true);
+  const practice = await saved(await admin.request(catalog+'/'+encodeURIComponent(code)));
+  assert.equal(practice.definition.code,code);
+  assert.equal(practice.shipped.type,action.activityType);
+  assert.ok(practice.versions.some(row=>row.versionNo===1&&row.evidenceTier==='SystemScored'));
+  assert.doesNotMatch(JSON.stringify(practice),/"(?:contentJson|rulesJson|correctAnswer|questions)"\s*:/i);
+  for (const endpoint of [content,detailPath,catalog+'/'+encodeURIComponent(code)]) {
+    assert.equal((await f.send('admin',endpoint,{target,action:'publish',payload:'phase6b-write'})).status,405);
+    assert.equal((await f.send('member',endpoint,{target,action:'publish'})).status,405);
+  }
+  assert.deepEqual(await saved(await admin.request(detailPath)),history);
+  assert.equal(await attemptSnapshot(),before);
+  assert.deepEqual(await saved(await member.request('/api/personal-garden')),gardenBefore);
+  const landing = await (await session().request('/src/pages/public/landing/home.html')).text();
+  assert.match(landing,/Your screen time can feel lighter/);
+  assert.doesNotMatch(landing,/phase6b-(?:old|published|draft|private)|fixture attribution/i);
+
+  const email = `${prefix}-admin@example.test`;
+  await sql(`UPDATE iam.Person SET PlatformRole=NULL WHERE NormalizedEmail=UPPER('${email}')`);
+  assert.equal((await admin.request(detailPath)).status,403);
+  await sql(`UPDATE iam.Person SET PlatformRole='Admin',Status='Suspended' WHERE NormalizedEmail=UPPER('${email}')`);
+  assert.equal((await admin.request(catalog)).status,401);
+});
+
+test('Platform Admin content history and the practice catalog open after a new browser login', async () => {
+  const name = 'admin-content-browser';
+  const admin = session();
+  await admin.signIn(name);
+  await sqlAdmin(name);
+  const target = 'phase6b-content-browser';
+  await sql(`INSERT governance.ContentRelease(TargetCode,VersionNo,Status,PayloadJson)
+    VALUES('${target}',1,'Draft',JSON_MODIFY(N'{}','$.text','phase6b-browser-draft'))`);
+  const browser = await chromium.launch({headless:true});
+  const url = origin+'/workspaces.html?community=live#/admin/';
+  const nav = {waitUntil:'domcontentloaded'};
+  try {
+    const context = await browser.newContext({viewport:{width:1200,height:820},reducedMotion:'reduce'});
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    await context.addCookies([{name:'DeepSproutAuth',value:admin.authCookie().slice('DeepSproutAuth='.length),url:origin}]);
+    await page.goto(url+'overview',nav);
+    await page.getByRole('link',{name:'Content Studio',exact:true}).click();
+    await page.getByRole('heading',{name:'Content Studio',exact:true}).waitFor();
+    await page.getByText(/publishing are pending approval/).waitFor();
+    await page.getByRole('searchbox',{name:'Search target code'}).fill(target);
+    await page.getByRole('button',{name:'Apply filters'}).click();
+    const draft = page.getByRole('row').filter({hasText:target});
+    await draft.getByRole('link',{name:'View release'}).click();
+    await page.getByRole('heading',{name:'Version history'}).waitFor();
+    assert.equal(await page.getByRole('button',{name:/publish|save draft|rollback/i}).count(),0);
+    assert.equal(await page.getByText('phase6b-browser-draft',{exact:true}).count(),0);
+    const releaseUrl = page.url();
+    await page.getByRole('link',{name:'Activity Catalog',exact:true}).click();
+    await page.getByRole('heading',{name:'Activity Catalog',exact:true}).waitFor();
+    await page.getByText(/Practice authoring is read-only/).waitFor();
+    await page.getByRole('row').filter({hasText:'Listening & Recall'}).first().getByRole('link',{name:'View practice'}).click();
+    await page.getByRole('heading',{name:'Pinned SQL versions'}).waitFor();
+    const practiceUrl = page.url();
+
+    const fresh = session();
+    await fresh.signIn(name,false);
+    const phone = await browser.newContext({viewport:{width:390,height:820},reducedMotion:'reduce'});
+    await phone.addCookies([{name:'DeepSproutAuth',value:fresh.authCookie().slice('DeepSproutAuth='.length),url:origin}]);
+    const reopened = await phone.newPage();
+    await reopened.goto(releaseUrl,nav);
+    await reopened.getByRole('heading',{name:target,exact:true}).waitFor();
+    await reopened.reload(nav);
+    await reopened.getByRole('heading',{name:'Release audit history'}).waitFor();
+    await reopened.goto(practiceUrl,nav);
+    await reopened.getByRole('heading',{name:'Pinned SQL versions'}).waitFor();
+
+    const guest = await browser.newPage();
+    await guest.addInitScript(()=>localStorage.setItem('deepsprout-admin-demo-session','active'));
+    await guest.goto(origin+'/workspaces.html?demo=1&admin=true#/admin/cms',nav);
+    await guest.getByRole('heading',{name:'Platform Admin access is required.'}).waitFor();
+    await guest.goto(origin+'/src/pages/public/landing/home.html',nav);
+    assert.match(await guest.locator('[data-content-key="landing.hero.lead"]').textContent(),/Your screen time can feel lighter/);
+    assert.equal(await guest.getByText('phase6b-browser-draft').count(),0);
+  } finally { await browser.close(); }
+});
+
+test('Platform Admin governance connects Overview, Accounts, publications and audit in real browser sessions', async () => {
+  const prefix = 'admin-governance-browser';
+  const f = await outdoorFixture(prefix,['admin','member']);
+  await sqlAdmin(prefix+'-admin');
+  await finishSetup(f.accounts.member);
+  const activity = randomUUID(), title = 'Browser Governance Trip';
+  const draft = await saved(await f.put(activity,outdoorDraft(title)));
+  await saved(await f.publish(activity,draft.version));
+  const booking = await saved(await f.book('member',activity));
+  const browser = await chromium.launch({headless:true});
+  const errors = [];
+  async function tab(account,width=1220) {
+    const context = await browser.newContext({viewport:{width,height:850},reducedMotion:'reduce'});
+    await context.addCookies([{name:'DeepSproutAuth',
+      value:account.authCookie().slice('DeepSproutAuth='.length),url:origin}]);
+    const page = await context.newPage();
+    page.on('pageerror',error=>errors.push(error.message));
+    page.setDefaultTimeout(15000);
+    return page;
+  }
+  const url = path => origin+'/workspaces.html?community=live#/admin/'+path;
+  const nav = {waitUntil:'domcontentloaded'};
+  try {
+    const admin = await tab(f.accounts.admin), rep = await tab(f.accounts.rep), member = await tab(f.accounts.member,390);
+    const impersonation = await tab(f.accounts.other);
+    await impersonation.addInitScript(()=>{
+      localStorage.setItem('deepsprout-admin-demo-session','active');
+      localStorage.setItem('deepsprout-ecosystem-demo-v1',JSON.stringify({
+        session:{personId:'fake-admin'},people:[{id:'fake-admin',name:'Forged role',status:'Active',workspaces:['admin']}]
+      }));
+    });
+    await impersonation.goto(origin+'/workspaces.html?demo=1&admin=true#/admin/overview',nav);
+    await impersonation.getByRole('heading',{name:'Platform Admin access is required.'}).waitFor();
+    assert.equal((await impersonation.request.get(origin+'/admin.html?legacy=1')).status(),403);
+    assert.equal((await impersonation.request.get(origin+'/api/admin/overview')).status(),403);
+
+    await admin.goto(url('overview'),nav);
+    await admin.getByRole('heading',{name:'Admin Overview'}).waitFor();
+    await admin.getByText('Active accounts',{exact:true}).waitFor();
+    await admin.getByRole('link',{name:'Accounts',exact:true}).click();
+    await admin.getByRole('navigation',{name:'Breadcrumb'}).getByRole('link',{name:'Admin'}).click();
+    await admin.getByRole('heading',{name:'Admin Overview'}).waitFor();
+    await admin.getByRole('link',{name:'Accounts',exact:true}).click();
+    await admin.getByRole('searchbox',{name:/Search by name/}).fill(prefix+'-other@example.test');
+    await admin.getByRole('button',{name:'Apply filters'}).click();
+    const seeker = admin.getByRole('row').filter({hasText:prefix+'-other'});
+    await seeker.getByRole('link',{name:'View account'}).click();
+    await admin.getByRole('heading',{name:prefix+'-other',exact:true}).waitFor();
+    const dialog = admin.getByRole('dialog');
+    async function decide(button,reason) {
+      await admin.getByRole('button',{name:button,exact:true}).click();
+      await dialog.getByLabel('Reason').fill(reason);
+      await dialog.getByRole('button',{name:button,exact:true}).click();
+      await dialog.waitFor({state:'hidden'});
+    }
+    await decide('Suspend account','Browser account suspension.');
+    await admin.reload(nav);
+    await admin.getByRole('button',{name:'Restore account',exact:true}).waitFor();
+    await admin.getByText('Browser account suspension.',{exact:true}).waitFor();
+    assert.equal((await impersonation.request.get(origin+setup)).status(),401);
+    await decide('Restore account','Browser account restoration.');
+    await admin.getByRole('button',{name:'Suspend account',exact:true}).waitFor();
+
+    await member.goto(origin+explorePage+'#my-bookings',nav);
+    await member.locator('[data-live-booking="'+booking.id+'"]').getByText('Confirmed',{exact:true}).waitFor();
+    await admin.getByRole('link',{name:'Outdoor Activities',exact:true}).click();
+    await admin.getByRole('row').filter({hasText:title}).getByRole('link',{name:'View publication'}).click();
+    await admin.getByRole('heading',{name:title,exact:true}).waitFor();
+    await admin.getByText(prefix+' North',{exact:true}).waitFor();
+    await decide('Suspend publication','Browser publication review.');
+    await rep.goto(origin+'/workspaces.html?partner=live#/organization/activities/'+activity+'?institution='+f.north,nav);
+    await rep.getByText('Suspended',{exact:true}).first().waitFor();
+    await member.reload(nav);
+    await member.locator('[data-live-booking="'+booking.id+'"]').getByText(/Activity publication suspended/).waitFor();
+    assert.equal(await member.locator('.ex-card[data-id="'+activity+'"]').count(),0);
+    await decide('Restore publication','Browser publication restoration.');
+    await member.reload(nav);
+    await member.locator('.ex-card[data-id="'+activity+'"]').waitFor();
+    await member.locator('[data-live-booking="'+booking.id+'"]').getByText('Confirmed',{exact:true}).waitFor();
+
+    const again = session();
+    await again.signIn(prefix+'-admin',false);
+    const audit = await tab(again,420);
+    await audit.goto(url('audit?scope=governance&kind=provider.Experience'),nav);
+    await audit.getByRole('heading',{name:'Governance audit'}).waitFor();
+    await audit.getByText('Browser publication restoration.',{exact:true}).waitFor();
+    assert.deepEqual(errors,[]);
+  } finally { await browser.close(); }
 });
 
 test('Community owner revisions, approvals and withdrawal are isolated and preserve SQL audit history', async () => {
@@ -3061,10 +4024,15 @@ test('Activities and Weekly Review render and save their own SQL records in the 
       JOIN recovery.RecoveryCycle c ON c.Id=a.CycleId WHERE c.PublicId='${preview.cycleId}';
       UPDATE recovery.RecoveryCycle SET StartLocalDate=DATEADD(day,-5,StartLocalDate),
         EndLocalDate=DATEADD(day,-5,EndLocalDate) WHERE PublicId='${preview.cycleId}';`);
-    await page.goto(origin+'/src/pages/member/weekly-review/weekly-review.html?week=1');
+    await page.goto(origin+'/src/pages/member/weekly-review/weekly-review.html?week=1',{waitUntil:'domcontentloaded'});
     await page.getByRole('radio',{name:'About right'}).click();
     await page.getByRole('radio',{name:'Yes, they fit'}).click();
+    const previewReady = () => page.waitForFunction(
+      ()=>document.querySelector('#save-note')?.textContent === 'Preview only. Save explicitly to confirm this review.',
+      null,{timeout:10000}).catch(async ()=>assert.fail('Weekly Review preview: '+await page.locator('#save-note').textContent()));
+    await previewReady();
     await page.getByRole('radio',{name:/Keep Current Pace/}).click();
+    await previewReady();
     await page.locator('#save-review').click();
     await page.getByRole('heading',{name:'Your next schedule is set.'}).waitFor();
     const after = await read(recovery);
@@ -3349,7 +4317,7 @@ test('Roadmap, Activities and Digital Shield wait for the signed-in identity', a
         const pending = new Promise(resolve => { release = resolve; });
         await page.route('**' + setup, async route => { await pending; await route.continue(); });
         try {
-          await page.goto(origin + '/src/pages/member/' + path, { waitUntil: 'domcontentloaded' });
+          await page.goto(origin + '/src/pages/member/' + path, { waitUntil: 'domcontentloaded', timeout: 30000 });
           release();
           assert.equal(await page.evaluate(async () => (await DeepSproutAccount.load()).id), `person:${subject}`);
           await check(page);

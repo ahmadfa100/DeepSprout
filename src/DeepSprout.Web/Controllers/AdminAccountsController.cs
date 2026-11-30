@@ -13,10 +13,10 @@ namespace DeepSprout.Web.Controllers;
 [Authorize]
 [Route("api/admin/accounts")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class AdminAccountsController(DeepSproutV5DbContext db, UserManager<ApplicationUser> users,
+public sealed partial class AdminAccountsController(DeepSproutV5DbContext db, UserManager<ApplicationUser> users,
     TimeProvider clock) : ControllerBase
 {
-    public sealed record AccountAccessChange(string? Reason);
+    public sealed record AccountAccessChange(string? Reason, long? Version);
 
     [HttpPost("{id:guid}/{command:regex(^(suspend|restore|revoke-sessions)$)}")]
     public async Task<IActionResult> ChangeAccess(Guid id, string command, AccountAccessChange input, CancellationToken ct)
@@ -27,16 +27,15 @@ public sealed class AdminAccountsController(DeepSproutV5DbContext db, UserManage
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Keep the actor's authority stable until the account change and audit commit.
-        var admin = await db.Set<Person>()
-            .FromSqlInterpolated($"SELECT * FROM [iam].[Person] WITH (UPDLOCK) WHERE [Id] = {actorId}")
-            .SingleOrDefaultAsync(ct);
-        if (admin is not { Status: "Active", PlatformRole: "Admin" }) return Forbid();
+        if (await AdminAudit.LockActor(db, actorId, ct) is null) return Forbid();
 
         var person = await db.Set<Person>()
             .FromSqlInterpolated($"SELECT * FROM [iam].[Person] WITH (UPDLOCK) WHERE [PublicId] = {id} AND ([PlatformRole] IS NULL OR [PlatformRole] <> 'Admin')")
             .SingleOrDefaultAsync(ct);
         if (person is null) return NotFound();
         if (person.Status is not ("Active" or "Suspended")) return Conflict("This account is closed.");
+        if (input.Version is { } version && version != await AdminAudit.AccessVersion(db, person.Id, ct))
+            return Conflict("This account changed. Reload it before deciding.");
 
         var before = person.Status;
         var after = command switch { "suspend" => "Suspended", "restore" => "Active", _ => before };
@@ -50,7 +49,7 @@ public sealed class AdminAccountsController(DeepSproutV5DbContext db, UserManage
         person.Status = after;
         db.Add(new AuditEvent
         {
-            ActorPersonId = actorId, ActorCapacity = "Admin", ResourceKind = "iam.Person", ResourceId = person.Id,
+            ActorPersonId = actorId, ActorCapacity = "Admin", ResourceKind = AdminAudit.Account, ResourceId = person.Id,
             Action = command switch { "suspend" => "SuspendAccount", "restore" => "RestoreAccount", _ => "RevokeSessions" },
             BeforeStatus = before, AfterStatus = after, Reason = input.Reason.Trim(), AtUtc = now, CreatedAtUtc = now
         });

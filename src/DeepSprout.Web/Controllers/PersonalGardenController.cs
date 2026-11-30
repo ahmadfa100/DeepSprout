@@ -187,9 +187,10 @@ public sealed class PersonalGardenController(DeepSproutV5DbContext db, PracticeC
                                 member.PersonId == completion.EvaluatorPersonId && member.GrantedAtUtc <= completion.EvaluatedAtUtc &&
                                 (member.Status == "Active" && member.RevokedAtUtc == null || member.RevokedAtUtc > completion.EvaluatedAtUtc)))
                           orderby completion.EvaluatedAtUtc, completion.Id
-                          select new { ExperienceId = experience.Id, BookingId = booking.Id, revision.Title,
+                          select new { ExperienceId = experience.Id, BookingId = booking.Id, revision.Title, completion.BasisJson,
                               revision.RevisionNo, EvaluatedAt = completion.EvaluatedAtUtc!.Value }).ToArrayAsync(ct);
-        return rows.Where(row => attendance.Any(item => item.BookingId == row.BookingId && item.RecordedAt <= row.EvaluatedAt))
+        return rows.Where(row => !OutdoorCampCompletion.BirdhousePending(row.BasisJson) &&
+                attendance.Any(item => item.BookingId == row.BookingId && item.RecordedAt <= row.EvaluatedAt))
             .DistinctBy(row => row.ExperienceId).Take(Policy.MaxBirdhouses)
             .Select(row => new GardenSource($"camp:{row.ExperienceId}", PracticeCatalog.LocalDate(row.EvaluatedAt), row.Title,
                 $"Completed under published criteria · version {row.RevisionNo}", "Institution-verified camp completion")).ToArray();

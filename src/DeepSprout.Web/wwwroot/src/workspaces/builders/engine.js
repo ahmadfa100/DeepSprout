@@ -8,12 +8,14 @@ import * as u from '../ui.js';
 import {dispatch} from '../store.js';
 export function draftFor(ctx,kind,initial){
  if(ctx.liveInstitution){
-  const record=ctx.institutionData.record?.initiative;
+  const activity=kind==='experience';
+  const record=activity?ctx.activityRecord:ctx.institutionData.record?.initiative;
+  const slot=activity?'outdoorBuilder':'initiativeBuilder';
   const key=`${ctx.liveInstitution.id}:${ctx.route.id}:${ctx.route.tail||''}`;
-  let entry=ctx.localUI.initiativeBuilder;
+  let entry=ctx.localUI[slot];
   if(entry?.key!==key || entry.draft.serverVersion!==record?.version){
    const step=record?.stage||0;
-   entry=ctx.localUI.initiativeBuilder={key,draft:structuredClone({...initial,step,maxStep:step,serverVersion:record?.version,savedAt:record?.savedAt})};
+   entry=ctx.localUI[slot]={key,draft:structuredClone({...initial,step,maxStep:step,serverVersion:record?.version,savedAt:record?.savedAt})};
   }
   return entry.draft;
  }
@@ -25,7 +27,7 @@ export function frame(ctx,config,draft,body){
  const stepItem=(title,i)=>{const state=i===draft.step?'current':i<=draft.maxStep?'done':'';const label=`<span class="builder-step-num">${i<draft.step&&i<=draft.maxStep?u.icon('check'):i+1}</span><em class="builder-step-text">${u.esc(title)}${config.stepNotes?.[i]?`<small>${u.esc(config.stepNotes[i])}</small>`:''}</em>`;return `<li class="${state}" ${i===draft.step?'aria-current="step"':''}>${config.jump&&i!==draft.step&&i<=draft.maxStep?`<button type="button" class="builder-jump" data-action="builder-goto" data-step="${i}">${label}</button>`:label}</li>`;};
  const saved=draft.savedAt?`<span class="builder-saved">${u.icon('check')}Draft saved ${u.esc(new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Amman'}).format(new Date(draft.savedAt)))}</span>`:'<span class="builder-saved is-quiet">Not saved yet</span>';
  const publishBtn=config.publishDisabled?.(draft)?`<button type="button" class="button primary" disabled aria-describedby="builder-blockers-note">${u.esc(config.publishLabel||'Publish')}</button><small id="builder-blockers-note" class="sr-only">Fix the publish blockers listed above first.</small>`:u.button(config.publishLabel||'Publish','builder-publish',{},'button primary');
- return u.header(config.eyebrow,config.title,config.description,(config.headerActions||'')+u.link('Back to list',config.listPath))
+ return u.header(config.eyebrow,config.title,config.description,(config.headerActions||'')+u.link('Back to list',(ctx.workspacePath || (value=>value))(config.listPath)))
   +(config.banner?config.banner(draft):'')
   +`<div class="builder-layout ${config.layoutClass||''}"><nav class="builder-rail" aria-label="Creation steps"><div class="builder-progress" role="progressbar" aria-valuemin="1" aria-valuemax="${total}" aria-valuenow="${draft.step+1}" aria-valuetext="Step ${draft.step+1} of ${total}: ${u.esc(config.steps[draft.step])}"><i style="--w:${pct}%"></i></div><ol class="builder-steps">${config.steps.map(stepItem).join('')}</ol>${saved}</nav>`
   +`<form class="builder-card" data-form="builder"><div class="builder-card-head"><p class="eyebrow">STEP ${draft.step+1} OF ${total}</p><h2>${u.esc(config.steps[draft.step])}</h2>${config.stepIntro?.[draft.step]?`<p class="builder-intro">${u.esc(config.stepIntro[draft.step])}</p>`:''}</div><div class="builder-body" data-step="${draft.step}">${body}</div><p class="form-error" role="alert" tabindex="-1">${draft.errors?.length?u.esc(draft.errors.join(' · ')):''}</p><div class="builder-actions"><div>${draft.step?u.button('Back','builder-back',{},'button quiet'):''}</div><div class="actions">${config.revising?'':u.button('Save draft','builder-save',{},'button quiet')}${config.preview?u.button('Preview','builder-preview',{},'button quiet'):''}${draft.step<total-1?u.button('Continue','builder-next',{},'button primary'):publishBtn}</div></div></form>${config.aside?config.aside(draft):''}</div>`;
@@ -33,7 +35,7 @@ export function frame(ctx,config,draft,body){
 export function persistDraft(ctx,config,draft){draft.savedAt=new Date().toISOString();dispatch('builder.save',{kind:config.kind,id:ctx.route.id||'new',draft:structuredClone(draft)});}
 export function builderAction(action,target,ctx){
  if(!action.startsWith('builder-'))return false;const active=ctx.localUI.activeBuilder;if(!active)return false;const {config,draft}=active,form=document.querySelector('[data-form=builder]');
- if(action==='builder-next'&&!form.reportValidity())return true;
+ if((action==='builder-next'||ctx.saveActivity&&action==='builder-publish')&&!form.reportValidity())return true;
  config.capture(draft,u.formValues(form),form);
  if(action==='builder-preview'){u.modal(`Preview · ${draft.title||'Untitled'}`,config.preview(draft),()=>{},'Close preview',{readonly:true,wide:true});return true;}
  if(config.itemAction?.(action,target,draft,ctx)){if(!ctx.liveInstitution)persistDraft(ctx,config,draft);ctx.render();return true;}
@@ -58,7 +60,8 @@ async function liveBuilderAction(action,target,ctx,config,draft,form){
  else if(!['builder-save','builder-publish'].includes(action)) return false;
  form.inert=true;
  try {
-  await ctx.saveInitiative(draft,action==='builder-publish');
+  const save=config.kind==='experience'?ctx.saveActivity:ctx.saveInitiative;
+  await save(draft,action==='builder-publish');
  } catch(error) {
   draft.step=previous;
   const alert=form.querySelector('.form-error');

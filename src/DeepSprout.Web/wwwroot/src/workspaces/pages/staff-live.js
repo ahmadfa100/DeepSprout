@@ -8,9 +8,12 @@ import {loadGarden,renderLiveGarden} from './institution/garden.js';
 import * as sessions from './institution/sessions-live.js';
 import * as attendance from './attendance-live.js';
 import {attendanceRequest} from '../attendance-api.js';
+import * as outdoor from './institution/outdoor-operations.js';
 
 const login = '/src/pages/auth/login/login.html?returnUrl=%2Faccount%2Fprofile';
 const workspace = (role,page,initiative) => (role === 'Coach' ? 'mentor' : 'supervisor')+'/'+page+'?initiative='+encodeURIComponent(initiative);
+const activityPath = id => 'supervisor/experiences'+(id ? '?activity='+encodeURIComponent(id) : '');
+const appointmentPath = row => row.activityId ? activityPath(row.activityId) : workspace(row.role,'dashboard',row.initiativeId);
 const date = value => value ? new Date(value).toLocaleString() : '—';
 const pagesFor = role => role === 'Coach' ? ['dashboard','groups','assignments','reviews','reports','group-garden'] :
   ['dashboard','students','schedule','attendance','excuses','reports','group-garden'];
@@ -25,8 +28,16 @@ export async function load(route, signedIn) {
       return {invitation:await respond(route,'inspect')};
     }
     const access = await request('mine');
-    if (route.area === 'auth') return {access};
+    if (route.area === 'auth') return {access:[...access,...await outdoor.staff('mine')]};
     const role = route.area === 'mentor' ? 'Coach' : 'Supervisor';
+    if (role === 'Supervisor' && (route.page === 'experiences' || route.page === 'dashboard' && !route.query.get('initiative') &&
+      !access.some(row=>row.role === role && row.canOpen))) {
+      const assignments = await outdoor.staff('mine');
+      const id = route.query.get('activity');
+      if (id && !assignments.some(row=>row.activityId === id && row.canOpen)) return {error:'An active appointment for this Outdoor Activity is required.'};
+      if (route.page !== 'dashboard' || assignments.some(row=>row.canOpen))
+        return {outdoor:true,scope:{},assignments,activity:id ? await outdoor.load(id,'assigned') : null};
+    }
     if (!pagesFor(role).includes(route.page))
       return {error:'This page is unavailable in the live staff workspace.'};
     const attendancePage = role === 'Supervisor' && ['attendance','excuses'].includes(route.page);
@@ -57,8 +68,9 @@ export async function load(route, signedIn) {
 
 function respond(route, action) {
   if (!route.id || !route.tail || !route.query.get('token')) throw new Error('This invitation link is incomplete.');
-  return request('invitation/'+encodeURIComponent(route.id)+'/'+encodeURIComponent(route.tail)+'/'+action,
-    {token:route.query.get('token')});
+  const path = 'invitation/'+encodeURIComponent(route.id)+'/'+encodeURIComponent(route.tail)+'/'+action;
+  const payload = {token:route.query.get('token')};
+  return route.query.get('scope') === 'outdoor' ? outdoor.staff(path,payload) : request(path,payload);
 }
 
 const accessLink = () => u.link('Staff appointments','auth/staff-access','button quiet');
@@ -77,10 +89,10 @@ function renderInvitation(data) {
     <p class="eyebrow">${esc(row.institution)}</p><h2>${esc(row.title || 'Initiative')}</h2>
     <dl class="preview-facts"><div><dt>Role</dt><dd>${esc(row.role)}</dd></div><div><dt>Status</dt><dd>${pill(row.status)}</dd></div>
     <div><dt>Expires</dt><dd>${esc(date(row.expiresAtUtc))}</dd></div></dl>
-    ${row.status === 'Pending' && !row.canRespond ? '<p>This Initiative is closed for staff invitations.</p>' : ''}
+    ${row.status === 'Pending' && !row.canRespond ? '<p>This resource is closed for staff invitations.</p>' : ''}
     <div class="actions">${row.canRespond ? u.button('Accept as '+row.role,'live-staff-accept',{},'button primary')+
       u.button('Decline','live-staff-decline',{},'button quiet') : ''}
-    ${row.canOpen ? u.link('Open my workspace',workspace(row.role,'dashboard',row.initiativeId),'button primary') : ''}
+    ${row.canOpen ? u.link('Open my workspace',appointmentPath(row),'button primary') : ''}
     ${accessLink()}</div></article>`;
 }
 
@@ -89,15 +101,21 @@ export function render(ctx) {
   if (route.page === 'staff-invitation') return renderInvitation(data);
   if (data.error) return u.header('STAFF ACCESS','Workspace unavailable')+
     `<p class="panel form-error" role="alert">${esc(data.error)}</p>${accessLink()}`;
-  if (route.area === 'auth') return u.header('YOUR WORKSPACES','Staff appointments')+card('Your Initiative appointments',
+  if (route.area === 'auth') return u.header('YOUR WORKSPACES','Staff appointments')+card('Your staff appointments',
     data.access.length ? `<ul class="iw-mini-list">${data.access.map(row=>`<li><div><strong>${esc(row.title)}</strong>
       <small>${esc(row.institution)} · ${esc(row.role)}</small>
       ${row.revokedReason ? '<p>'+esc(row.revokedReason)+'</p>' : ''}
       ${row.status === 'Pending' ? '<p>Open the link from your Representative to respond.</p>' : ''}
       ${row.status === 'Active' && !row.canOpen ? '<p>This Initiative is closed for staff access.</p>' : ''}
       </div><div>${pill(row.status)}
-      ${row.canOpen ? u.link('Open '+row.role+' workspace',workspace(row.role,'dashboard',row.initiativeId),'button quiet small') : ''}</div></li>`).join('')}</ul>` :
-    '<p class="iw-muted">Your confirmed Initiative appointments will appear here.</p>');
+      ${row.canOpen ? u.link('Open '+row.role+' workspace',appointmentPath(row),'button quiet small') : ''}</div></li>`).join('')}</ul>` :
+    '<p class="iw-muted">Your confirmed staff appointments will appear here.</p>');
+  if (data.outdoor) return data.activity ? head({eyebrow:'ACTIVITY SUPERVISOR',title:data.activity.title,
+    actions:u.link('Assigned Outdoor Activities',activityPath(),'button quiet')})+outdoor.renderAttendance(data.activity) :
+    head({eyebrow:'ACTIVITY SUPERVISOR',title:'Assigned Outdoor Activities',actions:accessLink()})+
+    card('Appointments',data.assignments.length ? u.table(['Outdoor Activity','Institution','Appointment',''],data.assignments.map(row=>({cells:[
+      esc(row.title),esc(row.institution),pill(row.status),row.canOpen ? u.link('Open Activity',activityPath(row.activityId)) : '—'
+    ]}))) : '<p>No Outdoor Activity appointments are assigned to this account.</p>');
   const row = data.scope.initiative;
   const groupsPath = workspace(data.role,'groups',data.id);
   const picker = select('live-staff-scope','Initiative',data.scopes.map(item=>[item.initiativeId,item.title]),data.id);
@@ -123,9 +141,9 @@ export function render(ctx) {
     [stat(data.scope.groups.length,'Assigned groups',{href:groupsPath})] : [])]);
 }
 
-export const navigation = (items,area) => [...items,['group-garden','leaf','Group Garden']]
-  .filter(([key])=>pagesFor(area === 'mentor' ? 'Coach' : 'Supervisor').includes(key));
-export const navPath = (data,key) => workspace(data.role,key,data.id);
+export const navigation = (items,area,data) => [...items,['group-garden','leaf','Group Garden']]
+  .filter(([key])=>key === 'experiences' ? area === 'supervisor' : !data?.outdoor && pagesFor(area === 'mentor' ? 'Coach' : 'Supervisor').includes(key));
+export const navPath = (data,key) => key === 'experiences' || data.outdoor ? activityPath() : workspace(data.role,key,data.id);
 
 export function change(target,ctx) {
   if (target.name === 'live-staff-scope' && ctx.staffData.scope)
@@ -138,6 +156,8 @@ export function drop(detail,ctx) {
 }
 
 export async function action(action,target,ctx) {
+  if (action.startsWith('outdoor-') && ctx.staffData.activity)
+    return outdoor.action(action,target,ctx,ctx.staffData.activity.activityId,ctx.staffData.activity);
   if (ctx.staffData.attendance && action.startsWith('live-att-')) return attendance.action(action,target,ctx,ctx.staffData.attendance);
   if (ctx.staffData.work && (action.startsWith('live-assignment-') || action === 'live-work-review'))
     return work.action(action,target,ctx,ctx.staffData);
@@ -150,7 +170,7 @@ export async function action(action,target,ctx) {
     target.disabled = true;
     try {
       const row = await respond(ctx.route,'accept');
-      ctx.go(workspace(row.role,'dashboard',row.initiativeId));
+      ctx.go(appointmentPath(row));
     } finally { target.disabled = false; }
   }
   if (action === 'live-staff-decline')

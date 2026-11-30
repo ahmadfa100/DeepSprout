@@ -34,23 +34,25 @@ public sealed class PagesController(PageCatalog pages, DeepSproutV5DbContext db,
             Response.Headers.CacheControl = "no-store";
         }
 
-        if (page is "admin.html" or "workspaces.html") Response.Headers.CacheControl = "no-store";
+        var adminPage = page.Equals("admin.html", StringComparison.OrdinalIgnoreCase);
+        var workspacesPage = page.Equals("workspaces.html", StringComparison.OrdinalIgnoreCase);
+        if (adminPage || workspacesPage) Response.Headers.CacheControl = "no-store";
         if (page == "workspaces.html" && Request.Query["partner"] == "live" && Request.Query["staffInvite"] != "1" &&
             User.Identity?.IsAuthenticated != true) return Challenge();
-        if (page == "admin.html" && !(environment.IsDevelopment() &&
-            (Request.Query["demo"] == "1" || Request.Query["legacy"] == "1")))
+        if (adminPage)
         {
             if (User.Identity?.IsAuthenticated != true) return Challenge();
             if (await PersonalRecords.PlatformAdminId(db, User, ct) is null) return Forbid();
-            return LocalRedirect("/workspaces.html?community=live#/admin/moderation");
+            if (!environment.IsDevelopment() || Request.Query["demo"] != "1" && Request.Query["legacy"] != "1")
+                return LocalRedirect("/workspaces.html?community=live#/admin/moderation");
         }
-        var liveAdminWorkspace = page == "workspaces.html" && Request.Query["community"] == "live";
+        var liveAdminWorkspace = workspacesPage && Request.Query["community"] == "live";
         if (liveAdminWorkspace)
         {
             if (User.Identity?.IsAuthenticated != true) return Challenge();
             if (await PersonalRecords.PlatformAdminId(db, User, ct) is null) return Forbid();
         }
-        if (page.Equals("workspaces.html", StringComparison.OrdinalIgnoreCase) && User.Identity?.IsAuthenticated == true &&
+        if (workspacesPage && User.Identity?.IsAuthenticated == true &&
             await PersonalRecords.PersonId(db, User, ct) is { } personId)
         {
             ViewData["CommunityAdmin"] = await PersonalRecords.PlatformAdmins(db).Where(person => person.Id == personId)

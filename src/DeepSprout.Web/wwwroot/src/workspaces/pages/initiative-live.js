@@ -12,6 +12,7 @@ import {select} from './institution/common.js';
 import {loadGarden,renderLiveGarden} from './institution/garden.js';
 import * as sessions from './institution/sessions-live.js';
 import * as attendance from './attendance-live.js';
+import * as outdoor from './institution/activities-live.js';
 
 export function workspacePath(institution, path) {
   return path+(path.includes('?') ? '&' : '?')+'institution='+encodeURIComponent(institution);
@@ -56,6 +57,7 @@ const entry = item => ({
 });
 
 export async function load(route, profile) {
+  if (['activities','bookings'].includes(route.page)) return {profile,outdoor:await outdoor.load(route,profile)};
   if (route.page === 'initiatives' && route.id && route.id !== 'new') {
     const revision = route.query.get('revision');
     const record = await request('/'+encodeURIComponent(route.id)+(revision ? '?revision='+encodeURIComponent(revision) : ''));
@@ -64,6 +66,7 @@ export async function load(route, profile) {
   }
   if (route.page === 'initiatives' && route.id === 'new') return {profile};
   const initiatives = (await request(selection(profile.id))).map(entry);
+  if (route.page === 'create') return {profile,initiatives,outdoor:await outdoor.load(route,profile)};
   if (['attendance','excuses'].includes(route.page)) {
     const published = initiatives.filter(item=>item.version);
     const id = route.query.get('initiative');
@@ -121,7 +124,7 @@ export async function load(route, profile) {
 function builderContext(ctx) {
   const org = ctx.institutionData.profile;
   const path = value=>workspacePath(org.id, value);
-  const s = {initiatives:ctx.institutionData.initiatives || [], experiences:[], competitions:[], programs:[],
+  const s = {initiatives:ctx.institutionData.initiatives || [], experiences:ctx.institutionData.outdoor ? outdoor.entries(ctx.institutionData.outdoor) : [], competitions:[], programs:[],
     builderDrafts:{}, admissions:[], sessions:[], groups:[], grants:[], assignments:[], submissions:[], people:[]};
   return {...ctx,s,liveInstitution:{...org,city:org.headquartersCity},workspacePath:path,
     go:value=>ctx.go(path(value)), saveInitiative:(draft,publish)=>save(ctx, path, draft, publish)};
@@ -130,6 +133,7 @@ function builderContext(ctx) {
 export function render(ctx) {
   const scoped = builderContext(ctx);
   const {route:r,institutionData:data} = scoped;
+  if (['activities','bookings'].includes(r.page)) return outdoor.render(scoped);
   if (r.page === 'dashboard') return renderDashboard(scoped,data.initiatives);
   if (r.page === 'participants') return admissions.render(scoped);
   if (['attendance','excuses'].includes(r.page)) {
@@ -199,6 +203,7 @@ async function save(ctx, path, draft, publish) {
 
 export async function action(action,target,ctx) {
   const scoped = builderContext(ctx);
+  if (['activities','bookings'].includes(ctx.route.page)) return outdoor.action(action,target,scoped);
   if (ctx.institutionData.attendance && action.startsWith('live-att-'))
     return attendance.action(action,target,scoped,ctx.institutionData.attendance);
   if (ctx.route.page === 'sessions' && ctx.institutionData.schedule && action.startsWith('live-session-'))

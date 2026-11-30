@@ -166,21 +166,7 @@ public sealed class InitiativeAttendanceController(DeepSproutV5DbContext db, Att
                 return Conflict("This session does not accept Supervisor duty changes.");
             var appointment = await attendance.Supervisors(initiative.Id, now).SingleOrDefaultAsync(row => row.PublicId == appointmentId, ct);
             if (appointment is null) return NotFound();
-            var duty = await db.SessionDuty.SingleOrDefaultAsync(row => row.SessionId == session.Id &&
-                row.StaffAppointmentId == appointment.Id && row.Status == "Active" && row.RevokedAtUtc == null, ct);
-            if (input.Active == (duty is not null)) return Ok(new { input.Active });
-            if (input.Active)
-                db.Add(new SessionDuty { SessionId = session.Id, StaffAppointmentId = appointment.Id, Status = "Active",
-                    AssignedByPersonId = actor, AssignedAtUtc = now, CreatedAtUtc = now });
-            else
-            {
-                duty!.Status = "Revoked";
-                duty.RevokedAtUtc = now;
-            }
-            Audit(db, InitiativeSessions.SessionResource, session.Id, actor, "Representative",
-                input.Active ? "SessionDutyAssigned" : "SessionDutyEnded", null, input.Active ? "Active" : "Revoked", null,
-                now, new { appointmentId });
-            await db.SaveChangesAsync(ct);
+            await AttendanceQrService.SetDuty(db, session, appointment, actor, input.Active, now, ct);
             await transaction.CommitAsync(ct);
             return Ok(new { input.Active });
         }
