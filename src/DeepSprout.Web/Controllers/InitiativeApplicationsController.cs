@@ -260,13 +260,7 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
             }
             else application.Status = after;
             AddHistory(application, actor, "Representative", action, before, reason, now);
-            db.Add(new Notification
-            {
-                RecipientPersonId = application.PersonId, EventPublicId = Guid.NewGuid(), ResourceKind = Resource,
-                ResourceId = application.Id, TemplateCode = "initiative.application.decision", Status = "Ready",
-                ParamsJson = JsonSerializer.Serialize(new { application = application.PublicId, initiative = initiative.PublicId,
-                    status = after, terms.Title, reason }, Json), CreatedAtUtc = now
-            });
+            InAppNotifications.Add(db, application.PersonId, Resource, application.Id, "initiative.application.decision", now, status: after);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return Ok(Result(application));

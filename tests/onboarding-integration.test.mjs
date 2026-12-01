@@ -1919,6 +1919,10 @@ test('SQL Initiative assignments preserve versions, attempts, decision privacy, 
   assert.equal((await command(supervisor,f.superToken,view,{attemptNo:2,decision:'Approved'})).status,404);
   const approvals = await Promise.all([reviewed(2,'Approved','Good revision.'),reviewed(2,'Approved','Duplicate')]);
   assert.deepEqual(approvals.map(result=>result.status).sort(),[200,409]);
+  const reviews = (await inbox(student)).items.filter(row=>row.title==='Assignment reviewed');
+  assert.equal(reviews.length,2);
+  assert.doesNotMatch(JSON.stringify(reviews),/Restricted review note|Good revision/);
+  assert.match((await noticeDetail(student,reviews[0].id)).link,new RegExp(`student/tasks/${id}\\?initiative=`));
   const own = (await saved(await student.request(workApi+'/mine?id='+id)))[0];
   assert.equal(own.status,'Approved');
   assert.deepEqual(own.attempts.map(row=>row.body),['My original reflection','My revised reflection']);
@@ -1939,6 +1943,7 @@ test('SQL Initiative assignments preserve versions, attempts, decision privacy, 
   assert.equal((await command(peer,f.peerToken,studentWork(initiative,rejectId,'submit'),{revisionNo:1,expectedAttemptNo:1,body:'Another try'})).status,409);
   assert.equal((await saved(await coach.request(rejection))).attempts[0].body,'A submitted answer');
   await saved(await groupPut(rep,f.repToken,groupApi(initiative)+'/students/'+f.admission.id,{groupId:secondGroup,version:f.placed.version}));
+  assert.equal((await noticeDetail(student,reviews[0].id)).link,null);
   const fresh = session();
   await fresh.signIn(f.names[4],false);
   const history = (await saved(await fresh.request(workApi+'/mine?id='+id)))[0];
@@ -2319,6 +2324,188 @@ test('Platform Admin governance reads SQL accounts and publications and preserve
   assert.equal(String(overview.accounts.Active),await sql("SELECT COUNT(*) FROM iam.Person p JOIN dbo.AspNetUsers u ON u.PersonId=p.Id WHERE p.Status='Active'"));
   assert.equal(String(overview.institutions.Verified),await sql("SELECT COUNT(*) FROM org.Organization WHERE Kind='Institution' AND Status='Verified'"));
   assert.equal(String(overview.activities.Published),await sql("SELECT COUNT(*) FROM provider.Experience WHERE Status='Published'"));
+});
+
+const inboxApi = '/api/notifications';
+const inbox = account => account.request(inboxApi).then(saved);
+const noticeDetail = (account,id) => account.request(`${inboxApi}/${id}`).then(saved);
+
+test('SQL notification inbox preserves ownership, read state, real events and current resource access', async () => {
+  const prefix = 'notification-sql';
+  const f = await workFixture(prefix);
+  const admin = session();
+  await admin.signIn(prefix+'-admin');
+  await sqlAdmin(prefix+'-admin');
+  const adminToken = await communityToken(admin);
+  const list = await inbox(f.student);
+  assert.equal(list.items.length,1);
+  assert.equal(list.unread,1);
+  assert.equal(list.items[0].text,'Your application was accepted.');
+  const application = list.items[0];
+  const read = (account,token,id) => command(account,token,`${inboxApi}/${id}/read`,{});
+  assert.match((await noticeDetail(f.student,application.id)).link,new RegExp(`application=${f.admission.id}#my-initiatives$`));
+  assert.equal((await session().request(inboxApi)).status,401);
+  assert.equal((await session().request(inboxApi+'/unread')).status,401);
+  assert.equal((await f.other.request(`${inboxApi}/${application.id}`)).status,404);
+  assert.equal((await read(f.other,f.otherToken,application.id)).status,404);
+  assert.equal((await f.student.request(inboxApi+'?pageSize=100')).status,400);
+  assert.equal((await f.student.request(`${inboxApi}/${application.id}/read`,{method:'POST'})).status,400);
+  const studentId = Number(await sql(`SELECT Id FROM iam.Person WHERE NormalizedEmail=UPPER('${prefix}-student@example.test')`));
+  assert.deepEqual((await saved(await f.other.request(inboxApi+'?personId='+studentId))).items,[]);
+  const duplicate = await command(f.rep,f.repToken,admissionPath(f.initiative,f.admission.id)+'/approve',{version:f.admission.version});
+  assert.equal(duplicate.status,409);
+  assert.equal((await inbox(f.student)).unread,1);
+
+  const event = await attendanceFixture(f,'Notification workshop',['InPerson','Online']);
+  const managed = sessionsFor(f.initiative)+'/'+event.id;
+  const prior = await saved(await f.rep.request(managed));
+  const changed = sessionDraft({title:'Notification workshop',publish:true,onlineCapacity:10,inPersonCapacity:10,
+    endsAt:futureDate(9)+'T17:00',version:prior.session.version,reason:'Restricted organizer reason'});
+  await saved(await command(f.rep,f.repToken,managed,changed,'PUT'));
+  await saved(await command(f.rep,f.repToken,managed,changed,'PUT'));
+  assert.equal((await command(f.other,f.otherToken,managed,changed,'PUT')).status,404);
+  const student = await inbox(f.student), peer = await inbox(f.peer);
+  assert.equal(student.items.filter(row=>row.title==='Session rescheduled').length,1);
+  assert.equal(peer.items.filter(row=>row.title==='Session rescheduled').length,1);
+  const rescheduled = student.items.find(row=>row.title==='Session rescheduled');
+  assert.doesNotMatch(JSON.stringify(student),/Restricted organizer reason|meet.google.com|ParamsJson|token/i);
+  assert.match((await noticeDetail(f.student,rescheduled.id)).link,new RegExp(`session=${event.id}#my-registrations$`));
+  const linked = await f.student.request(`${inboxApi}/${rescheduled.id}/open`);
+  assert.equal(linked.status,302);
+  assert.match(linked.headers.get('location'),new RegExp(`session=${event.id}#my-registrations$`));
+  assert.equal((await f.other.request(`${inboxApi}/${rescheduled.id}/open`)).status,404);
+  const eventSource = await sql(`SELECT CONCAT(COUNT(*),'|',COUNT(DISTINCT EventPublicId)) FROM ops.Notification
+    WHERE ResourceId=(SELECT Id FROM session.Session WHERE PublicId='${event.id}') AND ResourceKind='session.Session' AND TemplateCode='SessionRescheduled'`);
+  assert.equal(eventSource,'2|1');
+  const page = await saved(await f.student.request(inboxApi+'?pageSize=1'));
+  assert.equal(page.hasMore,true);
+  assert.equal(page.items[0].id,rescheduled.id);
+  assert.equal((await saved(await f.student.request(inboxApi+'?pageSize=1&page=2'))).items[0].id,application.id);
+
+  const marks = await Promise.all([read(f.student,f.studentToken,application.id),read(f.student,f.studentToken,application.id)]);
+  assert.deepEqual(marks.map(row=>row.status),[204,204]);
+  const opened = await noticeDetail(f.student,application.id);
+  assert.equal(opened.notification.status,'Read');
+  assert.ok(opened.notification.readAtUtc);
+  const again = session();
+  await again.signIn(prefix+'-student',false);
+  assert.deepEqual((await noticeDetail(again,application.id)).notification,opened.notification);
+
+  const initiativePath = '/api/admin/resources/initiatives/'+f.initiative;
+  const current = await saved(await admin.request(initiativePath));
+  await saved(await command(admin,adminToken,initiativePath+'/suspend',{version:current.version,reason:'Private governance review'}));
+  assert.equal((await f.student.request(`${inboxApi}/${rescheduled.id}/open`)).status,404);
+  assert.equal((await noticeDetail(f.student,rescheduled.id)).link,null);
+  assert.equal((await noticeDetail(f.student,application.id)).link,null);
+  assert.ok((await inbox(f.student)).items.some(row=>row.title==='Initiative suspended'));
+  const suspended = await saved(await admin.request(initiativePath));
+  await saved(await command(admin,adminToken,initiativePath+'/restore',{version:suspended.version,reason:'Review complete'}));
+  assert.ok((await noticeDetail(f.student,rescheduled.id)).link);
+
+  const appointment = (await inbox(f.coach)).items.find(row=>row.title==='Staff appointment accepted');
+  assert.match((await noticeDetail(f.coach,appointment.id)).link,/mentor\/dashboard\?initiative=/);
+  assert.equal((await f.otherCoach.request(`${inboxApi}/${appointment.id}`)).status,404);
+  const revoke = () => command(f.rep,f.repToken,staffOwned(f.initiative)+'/'+f.coachId+'/revoke',{reason:'Internal staffing note'});
+  await saved(await revoke());
+  await saved(await revoke());
+  const staffNotices = await inbox(f.coach);
+  assert.equal(staffNotices.items.filter(row=>row.title==='Staff appointment revoked').length,1);
+  assert.doesNotMatch(JSON.stringify(staffNotices),/Internal staffing note|@example|token/i);
+  assert.equal((await noticeDetail(f.coach,appointment.id)).link,null);
+  const supervisorNotice = (await inbox(f.supervisor)).items.find(row=>row.title==='Staff appointment accepted');
+  const staff = await saved(await f.rep.request(staffOwned(f.initiative)));
+  const supervisor = staff.appointments.find(row=>row.appointment.role==='Supervisor').appointment.id;
+  await saved(await command(f.rep,f.repToken,staffOwned(f.initiative)+'/'+supervisor+'/revoke',{reason:'Assignment ended'}));
+  assert.equal((await noticeDetail(f.supervisor,supervisorNotice.id)).link,null);
+
+  const f2 = await outdoorFixture('notification-outdoor',['member','queued']);
+  const activity = randomUUID(), draft = await saved(await f2.put(activity,outdoorDraft('Notification trip')));
+  await saved(await f2.publish(activity,draft.version));
+  const first = await saved(await f2.book('member',activity));
+  await saved(await f2.book('queued',activity,{joinWaitingList:true}));
+  await saved(await f2.respond('member',activity,first.id,'cancel'));
+  assert.equal((await f2.respond('member',activity,first.id,'cancel')).status,409);
+  assert.deepEqual((await inbox(f2.accounts.member)).items.map(row=>row.title),['Outdoor booking cancelled','Outdoor booking confirmed']);
+  const offer = (await inbox(f2.accounts.queued)).items.find(row=>row.title==='Outdoor seat offered');
+  assert.match((await noticeDetail(f2.accounts.queued,offer.id)).link,/booking=.*#my-bookings$/);
+  assert.equal((await f2.accounts.member.request(`${inboxApi}/${offer.id}`)).status,404);
+
+  await sql(`DECLARE @person bigint=(SELECT Id FROM iam.Person WHERE NormalizedEmail=UPPER('${prefix}-student@example.test'));
+    INSERT ops.Notification(RecipientPersonId,EventPublicId,TemplateCode,ResourceKind,Status) VALUES
+      (@person,NEWID(),'NeverShowPending','fixture','Pending'),(@person,NEWID(),'NeverShowWithdrawn','fixture','Withdrawn');`);
+  const person = `(SELECT Id FROM iam.Person WHERE NormalizedEmail=UPPER('${prefix}-student@example.test'))`;
+  const count = await saved(await again.request(inboxApi+'/unread'));
+  assert.equal(String(count.unread),await sql(`SELECT COUNT(*) FROM ops.Notification WHERE RecipientPersonId=${person} AND Status='Ready'`));
+  const freshToken = await communityToken(again);
+  assert.equal((await saved(await command(again,freshToken,inboxApi+'/read-all',{}))).marked,count.unread);
+  assert.equal((await saved(await command(again,freshToken,inboxApi+'/read-all',{}))).marked,0);
+  assert.equal((await inbox(again)).unread,0);
+  assert.equal(await sql(`SELECT COUNT(*) FROM ops.Notification WHERE RecipientPersonId=${person} AND Status IN ('Pending','Withdrawn')`),'2');
+  await sql(`UPDATE iam.Person SET Status='Suspended' WHERE Id=${person}`);
+  assert.equal((await again.request(inboxApi)).status,401);
+});
+
+test('Member bell and authorized workspace inboxes share SQL notifications in separate browsers', async () => {
+  const prefix = 'notification-browser';
+  const f = await workFixture(prefix);
+  await finishSetup(f.student);
+  const admin = session();
+  await admin.signIn(prefix+'-admin');
+  await sqlAdmin(prefix+'-admin');
+  const browser = await chromium.launch({headless:true});
+  const root = origin+'/workspaces.html?partner=live#/';
+  const nav = {waitUntil:'domcontentloaded'};
+  const scope = '?initiative='+f.initiative;
+  async function tab(account,width=1160) {
+    const context = await browser.newContext({viewport:{width,height:820},reducedMotion:'reduce'});
+    await context.addCookies([{name:'DeepSproutAuth',value:account.authCookie().slice('DeepSproutAuth='.length),url:origin}]);
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    return page;
+  }
+  try {
+    const member = await tab(f.student,390), student = await tab(f.student), coach = await tab(f.coach), supervisor = await tab(f.supervisor);
+    await member.goto(origin+explorePage,nav);
+    const bell = member.getByRole('button',{name:'Notifications (1 unread)'});
+    await bell.click();
+    const panel = member.locator('#member-notification-panel');
+    await panel.getByText('Your application was accepted.').waitFor();
+    await student.goto(root+'student/dashboard'+scope,nav);
+    await student.getByRole('link',{name:'Notifications (1 unread)'}).click();
+    await student.getByText('Your application was accepted.').waitFor();
+
+    await member.route('**/api/notifications/*/read',route=>route.fulfill({status:503,body:'Unavailable'}));
+    await panel.getByRole('button',{name:'Mark as read',exact:true}).click();
+    await panel.getByRole('alert').filter({hasText:/could not be loaded or saved/}).waitFor();
+    await panel.getByText('1 unread').waitFor();
+    await member.unroute('**/api/notifications/*/read');
+    await panel.getByRole('button',{name:'Open update'}).click();
+    await panel.getByText('0 unread').waitFor();
+    await student.reload(nav);
+    await student.getByText('0 unread').waitFor();
+    await panel.getByRole('link',{name:'Open related record'}).click();
+    await member.locator(`[data-sql-details="${f.admission.id}"][open]`).waitFor();
+
+    await coach.goto(root+'mentor/notifications'+scope,nav);
+    await coach.getByText('Staff appointment accepted').waitFor();
+    assert.equal(await coach.getByText('Your application was accepted.').count(),0);
+    await supervisor.goto(root+'supervisor/dashboard'+scope,nav);
+    await supervisor.getByRole('link',{name:'Notifications (1 unread)'}).click();
+    await supervisor.getByText('Staff appointment accepted').waitFor();
+    await saved(await command(f.rep,f.repToken,staffOwned(f.initiative)+'/'+f.coachId+'/revoke',{reason:'This reason is restricted'}));
+    await coach.reload(nav);
+    const old = coach.locator('.notice-row').filter({hasText:'Staff appointment accepted'});
+    await old.getByRole('button',{name:'Open update'}).click();
+    await old.getByText('The related record is unavailable.').waitFor();
+    await coach.getByText('Staff appointment revoked').waitFor();
+    assert.equal(await coach.getByText('This reason is restricted').count(),0);
+
+    const rep = await tab(f.rep), platform = await tab(admin);
+    await rep.goto(root+'organization/notifications?institution='+f.north,nav);
+    await rep.getByText('No in-app updates yet.').waitFor();
+    await platform.goto(origin+'/workspaces.html?community=live#/admin/notifications',nav);
+    await platform.getByText('No in-app updates yet.').waitFor();
+  } finally { await browser.close(); }
 });
 
 test('Platform Admin reports count separate V5 facts and export only the selected aggregate scope', async () => {
@@ -5221,6 +5408,12 @@ test('Initiative attendance secures QR and typed check-in and keeps factual atte
   assert.equal((await confirm(typed,excuse,'decide',f.other,f.otherToken,accept)).status,404);
   assert.equal((await confirm(typed,excuse,'decide',f.peer,f.peerToken,accept)).status,404);
   assert.equal((await saved(await confirm(typed,excuse,'decide',f.rep,f.repToken,accept))).status,'Accepted');
+  const attendanceNotices = (await inbox(f.peer)).items;
+  assert.ok(attendanceNotices.some(row=>row.title==='Attendance recorded'));
+  assert.ok(attendanceNotices.some(row=>row.title==='Excuse recommendation recorded'));
+  const decidedNotice = attendanceNotices.find(row=>row.title==='Excuse decision recorded');
+  assert.match((await noticeDetail(f.peer,decidedNotice.id)).link,new RegExp(`session=${typed.id}#my-registrations$`));
+  assert.doesNotMatch(JSON.stringify(attendanceNotices),/Restricted recommendation note|family obligation|supporting details/i);
   const freshLogin = session();
   await freshLogin.signIn(f.names[5],false);
   const [own] = await attendanceOwn(typed.id,freshLogin);

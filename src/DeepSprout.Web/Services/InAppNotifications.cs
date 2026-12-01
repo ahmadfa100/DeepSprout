@@ -1,0 +1,161 @@
+using System.Text.Json;
+using DeepSprout.Domain.V5;
+using DeepSprout.Infrastructure.V5;
+using Microsoft.EntityFrameworkCore;
+
+namespace DeepSprout.Web.Services;
+
+internal static class InAppNotifications
+{
+    internal const string Application = "institution.InitiativeApplication";
+    internal const string Recipient = "task.AssignmentRecipient";
+    internal const string Appointment = "org.StaffAppointment";
+    internal const string Excuse = "session.AbsenceExcuse";
+    internal const string AttendanceRecord = "session.Attendance";
+    private const string Explore = "/src/pages/member/explore/explore.html";
+    private const string Workspaces = "/workspaces.html?partner=live#/";
+
+    internal static void Add(DeepSproutV5DbContext db, long person, string resource, long id, string template, DateTime now,
+        Guid? eventId = null, string? status = null) => db.Add(new Notification
+    {
+        RecipientPersonId = person, EventPublicId = eventId ?? Guid.NewGuid(), TemplateCode = template,
+        ResourceKind = resource, ResourceId = id, Status = "Ready", CreatedAtUtc = now,
+        ParamsJson = status == null ? null : JsonSerializer.Serialize(new { status })
+    });
+
+    internal sealed record Message(string Title, string Text, string Context);
+    internal static Message Describe(Notification row) => (row.ResourceKind, row.TemplateCode) switch
+    {
+        (Application, "initiative.application.decision") => new("Initiative application decision", ApplicationText(row.ParamsJson), "Initiative"),
+        (Application, "initiative.publication.suspended") => new("Initiative suspended", "The Initiative associated with your application was suspended.", "Initiative"),
+        (Application, "initiative.publication.restored") => new("Initiative restored", "Publication was restored for the Initiative associated with your application.", "Initiative"),
+        (InitiativeSessions.SessionResource, "SessionRescheduled") => new("Session rescheduled", "A session you registered for has updated details.", "Initiative session"),
+        (InitiativeSessions.SessionResource, "SessionCancelled") => new("Session cancelled", "A session you registered for was cancelled.", "Initiative session"),
+        (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Confirmed") => new("Outdoor booking confirmed", "Your place was confirmed.", "Outdoor Activity"),
+        (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Cancelled") => new("Outdoor booking cancelled", "Your booking was cancelled.", "Outdoor Activity"),
+        (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Queued") => new("Outdoor waiting list", "You joined the waiting list.", "Outdoor Activity"),
+        (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Offered") => new("Outdoor seat offered", "A place was offered. Check your booking for its current status and deadline.", "Outdoor Activity"),
+        (OutdoorActivityBookings.BookingKind, "OutdoorActivity.OfferExpired") => new("Outdoor seat offer expired", "The hold on your offered place ended.", "Outdoor Activity"),
+        (OutdoorActivityBookings.BookingKind, "OutdoorActivity.OfferDeclined") => new("Outdoor seat offer declined", "Your offered place was declined.", "Outdoor Activity"),
+        (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Rejected") => new("Outdoor booking decision", "Your booking request was declined.", "Outdoor Activity"),
+        (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Pending") => new("Outdoor booking request", "Your booking request is pending.", "Outdoor Activity"),
+        (OutdoorActivityBookings.BookingKind, "OutdoorActivity.ActivitySuspended") => new("Outdoor Activity suspended", "Publication was suspended for the activity associated with your booking.", "Outdoor Activity"),
+        (OutdoorActivityBookings.BookingKind, "OutdoorActivity.ActivityRestored") => new("Outdoor Activity restored", "Publication was restored for the activity associated with your booking.", "Outdoor Activity"),
+        (Recipient, "AssignmentReviewed") => new("Assignment reviewed", "Your Coach reviewed a submission.", "Student workspace"),
+        (Appointment, "AppointmentAccepted") => new("Staff appointment accepted", "Your staff appointment was activated.", "Staff workspace"),
+        (Appointment, "AppointmentRevoked") => new("Staff appointment revoked", "The Institution ended this staff appointment.", "Staff workspace"),
+        (Excuse, "ExcuseRecommended") => new("Excuse recommendation recorded", "A Supervisor has reviewed your absence excuse for an Institution decision.", "Initiative session"),
+        (Excuse, "ExcuseDecided") => new("Excuse decision recorded", "The Institution made a decision on your absence excuse.", "Initiative session"),
+        (AttendanceRecord, "AttendanceRecorded") => new("Attendance recorded", "A Supervisor recorded your session attendance.", "Attendance"),
+        (AttendanceRecord, "AttendanceCorrected") => new("Attendance updated", "A Supervisor updated your session attendance.", "Attendance"),
+        _ => new("DeepSprout update", "This update has no available details.", "DeepSprout")
+    };
+
+    private static string ApplicationText(string? parameters)
+    {
+        if (parameters != null)
+        {
+            using var json = JsonDocument.Parse(parameters);
+            if (json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("status", out var status) &&
+                status.ValueKind == JsonValueKind.String)
+                return status.GetString() switch
+                {
+                    "Accepted" => "Your application was accepted.", "Queued" => "Your application moved to the waiting list.",
+                    "Rejected" => "Your application was declined.", "Suspended" => "Your Initiative participation was suspended.",
+                    "Removed" => "Your Initiative participation ended.", "Blocked" => "This Initiative restricted your application access.",
+                    _ => "Your application status changed."
+                };
+        }
+        return "Your application status changed.";
+    }
+
+    internal static async Task<string?> Link(DeepSproutV5DbContext db, Notification notice, long person, bool individual,
+        DateTime now, CancellationToken ct)
+    {
+        if (notice.ResourceId is not long id || Describe(notice).Context == "DeepSprout" || notice.TemplateCode == "AppointmentRevoked") return null;
+        var initiatives = from row in db.Set<Initiative>().AsNoTracking()
+                          join org in db.Set<Organization>() on row.InstitutionId equals org.Id
+                          where org.Kind == "Institution" && org.Status == "Verified" &&
+                              (row.Status == "Published" || row.Status == "RegistrationClosed" || row.Status == "Completed")
+                          select row;
+        var eligible = InitiativeStaffAccess.EligibleInitiatives(db, now);
+        var apps = from row in db.Set<InitiativeApplication>().AsNoTracking()
+                   join initiative in initiatives on row.InitiativeId equals initiative.Id
+                   where row.PersonId == person
+                   select new { row, initiative };
+        var accepted = apps.Where(item => item.row.Status == "Accepted" && eligible.Any(row => row.Id == item.initiative.Id));
+        var activities = from row in db.Set<Experience>().AsNoTracking()
+                         join org in db.Set<Organization>() on row.OrganizationId equals org.Id
+                         where org.Kind == "Institution" && org.Status == "Verified" && (row.Status == "Published" || row.Status == "Completed")
+                         select row;
+        var bookings = from row in db.Set<ExperienceBooking>().AsNoTracking()
+                       join activity in activities on row.ExperienceId equals activity.Id
+                       where row.PersonId == person
+                       select row;
+        var sessions = InitiativeSessions.Rows(db).AsNoTracking().Where(row => row.Status != "Draft");
+
+        switch (notice.ResourceKind)
+        {
+            case Application:
+                if (individual && await apps.Where(item => item.row.Id == id).Select(item => (Guid?)item.row.PublicId).SingleOrDefaultAsync(ct) is { } application)
+                    return $"{Explore}?application={application}#my-initiatives";
+                var acceptedInitiative = await accepted.Where(item => item.row.Id == id).Select(item => (Guid?)item.initiative.PublicId).SingleOrDefaultAsync(ct);
+                return acceptedInitiative is { } student ? $"{Workspaces}student/dashboard?initiative={student}" : null;
+            case InitiativeSessions.SessionResource:
+            case Excuse:
+            case AttendanceRecord:
+                var facts = db.Set<Attendance>().AsNoTracking().Where(row => row.PersonId == person);
+                if (notice.ResourceKind == Excuse)
+                    facts = facts.Where(row => db.Set<AbsenceExcuse>().Any(excuse => excuse.Id == id && excuse.AttendanceId == row.Id && excuse.PersonId == person));
+                else if (notice.ResourceKind == AttendanceRecord)
+                    facts = facts.Where(row => row.Id == id);
+                if (individual && notice.ResourceKind == AttendanceRecord && await (from fact in facts
+                        join booking in bookings on fact.BookingId equals (long?)booking.Id
+                        join session in db.Set<Session>() on fact.SessionId equals session.Id
+                        where fact.RegistrationId == null && session.ExperienceId == booking.ExperienceId
+                        select (Guid?)booking.PublicId).SingleOrDefaultAsync(ct) is { } outdoor)
+                    return $"{Explore}?booking={outdoor}#my-bookings";
+                var registered = await (from registration in db.Set<SessionRegistration>().AsNoTracking()
+                                        join session in sessions on registration.SessionId equals session.Id
+                                        join initiative in initiatives on session.InitiativeId equals (long?)initiative.Id
+                                        where registration.PersonId == person &&
+                                            (notice.ResourceKind == InitiativeSessions.SessionResource ? session.Id == id :
+                                                facts.Any(row => row.RegistrationId == registration.Id && row.SessionId == session.Id && row.BookingId == null))
+                                        select new { session.PublicId, initiativeId = initiative.PublicId,
+                                            active = accepted.Any(item => item.initiative.Id == initiative.Id) }).FirstOrDefaultAsync(ct);
+                if (registered is null) return null;
+                if (individual) return $"{Explore}?session={registered.PublicId}#my-registrations";
+                return registered.active ? $"{Workspaces}student/sessions/{registered.PublicId}?initiative={registered.initiativeId}" : null;
+            case OutdoorActivityBookings.BookingKind:
+                return individual && await bookings.Where(row => row.Id == id).Select(row => (Guid?)row.PublicId).SingleOrDefaultAsync(ct) is { } bookingId
+                    ? $"{Explore}?booking={bookingId}#my-bookings" : null;
+            case Recipient:
+                var assignment = await (from recipient in db.Set<AssignmentRecipient>().AsNoTracking()
+                                        join task in db.Set<Assignment>() on recipient.AssignmentId equals task.Id
+                                        join team in db.Set<OperationalGroup>() on task.GroupId equals team.Id
+                                        join placement in db.Set<GroupMembership>() on team.Id equals placement.GroupId
+                                        join item in accepted on placement.ApplicationId equals (long?)item.row.Id
+                                        where recipient.Id == id && recipient.PersonId == person && placement.PersonId == person &&
+                                            placement.Status == "Active" && placement.EndedAtUtc == null && team.InitiativeId == item.initiative.Id &&
+                                            team.ProgramId == null && team.Status != "Archived" && task.Status == "Published"
+                                        select new { task.PublicId, initiativeId = item.initiative.PublicId }).FirstOrDefaultAsync(ct);
+                return assignment == null ? null : $"{Workspaces}student/tasks/{assignment.PublicId}?initiative={assignment.initiativeId}";
+            case Appointment:
+                var appointment = await db.Set<StaffAppointment>().AsNoTracking().SingleOrDefaultAsync(row => row.Id == id && row.PersonId == person, ct);
+                if (appointment?.InitiativeId is long initiativeId && (appointment.Role is "Coach" or "Supervisor") &&
+                    await InitiativeStaffAccess.Active(db, person, appointment.Role, now).AnyAsync(row => row.Id == id, ct) &&
+                    await eligible.Where(row => row.Id == initiativeId).Select(row => (Guid?)row.PublicId).SingleOrDefaultAsync(ct) is { } initiativePublicId)
+                {
+                    var area = appointment.Role == "Coach" ? "mentor" : "supervisor";
+                    return $"{Workspaces}{area}/dashboard?initiative={initiativePublicId}";
+                }
+                if (appointment?.ExperienceId is long activityId &&
+                    await OutdoorActivitySchedule.Supervisors(db, activityId, now).AnyAsync(row => row.Id == id && row.PersonId == person, ct) &&
+                    await activities.Where(row => row.Id == activityId).Select(row => (Guid?)row.PublicId).SingleOrDefaultAsync(ct) is { } activityPublicId)
+                    return $"{Workspaces}supervisor/experiences?activity={activityPublicId}";
+                return null;
+            default:
+                return null;
+        }
+    }
+}

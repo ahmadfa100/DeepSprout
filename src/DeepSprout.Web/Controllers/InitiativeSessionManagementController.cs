@@ -245,10 +245,8 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
 
     private void Notices(IEnumerable<SessionRegistration> registrations, Session session, string template, DateTime now)
     {
-        foreach (var registration in registrations)
-            db.Add(new Notification { RecipientPersonId = registration.PersonId, EventPublicId = Guid.NewGuid(),
-                TemplateCode = template, ResourceKind = SessionResource, ResourceId = session.Id, Status = "Ready",
-                ParamsJson = System.Text.Json.JsonSerializer.Serialize(new { sessionId = session.PublicId, session.Title }),
-                CreatedAtUtc = now });
+        var eventId = Guid.NewGuid();
+        foreach (var person in registrations.Select(row => row.PersonId).Distinct())
+            InAppNotifications.Add(db, person, SessionResource, session.Id, template, now, eventId);
     }
 }

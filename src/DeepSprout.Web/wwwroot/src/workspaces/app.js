@@ -6,6 +6,7 @@ import {mountPickers} from './picker.js';
 import {renderAccount,commonAction,renderNotifications} from './shared.js';
 import {nowMs} from './domain.js';
 import {mountMotion} from './ds.js';
+import {mountNotifications,unreadCount} from '../shared/notifications.js';
 // The Razor view links workspace-styles.css, the single list of workspace stylesheets. A server still running an
 // older compiled view may lack that link while serving these newer modules, so add it rather than render unstyled.
 if(![...document.querySelectorAll('link[rel="stylesheet"]')].some(link=>new URL(link.href,location.href).pathname.endsWith('/src/workspaces/workspace-styles.css'))){const l=document.createElement('link');l.rel='stylesheet';l.href='/src/workspaces/workspace-styles.css';document.head.append(l);}
@@ -58,7 +59,7 @@ export async function render(){
  const liveAdmin=serverAdmin || workspaceUrl.searchParams.get('community')==='live';
  const staffArea=['mentor','supervisor'].includes(r.area);
  const studentArea=r.area==='student';
- const migratedInstitutionPage=r.area==='organization' && ['group-garden','sessions','attendance','excuses','activities','bookings'].includes(r.page);
+ const migratedInstitutionPage=r.area==='organization' && ['group-garden','sessions','attendance','excuses','activities','bookings','notifications'].includes(r.page);
  if(!liveAdmin && (staffArea||studentArea||migratedInstitutionPage) && auth==='signed-in' && workspaceUrl.searchParams.get('demo')!=='1' &&
     workspaceUrl.searchParams.get('partner')!=='live'){
    workspaceUrl.searchParams.set('partner','live');
@@ -69,6 +70,11 @@ export async function render(){
  const serverStudent=livePartner && studentArea;
  const liveScoped=serverStaff||serverStudent;
  const serverInstitution=livePartner && !liveScoped && !adminRoute;
+ const notificationWorkspace=auth==='signed-in' && (serverAdmin || serverInstitution && r.area==='organization' || liveScoped && (staffArea || studentArea));
+ const sqlInbox=notificationWorkspace && r.page==='notifications';
+ const notificationScope=new URLSearchParams();
+ for(const key of ['institution','initiative','activity'])if(r.query.has(key))notificationScope.set(key,r.query.get(key));
+ const inboxPath=`${r.area}/notifications${notificationScope.size?'?'+notificationScope:''}`;
  const s=adminRoute||serverInstitution||liveScoped?{}:read();
  const p=adminRoute ? (serverAdmin ? {id:'server-admin',name:adminName,individual:true} : null)
    : serverStudent ? {id:'server-student',name:'Student',individual:false}
@@ -79,7 +85,7 @@ export async function render(){
    return;
  }
  if(serverInstitution && !(r.area==='auth' && (r.page==='application-status' || r.page==='application' && r.id==='organization')) &&
-    !(r.area==='organization' && (['dashboard','initiatives','create','participants','team','reports','group-garden','sessions','attendance','excuses','activities','bookings'].includes(r.page) || r.page==='settings' && r.id))){
+    !(r.area==='organization' && (['dashboard','initiatives','create','participants','team','reports','group-garden','sessions','attendance','excuses','activities','bookings','notifications'].includes(r.page) || r.page==='settings' && r.id))){
    go(r.path ? 'auth/application-status' : 'auth/application/organization');
    return;
  }
@@ -107,18 +113,21 @@ export async function render(){
    app.innerHTML='<main id="main" class="auth-wrap"><p role="status">Loading workspace…</p></main>';
  const module=await (serverAdmin?import('./pages/admin-live.js'):serverStudent?import('./pages/student-live.js'):
    serverStaff?import('./pages/staff-live.js'):serverInstitution?import('./pages/institution-live.js'):modules[r.area]());
- const adminData=serverAdmin?await module.load(r):null;
- const institutionData=serverInstitution?await module.load(r):null;
- const staffData=liveScoped?await module.load(r,auth==='signed-in'):null;
+ const scopeRoute=sqlInbox?{...r,page:'dashboard',id:null,tail:null}:r;
+ const adminData=serverAdmin&&!sqlInbox?await module.load(r):null;
+ const institutionData=serverInstitution?await module.load(scopeRoute):null;
+ const staffData=liveScoped?await module.load(scopeRoute,auth==='signed-in'):null;
  if(version!==generation)return;
  if(serverStudent && !staffData.error){
    p.name=staffData.displayName;
    p.individual=staffData.individualEnabled;
  }
  const orgId=serverInstitution && institutionData.profile?.id;
- const liveNav=serverAdmin ? module.navPath : (serverStaff && staffData.scope || serverStudent && !staffData.error) ? key=>module.navPath(staffData,key) :
+ const scopeNav=serverAdmin ? module.navPath : (serverStaff && staffData.scope || serverStudent && !staffData.error) ? key=>module.navPath(staffData,key) :
    orgId ? key=>key==='settings' ? 'organization/settings/'+orgId
    : 'organization/'+key+'?institution='+orgId : undefined;
+ const liveNav=notificationWorkspace?key=>key==='notifications'?inboxPath:scopeNav?.(key)||`${r.area}/${key}`:scopeNav;
+ const bell=notificationWorkspace?`<a class="icon-button" href="${ui.href(inboxPath)}" data-inbox-bell aria-label="Notifications">${ui.icon('mail')}<span data-inbox-unread hidden></span></a>`:'';
  const workspaceHome=liveNav ? liveNav(defaults[r.area]) : `${r.area}/${defaults[r.area]}`;
  if(serverInstitution && !(r.page==='initiatives' && (r.id==='new' || r.tail==='edit')))
    delete localUI.initiativeBuilder;
@@ -127,18 +136,29 @@ export async function render(){
  const view=location.hash,refresh=view===lastView,keep=refresh?{y:scrollY,focus:focusKey()}:null;lastView=view;
  const ctx={s,person:p,route:r,go,run,render,ui,localUI,adminData,institutionData,staffData};currentModule=module;currentContext=ctx;
  let content;
- if(serverAdmin||liveScoped)content=module.render(ctx);
+ if(sqlInbox)content=ui.header('','Notifications')+'<section class="panel" data-sql-inbox aria-label="In-app updates"></section>';
+ else if(serverAdmin||liveScoped)content=module.render(ctx);
  else if(!publicArea&&(r.page==='account'||(['profile','settings'].includes(r.page)&&!['organization','admin'].includes(r.area))))content=renderAccount(ctx);
  else if(r.page==='notifications')content=renderNotifications(ctx);
  else content=module.render(ctx);
  content=content??ui.missing();
  if(publicArea || serverInstitution && institutionData.error || liveScoped && staffData.error){app.innerHTML=`<div class="auth-scene" aria-hidden="true"></div><main id="main" data-route="${ui.esc(r.path)}" class="auth-wrap"><div class="auth-top"><a class="brand" href="index.html"><img src="assets/brand/floral-mark.png" alt=""><span>DeepSprout</span></a><div class="actions">${(serverInstitution||liveScoped)?'<a class="button quiet" href="/account/profile">Account security</a>':'<span class="demo-dot">Frontend demonstration</span>'+ui.link('Demo sign in','auth/login','button quiet')}</div></div>${content}${(serverInstitution||liveScoped)?'':demoPanel(s)}<p class="auth-foot">${(serverInstitution||liveScoped)?'':'Fictional local demonstration · no emails, uploads, payments or real verification<br>'}© 2026 DeepSprout · ${(serverInstitution||liveScoped)?'':ui.link('Help & privacy','auth/help','text-link')+' · '}<a class="text-link" href="index.html">Home</a></p></main>`;}
- else{/* A Coach exists only by institution invitation: list the Coach workspace only for someone holding an active Coach role. */const available=serverAdmin?['admin']:serverInstitution?['organization']:liveScoped?[r.area]:workspaces(s).filter(w=>w!=='mentor'||w===r.area||activeGrants(s,p.id,'coach').length);if(!available.includes(r.area))available.unshift(r.area);const items=serverAdmin?module.navigation(navigation.admin):serverInstitution?navigation.organization.filter(([key])=>['dashboard','initiatives','participants','team','sessions','attendance','reports','activities','bookings','settings'].includes(key)):liveScoped?module.navigation(navigation[r.area],r.area,staffData):navFor(r.area,s,p),pageLabel=items.find(x=>x[0]===r.page)?.[2]||{create:'Create new',account:'Account',notifications:'Notifications',checkin:'Check in'}[r.page]||'Details';app.innerHTML=`<div class="shell ${ui.esc(r.area)} ${drawer?'drawer-open':''}"><button class="mobile-shade" data-action="drawer-close" aria-label="Close navigation"></button><aside class="sidebar" ${matchMedia('(max-width:900px)').matches&&!drawer?'inert':''} aria-label="${labels[r.area]} navigation"><a class="brand" href="${ui.href(workspaceHome)}"><img src="assets/brand/floral-mark.png" alt=""><span>DeepSprout<small>GROW, TOGETHER</small></span></a>${sidebarIdentity(r.area,s,p,serverInstitution?institutionData.profile||null:undefined)}<p class="eyebrow workspace-label">${labels[r.area]} WORKSPACE</p><nav>${navMarkup(items,r.area,r.page,liveNav)}</nav><div class="sidebar-bottom"><a class="text-link" href="${p.individual?'index.html':ui.href('student/account')}">${p.individual?'Open my Individual app':'Upgrade to Individual'}</a>${liveScoped && !p.individual ? '' : `<a class="text-link" href="${p.individual?'src/pages/member/explore/explore.html':ui.href('participant/discover')}">${p.individual?'Regular Explore':'Explore opportunities'}</a>`}${serverAdmin||serverInstitution||liveScoped?'':'<p>Fictional records · local demo</p>'}</div></aside><div class="shell-content"><header class="topbar"><button type="button" class="icon-button mobile-menu" data-action="drawer-open" aria-label="Open navigation" aria-expanded="${drawer}">${ui.icon('menu')}</button><nav class="context" aria-label="Breadcrumb"><a href="${ui.href(workspaceHome)}">${ui.esc(labels[r.area])}</a><span aria-hidden="true">/</span><span aria-current="page">${ui.esc(pageLabel)}</span></nav><div class="actions">${serverAdmin||serverInstitution||liveScoped?'':'<span class="demo-dot">Demo mode</span>'}<label class="sr-only" for="workspace-switch">Current workspace</label><select id="workspace-switch" class="workspace-select">${available.map(w=>`<option value="${w}" ${w===r.area?'selected':''}>${ui.esc(workspaceOptionLabel(w))}</option>`).join('')}</select><a href="${serverAdmin||serverInstitution||liveScoped?'/account/profile':ui.href(`${r.area}/account`)}" class="person-line" aria-label="Account for ${ui.esc(p.name)}">${ui.avatar(p.name)}<strong>${ui.esc(p.name.split(' ')[0])}</strong></a>${serverStudent&&!p.individual?'':serverAdmin||serverInstitution||liveScoped?'<a class="button quiet small" href="/">Member Home</a>':ui.button('Sign out','logout',{},'button quiet small')}</div></header><main id="main" data-route="${ui.esc(r.path)}" data-page="${ui.esc(r.page)}" class="main" tabindex="-1">${content}${serverAdmin||(serverInstitution||liveScoped)?'':demoPanel(s)}</main></div></div>`;app.querySelector('.sidebar').scrollTop=sidebarScroll.get(`${p.id}:${r.area}`)||0;}
+ else{/* A Coach exists only by institution invitation: list the Coach workspace only for someone holding an active Coach role. */const available=serverAdmin?['admin']:serverInstitution?['organization']:liveScoped?[r.area]:workspaces(s).filter(w=>w!=='mentor'||w===r.area||activeGrants(s,p.id,'coach').length);if(!available.includes(r.area))available.unshift(r.area);const scopedItems=serverAdmin?module.navigation(navigation.admin):serverInstitution?navigation.organization.filter(([key])=>['dashboard','initiatives','participants','team','sessions','attendance','reports','activities','bookings','settings'].includes(key)):liveScoped?module.navigation(navigation[r.area],r.area,staffData):navFor(r.area,s,p),items=notificationWorkspace&&!scopedItems.some(([key])=>key==='notifications')?[...scopedItems,['notifications','mail','Notifications']]:scopedItems,pageLabel=items.find(x=>x[0]===r.page)?.[2]||{create:'Create new',account:'Account',notifications:'Notifications',checkin:'Check in'}[r.page]||'Details';app.innerHTML=`<div class="shell ${ui.esc(r.area)} ${drawer?'drawer-open':''}"><button class="mobile-shade" data-action="drawer-close" aria-label="Close navigation"></button><aside class="sidebar" ${matchMedia('(max-width:900px)').matches&&!drawer?'inert':''} aria-label="${labels[r.area]} navigation"><a class="brand" href="${ui.href(workspaceHome)}"><img src="assets/brand/floral-mark.png" alt=""><span>DeepSprout<small>GROW, TOGETHER</small></span></a>${sidebarIdentity(r.area,s,p,serverInstitution?institutionData.profile||null:undefined)}<p class="eyebrow workspace-label">${labels[r.area]} WORKSPACE</p><nav>${navMarkup(items,r.area,r.page,liveNav)}</nav><div class="sidebar-bottom"><a class="text-link" href="${p.individual?'index.html':ui.href('student/account')}">${p.individual?'Open my Individual app':'Upgrade to Individual'}</a>${liveScoped && !p.individual ? '' : `<a class="text-link" href="${p.individual?'src/pages/member/explore/explore.html':ui.href('participant/discover')}">${p.individual?'Regular Explore':'Explore opportunities'}</a>`}${serverAdmin||serverInstitution||liveScoped?'':'<p>Fictional records · local demo</p>'}</div></aside><div class="shell-content"><header class="topbar"><button type="button" class="icon-button mobile-menu" data-action="drawer-open" aria-label="Open navigation" aria-expanded="${drawer}">${ui.icon('menu')}</button><nav class="context" aria-label="Breadcrumb"><a href="${ui.href(workspaceHome)}">${ui.esc(labels[r.area])}</a><span aria-hidden="true">/</span><span aria-current="page">${ui.esc(pageLabel)}</span></nav><div class="actions">${serverAdmin||serverInstitution||liveScoped?'':'<span class="demo-dot">Demo mode</span>'}${bell}<label class="sr-only" for="workspace-switch">Current workspace</label><select id="workspace-switch" class="workspace-select">${available.map(w=>`<option value="${w}" ${w===r.area?'selected':''}>${ui.esc(workspaceOptionLabel(w))}</option>`).join('')}</select><a href="${serverAdmin||serverInstitution||liveScoped?'/account/profile':ui.href(`${r.area}/account`)}" class="person-line" aria-label="Account for ${ui.esc(p.name)}">${ui.avatar(p.name)}<strong>${ui.esc(p.name.split(' ')[0])}</strong></a>${serverStudent&&!p.individual?'':serverAdmin||serverInstitution||liveScoped?'<a class="button quiet small" href="/">Member Home</a>':ui.button('Sign out','logout',{},'button quiet small')}</div></header><main id="main" data-route="${ui.esc(r.path)}" data-page="${ui.esc(r.page)}" class="main" tabindex="-1">${content}${serverAdmin||(serverInstitution||liveScoped)?'':demoPanel(s)}</main></div></div>`;app.querySelector('.sidebar').scrollTop=sidebarScroll.get(`${p.id}:${r.area}`)||0;}
  document.title=`${document.querySelector('h1')?.textContent||labels[r.area]} — DeepSprout`;
  syncRegistrationExperience(r);
  if(r.area==='student')portalArrival();
  app.classList.toggle('is-refresh',refresh);
- module.mount?.(ctx);mountPickers(app);ui.applyFilters(app);animateIn(app,refresh);mountMotion(app,{refresh});
+ const inbox=app.querySelector('[data-sql-inbox]');
+ const count=app.querySelector('[data-inbox-bell]');
+ const showUnread=unread=>{
+   if(!count?.isConnected)return;
+   count.setAttribute('aria-label',unread?`Notifications (${unread} unread)`:'Notifications');
+   const badge=count.querySelector('[data-inbox-unread]');
+   badge.hidden=unread===0;badge.textContent=unread>99?'99+':String(unread);
+ };
+ if(inbox)mountNotifications(inbox,{onUnread:showUnread});
+ else { module.mount?.(ctx); if(count)unreadCount().then(showUnread).catch(()=>{}); }
+ mountPickers(app);ui.applyFilters(app);animateIn(app,refresh);mountMotion(app,{refresh});
  if(keep){scrollTo(0,keep.y);if(keep.focus){const f=app.querySelector(keep.focus);(f?.matches('.iw-picker-native')?f.parentElement.querySelector('.iw-picker-trigger'):f)?.focus({preventScroll:true});}}
 }
 /**

@@ -1514,6 +1514,25 @@
     if (location.hash === '#my-bookings') $('my-bookings').scrollIntoView({ block: 'start' });
     if (location.hash === '#my-registrations') $('my-registrations').scrollIntoView({ block: 'start' });
     if (location.hash === '#my-initiatives') $('my-initiatives').scrollIntoView({ block: 'start' });
+    if (signedIn) {
+      const source = new URLSearchParams(location.search);
+      const application = source.get('application'), booking = source.get('booking'), session = source.get('session');
+      if (application && location.hash === '#my-initiatives') {
+        const entry = myApplications.find(row=>row.id === application && ['Published','RegistrationClosed','Completed'].includes(row.initiativeStatus));
+        const detail = entry && document.querySelector(`[data-sql-details="${CSS.escape(entry.id)}"]`);
+        if (detail) { detail.open = true; detail.scrollIntoView({block:'center'}); }
+        else showUnavailableSource('my-initiatives');
+      }
+      if (booking && location.hash === '#my-bookings') {
+        const entry = myOutdoor.bookings.find(row=>row.booking.id === booking && ['Published','Completed'].includes(row.activityStatus));
+        if (entry) openSheet(entry.activityId,null,false,true,entry.booking.id);
+        else showUnavailableSource('my-bookings');
+      }
+      if (session && location.hash === '#my-registrations') {
+        if (mySessions.some(row=>row.session.id === session)) openSheet(session,null,true);
+        else showUnavailableSource('my-registrations');
+      }
+    }
     // Notification links open a live quiz directly: explore.html#competition=<id>
     const requestedQuiz = new URLSearchParams(location.hash.slice(1)).get('competition');
     if (requestedQuiz && Repo()?.read().competitions.some(c => c.id === requestedQuiz)) { $('my-initiatives')?.scrollIntoView({ block: 'start' }); Repo().openCompetition(requestedQuiz); }
@@ -1529,4 +1548,12 @@
   }).catch(() => {
     $('ex-count').textContent = 'Listings couldn’t be loaded, so none are shown.';
   });
+
+  function showUnavailableSource(section) {
+    const message = document.createElement('p');
+    message.className = 'ex-error';
+    message.setAttribute('role','alert');
+    message.textContent = 'The related record is unavailable.';
+    $(section)?.prepend(message);
+  }
 })();

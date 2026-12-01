@@ -28,6 +28,7 @@
   const initial = 'Y';
   const notice = '<strong>Notifications</strong><p>Loading…</p>';
   let serverAccount = null;
+  let noticeMode = 'loading', liveNotices;
 
   const headerMount = document.querySelector('[data-site-header]');
   if (headerMount) headerMount.outerHTML = `<header class="member-header" id="top">
@@ -42,10 +43,30 @@
     </div>
   </header>`;
   fetch('/account/session', { credentials: 'same-origin' }).then(response => {
+    if (response.status === 401) return null;
     if (!response.ok) throw new Error('Account session unavailable');
     return response.json();
   }).then(account => {
+    if (!account) {
+      noticeMode = 'demo';
+      if (window.DeepSproutAccount) showAccountName(window.DeepSproutAccount);
+      window.dispatchEvent(new Event('deepsprout:repo'));
+      return;
+    }
     serverAccount = account;
+    noticeMode = 'live';
+    const panel = document.querySelector('#member-notification-panel');
+    if (panel) import('../../shared/notifications.js').then(({mountNotifications})=>{
+      const list = document.createElement('div');
+      list.className = 'member-notices';
+      panel.replaceChildren(list);
+      liveNotices = mountNotifications(list,{pageSize:6,onUnread:count=>{
+        const bell = header?.querySelector('.member-notifications button');
+        bell?.setAttribute('aria-label',count ? `Notifications (${count} unread)` : 'Notifications');
+        const dot = bell?.querySelector('.member-alert-dot');
+        if (dot) dot.hidden = count === 0;
+      }});
+    }).catch(()=>{ panel.innerHTML = '<p role="alert">Notifications are unavailable. Reload to try again.</p>'; });
     const menu = document.querySelector('.member-account-menu');
     const summary = document.querySelector('.member-account summary');
     if (!menu || !summary) return;
@@ -66,7 +87,10 @@
     menu.append(form);
     summary.querySelector('.member-avatar').textContent = account.displayName.charAt(0).toUpperCase();
     summary.querySelector('.member-avatar + span').textContent = account.displayName.split(' ')[0];
-  }).catch(() => {});
+  }).catch(() => {
+    const panel = document.querySelector('#member-notification-panel');
+    if (panel) panel.innerHTML = '<p role="alert">Notifications are unavailable. Reload to try again.</p>';
+  });
   // Footer: working links only, grouped by what they are for. One brand
   // element — a single growth line ending in a leaf.
   const footerLink = (path, label) => `<a href="${root}${path}">${label}</a>`;
@@ -119,7 +143,9 @@
     const open = noticePanel.hidden;
     noticePanel.hidden = !open;
     noticeButton.setAttribute('aria-expanded', String(open));
+    if (open) liveNotices?.refresh();
   });
+  window.addEventListener('focus',()=>liveNotices?.refresh());
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     closeNav();
@@ -195,8 +221,11 @@
     const name = account.profile().name?.trim() || 'Your account';
     const summary = document.querySelector('.member-account summary');
     if (!summary) return;
-    summary.querySelector('.member-avatar').textContent = name.charAt(0).toUpperCase();
-    summary.querySelector('.member-avatar + span').textContent = name;
+    if (!serverAccount) {
+      summary.querySelector('.member-avatar').textContent = name.charAt(0).toUpperCase();
+      summary.querySelector('.member-avatar + span').textContent = name;
+    }
+    if (noticeMode !== 'demo') { paintPersonalReview(account); return; }
 
     // The bell shows the same computed next step the pages show.
     const panel = document.querySelector('#member-notification-panel');
@@ -245,32 +274,34 @@
     menuLink.href = due ? reviewHref : adjustPath;
     menuLink.querySelector('.member-review-due').hidden = !due;
     const subject = window.DeepSproutPersonal?.subject?.() || account.exportRecord().user?.id || account.id;
-    const noticeKey = personalKey('deepsprout-plan-notices-v1', subject);
-    const prefs = readPersonal(personalKey('deepsprout-preferences', subject));
-    const saved = readPersonal(noticeKey);
-    const reminderEnabled = prefs.reminders !== false;
-    const reviewEnabled = prefs.reviewNudge !== false;
-    const daysSinceStart = active ? dayValue(account.todayKey) - dayValue(state.current?.startDate) : 0;
-    const lastDay = saved.lastReminderOn || state?.current?.startDate;
-    const reminderReady = active && reminderEnabled && daysSinceStart >= 4 && dayValue(account.todayKey) - dayValue(lastDay) >= 4;
-    if (reminderReady && !due) { saved.lastReminderOn = account.todayKey; saved.reminder = { id: `plan-check:${account.todayKey}`, read: false, dismissed: false }; savePersonal(noticeKey, saved); }
-    if (due && reviewEnabled) {
-      const id = `weekly-review:${state.current?.id}:${state.nextReview}`;
-      if (saved.review?.id !== id) { saved.review = { id, read: false, dismissed: false }; saved.lastReminderOn = account.todayKey; savePersonal(noticeKey, saved); }
-    } else if (saved.review) { delete saved.review; savePersonal(noticeKey, saved); }
-    panel.querySelector('.member-plan-notice')?.remove();
-    const notice = due && reviewEnabled ? saved.review : !due && reminderEnabled ? saved.reminder : null;
-    if (notice && !notice.dismissed) {
-      const formal = due && reviewEnabled;
-      const block = document.createElement('div'); block.className = 'member-plan-notice';
-      block.innerHTML = `<strong>${formal ? 'Your weekly review is ready' : 'Time for a quick plan check-in?'}</strong><p>${formal ? 'Take a quick look at your week and help shape what comes next.' : 'See how your activities are going. You can adjust your plan if something isn’t working for you.'}</p><div><a href="${formal ? reviewHref : adjustPath}">${formal ? 'Start Weekly Review' : 'Review My Plan'}</a><button type="button" aria-label="Dismiss ${formal ? 'weekly review notice' : 'plan check-in reminder'}">Dismiss</button></div>`;
-      panel.prepend(block);
-      const markRead = () => { notice.read = true; savePersonal(noticeKey, saved); paintPersonalReview(account); };
-      block.querySelector('a').addEventListener('click', markRead);
-      block.querySelector('button').addEventListener('click', () => { notice.dismissed = true; notice.read = true; savePersonal(noticeKey, saved); paintPersonalReview(account); });
+    if (noticeMode === 'demo') {
+      const noticeKey = personalKey('deepsprout-plan-notices-v1', subject);
+      const prefs = readPersonal(personalKey('deepsprout-preferences', subject));
+      const saved = readPersonal(noticeKey);
+      const reminderEnabled = prefs.reminders !== false;
+      const reviewEnabled = prefs.reviewNudge !== false;
+      const daysSinceStart = active ? dayValue(account.todayKey) - dayValue(state.current?.startDate) : 0;
+      const lastDay = saved.lastReminderOn || state?.current?.startDate;
+      const reminderReady = active && reminderEnabled && daysSinceStart >= 4 && dayValue(account.todayKey) - dayValue(lastDay) >= 4;
+      if (reminderReady && !due) { saved.lastReminderOn = account.todayKey; saved.reminder = { id: `plan-check:${account.todayKey}`, read: false, dismissed: false }; savePersonal(noticeKey, saved); }
+      if (due && reviewEnabled) {
+        const id = `weekly-review:${state.current?.id}:${state.nextReview}`;
+        if (saved.review?.id !== id) { saved.review = { id, read: false, dismissed: false }; saved.lastReminderOn = account.todayKey; savePersonal(noticeKey, saved); }
+      } else if (saved.review) { delete saved.review; savePersonal(noticeKey, saved); }
+      panel.querySelector('.member-plan-notice')?.remove();
+      const notice = due && reviewEnabled ? saved.review : !due && reminderEnabled ? saved.reminder : null;
+      if (notice && !notice.dismissed) {
+        const formal = due && reviewEnabled;
+        const block = document.createElement('div'); block.className = 'member-plan-notice';
+        block.innerHTML = `<strong>${formal ? 'Your weekly review is ready' : 'Time for a quick plan check-in?'}</strong><p>${formal ? 'Take a quick look at your week and help shape what comes next.' : 'See how your activities are going. You can adjust your plan if something isn’t working for you.'}</p><div><a href="${formal ? reviewHref : adjustPath}">${formal ? 'Start Weekly Review' : 'Review My Plan'}</a><button type="button" aria-label="Dismiss ${formal ? 'weekly review notice' : 'plan check-in reminder'}">Dismiss</button></div>`;
+        panel.prepend(block);
+        const markRead = () => { notice.read = true; savePersonal(noticeKey, saved); paintPersonalReview(account); };
+        block.querySelector('a').addEventListener('click', markRead);
+        block.querySelector('button').addEventListener('click', () => { notice.dismissed = true; notice.read = true; savePersonal(noticeKey, saved); paintPersonalReview(account); });
+      }
+      const dot = document.querySelector('.member-alert-dot');
+      if (dot && notice && !notice.read && !notice.dismissed) dot.hidden = false;
     }
-    const dot = document.querySelector('.member-alert-dot');
-    if (dot && notice && !notice.read && !notice.dismissed) dot.hidden = false;
     // The dashboard is the first safe place to introduce this feature.
     const coachKey = personalKey('deepsprout-plan-guide-v1', subject);
     const coach = document.querySelector('.member-plan-coach');
@@ -337,6 +368,7 @@
     });
   };
   const paintNotices = repo => {
+    if (noticeMode !== 'demo') return;
     const panel = document.querySelector('#member-notification-panel');
     const dot = document.querySelector('.member-alert-dot');
     if (!panel) return;

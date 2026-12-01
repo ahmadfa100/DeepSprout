@@ -85,12 +85,12 @@ These are the current route families, including useful detail pages beyond the v
 | Coach | `#/mentor/assignments` | Create, reschedule or cancel work without overwriting earlier submissions. |
 | Coach | `#/mentor/reviews`, `/:id` | Decide submitted attempts, request revision and preserve feedback/history. |
 | Coach | `#/mentor/group-garden` | Shared Group Garden for the active Initiative appointment. |
-| Coach | `#/mentor/reports`, `#/mentor/notifications`, `#/mentor/profile` | Source-based reports/CSV, local notices and account settings. |
+| Coach | `#/mentor/reports`, `#/mentor/notifications`, `#/mentor/profile` | Source-based reports/CSV, SQL inbox and account settings. |
 | Student | `#/student/dashboard`, `#/student/group` | Overview, Initiative/Program context and sessions. |
 | Student | `#/student/tasks`, `/:id`, `#/student/protected-work/:id` | Assigned tasks/forms, submission and a local timer on a legacy assignment route. |
 | Student | `#/student/progress`, `#/student/garden` | Attendance/task history and the permitted Group Garden. |
 | Student | `#/student/sessions`, `/:id` | Live Initiative Session schedule, registration, cancellation and own registration history. |
-| Student | `#/student/notifications`, `#/student/account` | Updates, identity and same-person Individual upgrade. |
+| Student | `#/student/notifications`, `#/student/account` | SQL inbox, identity and same-person Individual upgrade. |
 | Institution | `#/organization/dashboard` | Initiative status, staffing and next operational actions. |
 | Institution | `#/organization/initiatives`, `/new`, `/:id`, `/:id/edit` | Initiative list, six-stage draft builder, publication and detail/lifecycle. |
 | Institution | `#/organization/participants` | Applications, admission, waitlist and member status. |
@@ -122,6 +122,8 @@ The separate `/admin.html?legacy=1` demo uses `#/dashboard`, `#/users`, `#/activ
 
 The public Landing keeps its existing copy and assets. Its four browser overrides, the old partner opportunity editor and legacy activity guides are demo capabilities. Live Content Studio shows release metadata while exact publication destinations and recipient rules await owner approval.
 
+The signed-in Member bell and live Student, Coach, Supervisor, Institution and Platform Admin inboxes show the same person's SQL notifications. Notices cover admission decisions, publication changes, rescheduling and cancellations, Outdoor booking and seat offers, assignment reviews, staff appointment changes, attendance and excuse decisions. Read status persists across logins. The inbox resolves current access when opening an update.
+
 ## End-to-end cycles and evidence
 
 **APPROVED TARGET** is the owner decision or published constraint. **IMPLEMENTED & VERIFIED** applies to the server and UI paths explicitly exercised. **IMPLEMENTED / NOT VERIFIED** is code with no adequate runtime coverage here. **PARTIAL** marks a working slice with a gap. **FRONTEND DEMO ONLY** identifies browser-local or simulated commands even when their tests pass. **NOT IMPLEMENTED** marks an approved path without a working entry point. **LEGACY / SUPERSEDED** retains historical records or demo routes without granting new target authority. **POLICY UNDECIDED** marks a choice left to the owner.
@@ -134,7 +136,7 @@ The public Landing keeps its existing copy and assets. Its four browser override
 | D. Coach, Supervisor & Student | Scoped invitations, groups, same-person upgrade, assignments and Initiative reports use V5 SQL. Student Schedule and Individual Explore share Session registrations, attendance and excuse decisions. The Group Garden shows eligible scored assignment contributions. Independent Coach Programs remain in the legacy demo. | Assignment-linked practice intake, collective milestones, secure excuse attachments and native camera verification remain pending. |
 | E. Institution Outdoor Activities | **SQL-backed** for publication, bookings, waiting lists, seat offers, scoped attendance and supported Camp completion. Institution reports and My Bookings read the original booking and attendance records. | Required-session and published minimum criteria use attributed session outcomes. Custom review evidence and new birdhouse awards await policy approval. Physical camera scanning is unverified. Online booking remains unavailable for activities requiring staff approval, booking forms or external evidence. |
 | F. Platform Admin | The signed-in SQL Platform Admin can use the Overview, account governance, Institution Review, publication governance, Community moderation, reports, aggregate CSV downloads, audit, Content Studio and Activity Catalog. | **PARTIAL**. Content Studio and Activity Catalog are read-only. Production Institution approval, evidence handling and initial Admin provisioning await owner-approved procedures. |
-| G. Shared systems | Identity/session and migrated actor checks, anti-forgery, SQL V5 and local demo state are separate. Shared local command/selector tests cover lifecycle and scope inside one origin. | **PARTIAL** for durable notifications, partner audit, end-to-end cross-device scope, secure documents and production lifecycle. Payments remain simulated by design. Historical M1 is separate, and browser fixtures are not imported. Responsive and keyboard checks are targeted; no complete accessibility audit. |
+| G. Shared systems | Identity, antiforgery, audit and person-level in-app notifications use existing SQL scope. The Member bell and live workspaces share one inbox. | **PARTIAL** for external delivery, secure documents and production lifecycle. Payments remain simulated. Responsive and keyboard checks are targeted. |
 
 The [backend implementation plan](implementation/backend-start-plan.md) orders the remaining stages. The [database adoption record](architecture/database/efcore-v5-adoption.md) preserves the dated schema verification.
 

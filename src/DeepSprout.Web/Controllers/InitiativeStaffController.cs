@@ -133,6 +133,8 @@ public sealed partial class InitiativeStaffController(
             return Conflict("This change is unavailable for the current appointment status.");
         // A Representative can withdraw access even after the Initiative closes.
         End(row, actor, "Representative", target, string.IsNullOrWhiteSpace(reason) ? "Cancelled by the Representative." : reason, now);
+        if (target == "Revoked" && row.PersonId is long person)
+            InAppNotifications.Add(db, person, Resource, row.Id, "AppointmentRevoked", now);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Ok(View(row, now));
@@ -206,6 +208,7 @@ public sealed partial class InitiativeStaffController(
                 appointment.AcceptedAtUtc = now;
                 appointment.Status = "Active";
                 Audit(appointment, account.PersonId, appointment.Role, "Accepted", "Pending", null, now);
+                InAppNotifications.Add(db, account.PersonId, Resource, appointment.Id, "AppointmentAccepted", now);
             }
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);

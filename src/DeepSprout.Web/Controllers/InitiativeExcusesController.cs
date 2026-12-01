@@ -184,6 +184,7 @@ public sealed class InitiativeExcusesController(DeepSproutV5DbContext db, Attend
             }
             Audit(db, Resource, excuse.Id, actor, role, recommendation ? "ExcuseRecommended" : "ExcuseDecided",
                 before, excuse.Status, note, now, new { sessionId, input.Decision });
+            InAppNotifications.Add(db, excuse.PersonId, Resource, excuse.Id, recommendation ? "ExcuseRecommended" : "ExcuseDecided", now);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return Ok(Saved(excuse));

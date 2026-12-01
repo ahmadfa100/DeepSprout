@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Text.Json;
 using DeepSprout.Domain.V5;
 using DeepSprout.Infrastructure.Identity;
 using DeepSprout.Infrastructure.V5;
@@ -157,8 +156,9 @@ public sealed class AdminGovernanceController(DeepSproutV5DbContext db, OutdoorA
         {
             activity!.Status = after;
             var active = await bookings.Active(resourceId).ToListAsync(ct);
-            foreach (var booking in active)
-                bookings.Notice(booking, after == "Suspended" ? "ActivitySuspended" : "ActivityRestored", now);
+            var eventId = Guid.NewGuid();
+            foreach (var booking in active.GroupBy(row => row.PersonId).Select(group => group.MaxBy(row => row.Id)!))
+                bookings.Notice(booking, after == "Suspended" ? "ActivitySuspended" : "ActivityRestored", now, eventId);
         }
         InitiativeWork.Audit(db, resourceKind, resourceId, actor, "Admin", decision == "suspend" ? Suspend : Restore,
             before, after, reason, now, new { id, institutionId = publication.OrganizerId });
@@ -176,12 +176,10 @@ public sealed class AdminGovernanceController(DeepSproutV5DbContext db, OutdoorA
         var applicants = await db.Set<InitiativeApplication>().Where(row => row.InitiativeId == initiative.Id &&
             (row.Status == "Pending" || row.Status == "Queued" || row.Status == "Offered" ||
              row.Status == "Accepted" || row.Status == "Suspended")).ToListAsync(ct);
-        foreach (var row in applicants)
-            db.Add(new Notification { RecipientPersonId = row.PersonId, EventPublicId = Guid.NewGuid(),
-                ResourceKind = "institution.InitiativeApplication", ResourceId = row.Id,
-                TemplateCode = status == "Suspended" ? "initiative.publication.suspended" : "initiative.publication.restored",
-                Status = "Ready", CreatedAtUtc = now,
-                ParamsJson = JsonSerializer.Serialize(new { initiative = initiative.PublicId, status }) });
+        var eventId = Guid.NewGuid();
+        foreach (var row in applicants.GroupBy(row => row.PersonId).Select(group => group.MaxBy(row => row.Id)!))
+            InAppNotifications.Add(db, row.PersonId, InAppNotifications.Application, row.Id,
+                status == "Suspended" ? "initiative.publication.suspended" : "initiative.publication.restored", now, eventId);
     }
 
     private async Task<string?> PreviousPublication(string resourceKind, long id, CancellationToken ct)

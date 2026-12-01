@@ -123,13 +123,8 @@ public sealed class OutdoorActivityBookings(DeepSproutV5DbContext db, TimeProvid
         Notice(booking, status, now);
     }
 
-    internal void Notice(ExperienceBooking booking, string status, DateTime now) =>
-        db.Add(new Notification
-        {
-            RecipientPersonId = booking.PersonId, ResourceKind = BookingKind, ResourceId = booking.Id,
-            EventPublicId = Guid.NewGuid(), TemplateCode = "OutdoorActivity." + status,
-            Status = "Ready", CreatedAtUtc = now
-        });
+    internal void Notice(ExperienceBooking booking, string status, DateTime now, Guid? eventId = null) =>
+        InAppNotifications.Add(db, booking.PersonId, BookingKind, booking.Id, "OutdoorActivity." + status, now, eventId);
 }
 
 internal sealed class OutdoorActivityOfferWorker(IServiceScopeFactory scopes, TimeProvider clock,

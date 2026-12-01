@@ -335,6 +335,7 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
             Feedback = feedback, PrivateNote = input.PrivateNote?.Trim(), DecidedAtUtc = now, CreatedAtUtc = now });
         Audit(db, RecipientResource, recipient.Id, actor, "Coach", "WorkReviewed", recipient.Status, input.Decision, null, now,
             new { attemptId = attempt.Id, attempt.AttemptNo });
+        InAppNotifications.Add(db, recipient.PersonId, RecipientResource, recipient.Id, "AssignmentReviewed", now);
         recipient.Status = input.Decision;
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

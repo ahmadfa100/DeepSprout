@@ -217,6 +217,7 @@ public sealed partial class AttendanceQrService(DeepSproutV5DbContext db, IDataP
             previous?.Status, status, reason, now, new { sessionId = session.PublicId, activityId,
                 registrationId = bookingId is null ? sourceId : (Guid?)null, bookingId = bookingId is not null ? sourceId : (Guid?)null,
                 method, previous });
+        InAppNotifications.Add(db, personId, Resource, entry.Id, previous is null ? "AttendanceRecorded" : "AttendanceCorrected", now);
         await db.SaveChangesAsync(ct);
         return new AttendanceCheckIn(status, InitiativeWork.Version(entry.RowVersion));
     }
