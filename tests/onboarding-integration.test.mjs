@@ -40,13 +40,14 @@ async function testOrigin() {
   return url;
 }
 
-function startTestHost(url, shieldVerification = false) {
+function startTestHost(url, shieldVerification = false, externalWording = false) {
   return spawn('dotnet', [process.env.DEEPSPROUT_TEST_WEB_DLL || 'bin/Debug/net10.0/DeepSprout.Web.dll', '--urls', url], {
     cwd: web, windowsHide: true, env: {
       ...process.env, ASPNETCORE_ENVIRONMENT: 'Development', DOTNET_ENVIRONMENT: 'Development',
       ConnectionStrings__DeepSprout: connection, DataProtection__KeyDirectory: keys,
       Jwt__Issuer: 'OnboardingIntegration', Jwt__Audience: 'OnboardingIntegration',
-      Jwt__SigningKey: signingKey, Shield__DisposableVerification: String(shieldVerification)
+      Jwt__SigningKey: signingKey, Shield__DisposableVerification: String(shieldVerification),
+      Guidance__ExternalWordingEnabled: String(externalWording)
     }
   });
 }
@@ -5667,6 +5668,156 @@ test('Initiative attendance and excuses synchronize across authenticated Student
     assert.deepEqual(issues,[]);
   } finally { await browser.close(); }
 });
+const guidanceApi = '/api/guidance';
+
+test('Guidance reads eligible SQL actions across six-question setup, practice, review and routine', async () => {
+  const owner = session();
+  await owner.signIn('guidance-lifecycle');
+  const read = async () => {
+    const response = await owner.request(guidanceApi);
+    assert.match(response.headers.get('cache-control'),/no-store/);
+    const result = await saved(response);
+    assert.equal(result.wordingSource,'Rule-based guidance');
+    assert.deepEqual(Object.keys(result).sort(),['emptyMessage','nextAction','wordingSource']);
+    if(result.nextAction)assert.deepEqual(Object.keys(result.nextAction).sort(),['href','label','reason','source','title','type']);
+    assert.doesNotMatch(JSON.stringify(result),/ai.generated|recovery percentage|historical assessment|screen time/i);
+    assert.ok(!JSON.stringify(result).includes('/api/lab'));
+    return result.nextAction;
+  };
+  const counts = () => sql(`SELECT COUNT(c.Id),COUNT(a.Id) FROM iam.Person p
+    LEFT JOIN recovery.RecoveryCycle c ON c.PersonId=p.Id LEFT JOIN recovery.ScheduledAction a ON a.CycleId=c.Id
+    WHERE p.NormalizedEmail=N'GUIDANCE-LIFECYCLE@EXAMPLE.TEST'`);
+  assert.equal((await read()).type,'QuickSetup');
+  assert.match((await read()).reason,/incomplete/);
+  assert.match(await counts(),/^0\s+0$/);
+  await owner.read();
+  for(const [question,answer] of Object.entries(answers)){
+    await saved(await owner.save(question,answer,question==='dailyMinutes'));
+    if(question!=='dailyMinutes')assert.equal((await read()).type,'QuickSetup');
+  }
+  const story = await read();
+  assert.equal(story.type,'HeroReels');
+  assert.equal(story.href,'/hero-reels-lab.html?flow=onboarding');
+  await saved(await owner.write('home'));
+  const proposal = await read();
+  assert.equal(proposal.type,'PlanPreview');
+  assert.match(proposal.reason,/only when you activate/);
+  assert.match(await counts(),/^0\s+0$/);
+
+  const preview = await saved(await owner.request(recovery));
+  const edit = await saved(await writePlan(owner,preview,{...preview.plan.preferences,activityTypes:['depth'],practiceDays:[0,2],
+    routine:{title:'Private guidance fixture routine',minutes:5,days:[0]}}));
+  const active = await saved(await writePlan(owner,{...edit,requestToken:preview.requestToken}));
+  const today = active.actions.find(action=>action.kind==='Practice'&&action.date===active.today);
+  const initialSchedule = await counts();
+  const scheduled = await read();
+  assert.equal(scheduled.type,'ScheduledPractice');
+  assert.match(scheduled.reason,/scheduled for today/);
+  assert.equal(new URL(scheduled.href,origin).searchParams.get('practice'),today.activityCode);
+  const start = '/api/activities/depth/'+today.id.replace('sql-action-','')+'/attempt';
+  const started = await saved(await command(owner,preview.requestToken,start));
+  const resumed = await read();
+  assert.equal(resumed.type,'ResumePractice');
+  assert.equal(resumed.href,scheduled.href);
+  assert.match(resumed.source,/saved practice attempt/);
+  assert.match(resumed.reason,/unfinished attempt/);
+
+  const persisted = await saved(await command(owner,preview.requestToken,start+'/submit',{answers:[0,1,2,0]}));
+  assert.equal(persisted.attemptId,started.attemptId);
+  const routine = await read();
+  assert.equal(routine.type,'OfflineRoutine');
+  assert.match(routine.href,/#offline-routine$/);
+  assert.match(routine.reason,/self-reported/);
+  assert.doesNotMatch(JSON.stringify(routine),/Private guidance fixture routine/);
+  const gardenBefore = await saved(await owner.request('/api/personal-garden'));
+  assert.deepEqual((await saved(await owner.request(start))).result,persisted.result);
+  assert.deepEqual(await saved(await owner.request('/api/personal-garden')),gardenBefore);
+  assert.equal(await counts(),initialSchedule);
+
+  await shiftRecoveryCycle(active.cycleId,5);
+  const review = await read();
+  assert.equal(review.type,'WeeklyReview');
+  assert.match(review.href,/weekly-review\.html\?week=1$/);
+  assert.match(review.reason,/open review window/);
+  assert.equal(await counts(),initialSchedule);
+  assert.equal(await sql(`SELECT COUNT(*) FROM recovery.WeeklyReview w JOIN recovery.RecoveryCycle c ON w.CycleId=c.Id
+    WHERE c.PublicId='${active.cycleId}'`),'0');
+});
+
+test('Guidance is private and rejects writes even when external wording is requested in configuration', async () => {
+  const owner = session(), other = session(), staff = session();
+  await owner.signIn('guidance-private');
+  await other.signIn('guidance-other');
+  await staff.signIn('guidance-staff');
+  await sqlAdmin('guidance-staff');
+  await sql("UPDATE iam.Person SET IndividualEnabledAtUtc=NULL WHERE NormalizedEmail=N'GUIDANCE-STAFF@EXAMPLE.TEST'");
+  assert.equal((await session().request(guidanceApi)).status,401);
+  assert.equal((await staff.request(guidanceApi)).status,403);
+  const active = await activateFor(owner,['depth']);
+  const state = await saved(await owner.request(guidanceApi));
+  const otherState = await saved(await other.request(guidanceApi+'?personId='+active.cycleId+'&context=untrusted'));
+  assert.equal(otherState.nextAction.type,'QuickSetup');
+  assert.notDeepEqual(state.nextAction,otherState.nextAction);
+  assert.equal((await other.request(guidanceApi+'/'+active.cycleId)).status,404);
+  const {requestToken} = await owner.read();
+  const rejected = await command(owner,requestToken,guidanceApi,{action:'grant-reward',score:100,context:{plan:'untrusted'}});
+  assert.equal(rejected.status,405);
+
+  const url = await testOrigin(), approvalGateHost = startTestHost(url,false,true);
+  approvalGateHost.stdout.resume();
+  approvalGateHost.stderr.resume();
+  try {
+    let response;
+    for(let i=0;i<60&&!response;i++){
+      response = await fetch(url+guidanceApi,{headers:{Cookie:owner.cookieHeader()}}).catch(()=>null);
+      if(!response)await delay(250);
+    }
+    assert.ok(response,'The host must start with the unapproved setting and no provider configured.');
+    assert.deepEqual(await saved(response),state);
+  } finally {
+    if(approvalGateHost.exitCode===null && approvalGateHost.signalCode===null){
+      const exited = once(approvalGateHost,'exit');
+      approvalGateHost.kill();
+      await exited;
+    }
+  }
+  await sql("UPDATE iam.Person SET Status='Suspended' WHERE NormalizedEmail=N'GUIDANCE-PRIVATE@EXAMPLE.TEST'");
+  assert.equal((await owner.request(guidanceApi)).status,401);
+});
+
+test('Guidance renders the same rule-based source and destination in authenticated Home and Insights', async () => {
+  const browser = await chromium.launch({headless:true});
+  try {
+    const context = await browser.newContext({viewport:{width:390,height:844}});
+    await registerBrowser(context,'Guidance Browser','guidance-browser@example.test');
+    await activateBrowser(context,'depth');
+    const page = await context.newPage();
+    page.setDefaultTimeout(12000);
+    await page.goto(origin+'/index.html');
+    const home = page.locator('#week-next');
+    await home.getByText('Rule-based guidance',{exact:true}).waitFor();
+    await home.getByText('Recovery Plan',{exact:true}).waitFor();
+    const action = home.getByRole('link',{name:'Open scheduled practice'});
+    const href = await action.getAttribute('href');
+    await action.click();
+    await page.locator('#session-dialog').waitFor();
+    assert.ok(page.url().endsWith(href));
+
+    await page.goto(origin+'/src/pages/member/insights/insights.html#next');
+    const next = page.locator('#next');
+    await next.getByText('Rule-based guidance',{exact:true}).waitFor();
+    assert.equal(await next.getByRole('link',{name:/Open scheduled practice/}).getAttribute('href'),href);
+    await next.getByText('Recovery Plan',{exact:true}).waitFor();
+    assert.equal(await next.getByText(/AI.generated|retired Lab|Shield/i).count(),0);
+    await page.getByText('No browser usage data available',{exact:true}).first().waitFor();
+    await page.route('**/api/guidance',route=>route.fulfill({status:503,body:'Unavailable'}));
+    await page.reload();
+    await next.getByText('Guidance unavailable',{exact:true}).waitFor();
+    assert.equal(await next.getByRole('link').count(),0);
+    await page.locator('#glance').waitFor();
+  } finally { await browser.close(); }
+});
+
 const shieldApi = '/api/shield';
 
 test('Shield verification pairing binds a short-lived one-use challenge and hashed credential to the active Individual', async () => {
@@ -5954,7 +6105,7 @@ test('Shield native Chrome pairs a real Individual, enforces protection, and ret
     await page.goto(loopback+'/src/pages/member/insights/insights.html#usage');
     const evidence = page.locator('#shield-sql-evidence');
     await evidence.locator('summary').click();
-    await evidence.getByText(/instagram.com, youtube.com.*eligible coverage/).waitFor();
+    await evidence.getByText(/instagram.com, youtube.com.*eligible coverage/).first().waitFor();
     await page.getByText('Browser-observed · local demo',{exact:true}).waitFor();
     assert.equal(await page.getByText(/Lab Results/i).count(),0);
     const after = await (await context.request.get(origin+recovery)).json();
@@ -6078,7 +6229,7 @@ test('Lab retirement removes assessment navigation and results on desktop and mo
       assert.doesNotMatch(await page.locator('main').innerText(),/optional Lab|assessment results|short focus check/i);
     }
     await page.goto(origin+'/');
-    await page.locator('#week-empty').getByText(/Week 1 proposal/).waitFor();
+    await page.locator('#week-empty').getByRole('heading',{name:'Week 1 proposal',exact:true}).waitFor();
     await page.getByRole('button',{name:'Open navigation'}).click();
     assert.equal(await page.getByRole('navigation',{name:'Member navigation'}).getByRole('link',{name:'Lab',exact:true}).count(),0);
     await checkLinks();

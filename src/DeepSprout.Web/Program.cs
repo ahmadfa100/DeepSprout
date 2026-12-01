@@ -124,6 +124,8 @@ builder.Services.AddAuthorization(options => options.AddPolicy(PersonalRecords.I
 
 var app = builder.Build();
 var pages = app.Services.GetRequiredService<PageCatalog>();
+if (app.Configuration.GetValue<bool>("Guidance:ExternalWordingEnabled"))
+    app.Logger.LogWarning("External guidance wording requires owner approval and has no provider. Rule-based guidance remains available.");
 
 if (!app.Environment.IsDevelopment())
 {

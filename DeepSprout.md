@@ -630,6 +630,8 @@ Example truthful recommendation: `Your recent valid Depth Practice attempts meet
 
 ASP.NET Core/C# rules and real data definitions remain authoritative for scoring, policy, reward eligibility and recommendation gating. AI **may** help phrase personalized explanations or carefully constrained ideas; no AI provider, price, input set, prompt policy or integration has been finally adopted. Do not send unneeded sensitive raw results to a model; record explanation source and enforce consent/privacy rules.
 
+Phase 7B1 uses rule-based wording for a read-only next action on Home and Insights. External wording remains disabled. The proposed input, output and required decisions are recorded in the [guidance approval document](docs/implementation/guidance-approval.md).
+
 ---
 
 # 11. Explore: discovery, availability, registration and location

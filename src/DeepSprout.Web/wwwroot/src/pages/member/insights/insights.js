@@ -54,7 +54,7 @@
   const scoredEvidence = {id:'source-labelled',label:'System-scored'};
   const selfReported = {id:'self-reported',label:'Self-reported'};
 
-  let account, insights;
+  let account, insights, guidance;
   let period = 14;
 
   /* ------------------------------------------------------------ periods */
@@ -488,25 +488,12 @@
   /* ------------------------------------------------------------ next steps */
 
   const renderNext = () => {
-    let steps = account.nextSteps(root);
-    if (insights) {
-      steps = steps.filter(item=>!item.id.startsWith('level-')&&item.id!=='review');
-      const ready = insights.practices.find(item=>item.progress?.eligible);
-      const status = insights.current?.cycle.status;
-      if (ready && status==='Active') {
-        const title = account.activityType(ready.activityType)?.title || 'Practice';
-        steps.push({action:`Choose Level ${ready.progress.level+1}`,reason:`${title} meets the examples and days required for your next level.`,
-          href:href('src/pages/member/training/training.html#training-types')});
-      }
-      const due = insights.current?.nextReviewOn;
-      if (due && status==='Active' && Account.daysBetween(Account.parse(insights.today),Account.parse(due))<=1)
-        steps.unshift({action:'Open Weekly Review',reason:'Your review window is open.',
-          href:href('src/pages/member/weekly-review/weekly-review.html')});
-      steps = steps.slice(0,3);
-    }
+    const saved = account.serverAuthenticated();
+    const steps = saved ? (guidance?.nextAction ? [guidance.nextAction] : []) : account.nextSteps(root);
+    $('next-source').textContent = saved ? guidance?.wordingSource || 'Guidance unavailable' : 'Next steps for this demo.';
     $('next-body').innerHTML = steps.length
-      ? steps.map(step => `<li><a class="ins-step" href="${step.href}"><span class="ins-step-icon">${icon(step.href.includes('shield') ? 'i-shield' : step.href.includes('review') ? 'i-calendar' : 'i-arrow')}</span><span class="ins-step-copy"><strong>${esc(step.action)}</strong><small>${esc(step.reason)}</small></span>${icon('i-arrow')}</a></li>`).join('')
-      : `<li>${empty('Nothing needs your attention right now.')}</li>`;
+      ? steps.map(step => `<li><a class="ins-step" href="${esc(step.href)}"><span class="ins-step-icon">${icon(step.href.includes('shield') ? 'i-shield' : step.href.includes('review') ? 'i-calendar' : 'i-arrow')}</span><span class="ins-step-copy"><strong>${esc(step.label || step.action)}</strong><small>${esc(step.reason)}</small>${step.source ? `<small>${esc(step.source)}</small>` : ''}</span>${icon('i-arrow')}</a></li>`).join('')
+      : `<li>${empty(esc(saved ? guidance?.emptyMessage || 'Your next action could not be loaded. Reload to try again.' : 'Nothing needs your attention right now.'))}</li>`;
   };
 
   /* ------------------------------------------------------------- motion */
@@ -553,9 +540,13 @@
   Account.load().then(async loaded => {
     account = loaded;
     if (account.serverAuthenticated()) {
-      const response = await fetch('/api/insights',{cache:'no-store'});
+      const [response, next] = await Promise.all([
+        fetch('/api/insights',{cache:'no-store'}),
+        Account.readGuidance().catch(() => null)
+      ]);
       if (!response.ok) throw new Error('Insights data could not be loaded.');
       insights = await response.json();
+      guidance = next;
       loadShieldEvidence().catch(() => {});
     }
     const date = insights ? Account.parse(insights.today) : account.today;

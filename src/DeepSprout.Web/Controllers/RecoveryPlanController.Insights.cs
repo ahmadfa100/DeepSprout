@@ -60,7 +60,7 @@ public sealed partial class RecoveryPlanController
             var actions = snapshot is null || isCurrent ? await SavedActions(cycle, cycleToday, ct) : [];
             var weeks = snapshot?.Weeks ??
                 await ReviewWindows(cycle, plan, actions, cycleReviews, cycleToday, ct, includeBrowser: false);
-            var status = cycleToday > end && cycle.Status is ("Active" or "ReviewDue" or "Paused") ? "Ended" : cycle.Status;
+            var status = HasCycleEnded(cycle, cycleToday) ? "Ended" : cycle.Status;
             var summary = new InsightsCycle(cycle.PublicId, cycle.CycleNo, cycle.Kind, status, accepted?.GoalCode, start, end,
                 weeks.Count(item => item.Detailed), Adherence(weeks.Select(item => item.Evidence)),
                 snapshot?.ReportedRoutineDays ?? checkIns.Count(item => item.State == "Done" && item.LocalDate >= start && item.LocalDate <= end),

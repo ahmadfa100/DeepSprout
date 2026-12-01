@@ -195,8 +195,10 @@ function chooseContent(focus = false) {
   const preferred = preferredDefinition || defs.find(definition => definition.access.core)?.id;
   if (preferred) defs.sort((a,b) => Number(b.id === preferred) - Number(a.id === preferred));
   const saved = account.serverAuthenticated();
+  const requestedAction = preferredDefinition && defs.find(item => item.id === preferredDefinition)?.access.core;
   const draft = account.practiceHistory().find(item => ['Started','Paused'].includes(item.status) &&
-    (!saved || item.server && item.activityType === selectedType && item.on === account.todayKey));
+    (!saved || item.server && item.activityType === selectedType && item.on === account.todayKey &&
+      (!requestedAction || item.scheduledActionId === requestedAction)));
   const canResume = draft && !!SESSION_BY_TYPE[draft.activityType];
   const resume = () => {
     if (saved) return startSavedPractice(() => account.serverPractice(draft.attemptId,'resume'), draft,

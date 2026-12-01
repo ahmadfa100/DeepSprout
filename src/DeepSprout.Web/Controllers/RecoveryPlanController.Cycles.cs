@@ -119,13 +119,15 @@ public sealed partial class RecoveryPlanController
         return Ok(new RecoveryContinuationResult(cycle.PublicId));
     }
 
+    private static bool HasCycleEnded(RecoveryCycle cycle, DateOnly today) =>
+        cycle.Status is ("Active" or "ReviewDue" or "Paused") && cycle.EndLocalDate is { } end && today > end;
+
     private bool EndIfDue(RecoveryCycle cycle, DateTime now)
     {
-        if (cycle.Status is not ("Active" or "ReviewDue" or "Paused") || cycle.EndLocalDate is not { } end ||
-            RecoveryPlanRules.Today(now, cycle.TimeZoneId) <= end) return false;
+        if (!HasCycleEnded(cycle, RecoveryPlanRules.Today(now, cycle.TimeZoneId))) return false;
 
         var zone = TimeZoneInfo.FindSystemTimeZoneById(cycle.TimeZoneId);
-        var boundary = end.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var boundary = cycle.EndLocalDate!.Value.AddDays(1).ToDateTime(TimeOnly.MinValue);
         // Some time zones move clocks forward at midnight.
         while (zone.IsInvalidTime(boundary)) boundary = boundary.AddMinutes(1);
         var ended = zone.IsAmbiguousTime(boundary)

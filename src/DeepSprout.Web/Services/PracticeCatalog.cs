@@ -139,6 +139,10 @@ public sealed class PracticeCatalog(DeepSproutV5DbContext db, IWebHostEnvironmen
     internal static DateOnly LocalDate(DateTime utc) =>
         RecoveryPlanRules.Today(DateTime.SpecifyKind(utc, DateTimeKind.Utc), RecoveryPlanRules.TimeZone);
 
+    internal static bool ScheduledPracticeAvailable(RecoveryCycle cycle, DateOnly date, string status, DateOnly today) =>
+        cycle.Status == "Active" && cycle.ActivatedAtUtc.HasValue && cycle.StartLocalDate <= today &&
+        cycle.EndLocalDate >= today && date == today && status == "Due";
+
     internal async Task<PracticeOverview> Overview(RecoveryCycle cycle, RecoverySavedAction[] actions, DateOnly today, CancellationToken ct)
     {
         var records = await History(cycle.PersonId, ct);
@@ -148,7 +152,7 @@ public sealed class PracticeCatalog(DeepSproutV5DbContext db, IWebHostEnvironmen
         var catalog = (await Published(ct)).Select(exercise =>
         {
             var core = actions.FirstOrDefault(item => item.Kind == "Practice" && item.ScoreSupported && item.ActivityCode == exercise.Code &&
-                item.Status == "Due" && item.Date == today);
+                ScheduledPracticeAvailable(cycle, item.Date, item.Status, today));
             var reason = !available ? "An active plan is required." : core is not null ? "" :
                 exercise.Level != levels[exercise.Type].Level ? "Choose content at your current level." :
                 limit ? "Optional practice limit reached today. Scheduled practices remain available." :
@@ -158,8 +162,8 @@ public sealed class PracticeCatalog(DeepSproutV5DbContext db, IWebHostEnvironmen
                 new PracticeAccess(reason.Length == 0, reason, available ? core?.Id : null), exercise.Key.Length);
         }).ToList();
         // A due action remains playable using its original, pinned version.
-        foreach (var action in actions.Where(item => available && item.Kind == "Practice" && item.ScoreSupported &&
-            item.Status == "Due" && item.Date == today))
+        foreach (var action in actions.Where(item => item.Kind == "Practice" && item.ScoreSupported &&
+            ScheduledPracticeAvailable(cycle, item.Date, item.Status, today)))
         {
             if (action.ActivityType is not { } type || !levels.ContainsKey(type) || action.ActivityCode is not { } code ||
                 action.Level is not { } level) continue;

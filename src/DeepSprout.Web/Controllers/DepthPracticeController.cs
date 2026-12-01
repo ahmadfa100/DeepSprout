@@ -152,8 +152,8 @@ public sealed class DepthPracticeController(DeepSproutV5DbContext db, PracticeCa
         }
         if (attempt?.Status == "Cancelled" && command is ("start" or "interrupt"))
             return State(attempt, progress!, exercise!);
-        if (scheduled is not null && (scheduled.Cycle.Status != "Active" || scheduled.Action.Status != "Due" ||
-            scheduled.Action.LocalDate != today || !(scheduled.Cycle.StartLocalDate <= today && today <= scheduled.Cycle.EndLocalDate)))
+        if (scheduled is not null && !PracticeCatalog.ScheduledPracticeAvailable(scheduled.Cycle,
+            scheduled.Action.LocalDate, scheduled.Action.Status, today))
             return Conflict("This scheduled practice is unavailable today.");
         if (scheduled is null && attempt is not null && PracticeCatalog.LocalDate(attempt.StartedAtUtc) != today &&
             command is not "interrupt")

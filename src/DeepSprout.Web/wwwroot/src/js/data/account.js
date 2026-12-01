@@ -1759,6 +1759,12 @@
     return ['localhost', '127.0.0.1', '', '[::1]'].includes(location.hostname);
   };
 
+  async function readGuidance() {
+    const response = await fetch('/api/guidance', {cache:'no-store'});
+    if (!response.ok) throw new Error('Your next step could not be loaded.');
+    return response.json();
+  }
+
   window.DeepSproutAccount = {
     ACCOUNTS: Object.keys(ACCOUNTS),
     PROVENANCE,
@@ -1767,7 +1773,7 @@
     parse,
     addDays,
     daysBetween,
-    load,
+    load, readGuidance,
     current:()=>{if(latestModel)access.assert(pendingSubject);return latestModel;},
     choose,
     choice: readChoice,

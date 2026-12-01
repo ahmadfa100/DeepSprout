@@ -10,6 +10,8 @@ namespace DeepSprout.Web.Controllers;
 
 public sealed partial class RecoveryPlanController
 {
+    private static bool IsOpenReview(string status) => status is "Due" or "Overdue" or "Continued";
+
     [HttpPost("weekly-review/preview")]
     [RequestSizeLimit(2048)]
     public Task<IActionResult> PreviewWeek(RecoveryReviewInput input, CancellationToken ct) => ReviewWeek(input, false, ct);
@@ -67,7 +69,7 @@ public sealed partial class RecoveryPlanController
         var actions = await SavedActions(cycle, today, ct);
         var windows = await ReviewWindows(cycle, plan, actions, reviewed is null ? [] : [reviewed], today, ct);
         var window = windows.SingleOrDefault(item => item.Week == input.Week);
-        if (window is null || window.Status is not ("Due" or "Overdue" or "Continued"))
+        if (window is null || !IsOpenReview(window.Status))
             return Conflict("This weekly review is not open yet.");
         if (continuing && !window.CanContinue)
             return Conflict("Conservative continuation is available after a missed review when days remain to schedule.");

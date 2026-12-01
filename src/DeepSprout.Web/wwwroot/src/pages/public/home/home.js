@@ -11,6 +11,10 @@
   const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const STATE_LABELS = { completed: 'Completed', missed: 'Missed', rest: 'Planned rest day', 'not-due': 'Not due yet', none: 'Nothing scheduled' };
+  let guidance;
+  const nextStep = account => account.serverAuthenticated() ? guidance?.nextAction : account.nextSteps('')[0];
+  const stepLabel = step => step.label || step.action;
+  const guidanceUnavailable = 'Your next action could not be loaded. Reload to try again.';
 
   const paintOutdoorActivities=()=>{
     const r=window.DeepSproutRepo,host=$('provider-outdoors-list');if(!r||!host)return;
@@ -46,12 +50,16 @@
       document.querySelector('.mini-node[data-node="0"]')?.classList.add('is-current');
     }
 
-    const step = account.nextSteps('')[0];
+    const step = nextStep(account);
     const today = $('space-today');
     if (step) {
       today.href = step.href;
-      $('space-today-title').textContent = step.action;
+      $('space-today-title').textContent = stepLabel(step);
       $('space-today-note').textContent = step.title;
+    } else if (account.serverAuthenticated()) {
+      today.removeAttribute('href');
+      $('space-today-title').textContent = guidance ? 'No next action available' : 'Guidance unavailable';
+      $('space-today-note').textContent = guidance?.emptyMessage || guidanceUnavailable;
     }
 
     const usage = account.browserUsage(7);
@@ -152,16 +160,21 @@
     const host = $('week-empty');
     host.hidden = false;
     host.classList.add('is-level-zero');
+    const step = nextStep(account);
+    const saved = account.serverAuthenticated();
+    const previewLink = saved ? (step ? `<a class="week-cta" href="${esc(step.href)}">${esc(stepLabel(step))} <span aria-hidden="true">→</span></a>` : '')
+      : '<a class="week-cta" href="src/pages/member/onboarding/starting-point.html">Review &amp; activate Week 1 <span aria-hidden="true">→</span></a>';
     host.innerHTML = `<div class="level0">
       <div class="level0-main">
         <div class="level0-head"><span class="level0-badge" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 34V21"/><path d="M20 23c-8 0-12-5-12-12 8 0 12 5 12 12Z"/><path d="M20 20c0-7 5-11 12-11 0 7-5 11-12 11Z"/></svg></span>
           <div><h3 id="level0-title">Week 1 proposal</h3><p>${minutes} minutes a day for ${esc(rotation.map(a => a.toLowerCase()).join(', '))}, starting with <b>${esc(activity.charAt(0).toLowerCase() + activity.slice(1))}</b>. Plus ${practices} short practices across the week.</p></div></div>
         <ol class="level0-days" aria-labelledby="level0-title">${days}</ol>
-        <div class="level0-actions"><a class="week-cta" href="src/pages/member/onboarding/starting-point.html">Review &amp; activate Week 1 <span aria-hidden="true">→</span></a><a class="level0-link" href="src/pages/member/onboarding/onboarding.html?step=setup">Change my answers</a></div>
+        <div class="level0-actions">${previewLink}<a class="level0-link" href="src/pages/member/onboarding/onboarding.html?step=setup">Change my answers</a></div>
       </div>
       <aside class="level0-side" aria-label="Your starting point">
         <dl class="level0-status"><div><dt>Journey level</dt><dd>Level 1 · New Beginning</dd></div><div><dt>Plan</dt><dd>Not active — you choose when it starts</dd></div></dl>
         <ul class="level0-why">${reasons}</ul>
+        ${saved ? `<p class="level0-note">${esc(step ? `${guidance.wordingSource} · ${step.source}. ${step.reason}` : guidance?.emptyMessage || guidanceUnavailable)}</p>` : ''}
         <p class="level0-note">Level 1 marks the beginning of your journey; it is not a measure of attention, ability or wellbeing.</p>
       </aside>
     </div>`;
@@ -196,13 +209,22 @@
         return `<li class="${state}"><span>${done[id] ? check : index + 1}</span><strong>${esc(title)}</strong><small>${esc(note)}</small><em>${tag}</em></li>`;
       }).join('');
       const cta = $('start-cta');
-      if (current) {
+      const savedStep = account.serverAuthenticated() && nextStep(account);
+      if (account.serverAuthenticated()) {
+        cta.hidden = !savedStep;
+        if (savedStep) {
+          cta.href = savedStep.href;
+          cta.innerHTML = `${esc(stepLabel(savedStep))} <span aria-hidden="true">→</span>`;
+        }
+      } else if (current) {
         cta.href = current[3];
         cta.innerHTML = `${current[0] === 'setup' ? 'Start your journey' : esc(current[1])} <span aria-hidden="true">→</span>`;
       }
       $('week-eyebrow').textContent = 'Getting started';
       $('week-heading').textContent = 'Three small steps to begin';
-      $('week-sub').textContent = 'Your week appears here once your plan is active. Nothing is estimated before then.';
+      $('week-sub').textContent = account.serverAuthenticated()
+        ? (savedStep ? `${guidance.wordingSource} · ${savedStep.source}. ${savedStep.reason}` : guidance?.emptyMessage || guidanceUnavailable)
+        : 'Your week appears here once your plan is active. Nothing is estimated before then.';
       $('goal-chip').hidden = true;
       return;
     }
@@ -222,14 +244,14 @@
     chip.hidden = false;
 
     // One primary thing: the next action, with its reason.
-    const step = account.nextSteps('')[0];
+    const step = nextStep(account);
     const today = days.find(day => day.isToday);
     const todayLine = today?.action?.kind === 'practice'
       ? `<p class="week-today">${today.state === 'completed' ? `<i>${check}</i>` : ''}<span>Today · <b>${esc(today.action.type?.title)}</b> — ${today.state === 'completed' ? 'done' : 'not done yet'}</span></p>`
       : today ? `<p class="week-today"><span>Today · <b>${esc(STATE_LABELS[today.state])}</b></span></p>` : '';
     $('week-next').innerHTML = step
-      ? `<p class="week-next-kicker">Next for you</p><h3 id="week-next-title">${esc(step.title)}</h3><p>${esc(step.reason)}</p><a class="week-cta" href="${step.href}">${esc(step.action)} <span aria-hidden="true">→</span></a>${todayLine}`
-      : `<p class="week-next-kicker">Next for you</p><h3 id="week-next-title">You’re up to date</h3><p>Nothing needs your attention right now.</p>${todayLine}`;
+      ? `<p class="week-next-kicker">${esc(guidance?.wordingSource || 'Next for you')}</p><h3 id="week-next-title">${esc(step.title)}</h3><p>${esc(step.reason)}</p>${step.source ? `<p class="week-next-kicker">${esc(step.source)}</p>` : ''}<a class="week-cta" href="${esc(step.href)}">${esc(stepLabel(step))} <span aria-hidden="true">→</span></a>${todayLine}`
+      : `<p class="week-next-kicker">${esc(guidance?.wordingSource || 'Next for you')}</p><h3 id="week-next-title">${account.serverAuthenticated() ? (guidance ? 'No next action available' : 'Guidance unavailable') : 'You’re up to date'}</h3><p>${esc(account.serverAuthenticated() ? guidance?.emptyMessage || guidanceUnavailable : 'Nothing needs your attention right now.')}</p>${todayLine}`;
 
     $('week-days').innerHTML = days.map((day, index) => {
       const what = !day.action ? 'Nothing scheduled' : day.action.kind === 'rest' ? 'Rest day' : day.action.kind === 'review' ? 'Review' : day.action.type?.skill || 'Practice';
@@ -249,14 +271,15 @@
 
   function renderClosing(account) {
     const cta = $('closing-cta');
-    const step = account.nextSteps('')[0];
+    const step = nextStep(account);
     if (!cta || !step) return;
     cta.href = step.href;
-    cta.innerHTML = `${esc(step.action)} <span aria-hidden="true">→</span>`;
+    cta.innerHTML = `${esc(stepLabel(step))} <span aria-hidden="true">→</span>`;
   }
 
   if (Account) {
-    Account.load().then(account => {
+    Account.load().then(async account => {
+      if (account.serverAuthenticated()) guidance = await Account.readGuidance().catch(() => null);
       const render = () => { renderSpaces(account); renderWeek(account); renderClosing(account); };
       render();
       window.addEventListener('deepsprout:account', render);
