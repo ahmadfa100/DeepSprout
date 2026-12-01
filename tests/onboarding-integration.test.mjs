@@ -205,6 +205,33 @@ function command(account, token, path, input, method = 'POST') {
 }
 
 const communityApi = '/api/community';
+const labApi = '/api/lab';
+const labPage = '/src/pages/member/lab/lab.html';
+const labPlayer = '/src/pages/member/lab/assessment.html?test=';
+const labVersions = [
+  ['digital-habits', 'DigitalHabits', 'Digital Habits', 'DH-protocol-1', 'DH-sum-1'],
+  ['sustained-attention', 'SustainedAttention', 'Sustained Attention', 'SA-uninterrupted-2', 'SA-hits-1'],
+  ['inhibitory-control', 'InhibitoryControl', 'Inhibitory Control', 'IC-uninterrupted-2', 'IC-withhold-1'],
+  ['depth-challenge', 'DepthChallenge', 'Depth Challenge', 'DC-continuous-1', 'DC-five-questions-1']
+];
+
+async function seedLabVersions() {
+  // Publication fixtures belong to this disposable database only.
+  const source = await readFile(join(web,'wwwroot/src/pages/member/lab/assessment-data.js'),'utf8');
+  const reference = 'sha256:' + createHash('sha256').update(source.replaceAll('\r\n','\n')).digest('hex');
+  for (const [,code,title,protocol,scoring] of labVersions) {
+    await sql(`IF NOT EXISTS (SELECT 1 FROM lab.InstrumentVersion WHERE InstrumentCode='${code}' AND VersionNo=1)
+      INSERT lab.InstrumentVersion (InstrumentCode,VersionNo,Title,ContentRef,ProtocolVersion,ScoringVersion,Status,PublishedAtUtc)
+      VALUES ('${code}',1,'${title}','${reference}','${protocol}','${scoring}','Published',SYSUTCDATETIME());`);
+  }
+}
+
+const startLab = (account, catalog, assessment, kind = 'Baseline', extra = {}) => command(account,
+  catalog.requestToken, labApi+'/attempts', { assessment, kind, requestId:randomUUID(),
+    instrumentVersionId:catalog.assessments.find(item=>item.assessment===assessment)?.instrument?.id || 0, ...extra });
+const changeLab = (account, token, run, action, responses) => command(account, token,
+  `${labApi}/attempts/${run.attempt.id}/${action}`, { rowVersion:run.rowVersion, responses });
+const metric = (result, name) => result.score.metrics.find(row=>row.metric===name)?.value;
 const sqlAdmin = loginName => sql(`UPDATE iam.Person SET PlatformRole='Admin'
   WHERE NormalizedEmail=UPPER('${loginName}@example.test')`);
 const communityToken = async account => (await saved(await account.request('/account/session'))).requestToken;
@@ -5646,4 +5673,307 @@ test('Initiative attendance and excuses synchronize across authenticated Student
     await representative.getByRole('row').filter({hasText:'Browser absence session'}).getByRole('link').waitFor();
     assert.deepEqual(issues,[]);
   } finally { await browser.close(); }
+});
+test('Optional Lab enforces Individual ownership, publication, retry and versioned SQL history', async () => {
+  const owner = session(), other = session(), partner = session(), anonymous = session();
+  await owner.signIn('lab-sql-owner');
+  await other.signIn('lab-sql-other');
+  await partner.signIn('lab-sql-partner');
+  await sqlAdmin('lab-sql-partner');
+  await sql("UPDATE iam.Person SET IndividualEnabledAtUtc=NULL WHERE NormalizedEmail=N'LAB-SQL-PARTNER@EXAMPLE.TEST'");
+  assert.equal((await anonymous.request(labApi)).status,401);
+  assert.equal((await partner.request(labApi)).status,403);
+  const empty = await saved(await owner.request(labApi));
+  const garden = await saved(await owner.request('/api/personal-garden'));
+  assert.deepEqual(empty.assessments.map(row=>row.assessment),labVersions.map(row=>row[0]));
+  assert.ok(empty.assessments.every(row=>row.latest===null && row.baseline===null && row.instrument===null));
+
+  await sql(`INSERT lab.InstrumentVersion (InstrumentCode,VersionNo,Title,ContentRef,ProtocolVersion,ScoringVersion,Status)
+    VALUES ('DigitalHabits',2,'Draft habits','draft-content','draft-protocol','draft-score','Draft');`);
+  const draftId = Number(await sql("SELECT Id FROM lab.InstrumentVersion WHERE InstrumentCode='DigitalHabits' AND VersionNo=2"));
+  assert.equal((await startLab(owner,empty,'digital-habits','Baseline',{instrumentVersionId:draftId})).status,409);
+  assert.equal((await command(owner,undefined,labApi+'/attempts',{assessment:'digital-habits'})).status,400);
+  await seedLabVersions();
+  const catalog = await saved(await owner.request(labApi));
+  const version = catalog.assessments[0].instrument;
+  assert.equal(version.protocolVersion,'DH-protocol-1');
+  assert.equal((await startLab(owner,catalog,'digital-habits','Official')).status,400);
+  assert.equal((await startLab(owner,catalog,'digital-habits','Baseline',{personId:1})).status,400);
+  const starts = await Promise.all([
+    startLab(owner,catalog,'digital-habits').then(saved),startLab(owner,catalog,'digital-habits').then(saved)
+  ]);
+  const run = starts[0];
+  assert.equal(run.attempt.id,starts[1].attempt.id);
+  assert.equal(run.attempt.instrument.id,version.id);
+  assert.equal(run.attempt.scoringVersion,'DH-sum-1');
+  const otherCatalog = await saved(await other.request(labApi));
+  for (const [subject, expected] of [[anonymous,401],[partner,403],[other,404]]) {
+    assert.equal((await subject.request(labApi+'/attempts/'+run.attempt.id)).status,expected);
+  }
+  assert.equal((await changeLab(other,otherCatalog.requestToken,run,'abandon')).status,404);
+  assert.equal((await saved(await other.request(labApi+'/attempts?assessment=digital-habits'))).attempts.length,0);
+
+  const partial = {answers:[4,null,0,null,null,null,null,null]};
+  assert.equal((await changeLab(owner,catalog.requestToken,run,'submit',partial)).status,400);
+  assert.equal((await changeLab(owner,catalog.requestToken,run,'save',{answers:[5,...partial.answers.slice(1)]})).status,400);
+  assert.equal((await changeLab(owner,catalog.requestToken,run,'save',{...partial,primaryScore:99})).status,400);
+  const progressed = await saved(await changeLab(owner,catalog.requestToken,run,'save',partial));
+  const paused = await saved(await changeLab(owner,catalog.requestToken,progressed,'pause'));
+  assert.equal(paused.attempt.status,'Paused');
+  assert.equal((await changeLab(owner,catalog.requestToken,paused,'submit',partial)).status,409);
+  const fresh = session();
+  await fresh.signIn('lab-sql-owner',false);
+  const returning = await saved(await fresh.request(labApi));
+  assert.equal(returning.assessments[0].latest,null);
+  assert.equal(returning.assessments[0].baselineDraft.canResume,true);
+  const resumed = await saved(await startLab(fresh,returning,'digital-habits'));
+  assert.deepEqual(resumed.progress.answers,partial.answers);
+  assert.equal(resumed.attempt.startedAtUtc,run.attempt.startedAtUtc);
+  assert.equal(resumed.attempt.id,run.attempt.id);
+  const finalAnswers = {answers:[4,3,0,1,2,4,0,1]};
+  const submissions = await Promise.all([
+    changeLab(fresh,returning.requestToken,resumed,'submit',finalAnswers).then(saved),
+    changeLab(fresh,returning.requestToken,resumed,'submit',finalAnswers).then(saved)
+  ]);
+  const result = submissions[0].attempt;
+  assert.deepEqual(submissions[1].attempt,result);
+  assert.equal(result.kind,'Baseline');
+  assert.equal(result.status,'Valid');
+  assert.equal(result.primaryScore,15);
+  assert.equal(result.score.evidence,'SelfReported');
+  assert.equal(metric(result,'oftenOrMore'),3);
+  assert.equal(submissions[0].progress,null);
+  assert.equal((await changeLab(owner,catalog.requestToken,progressed,'save',partial)).status,409);
+  assert.equal((await startLab(owner,catalog,'digital-habits')).status,409);
+  const rehearsal = await saved(await startLab(owner,catalog,'digital-habits','Practice'));
+  const ended = await saved(await changeLab(owner,catalog.requestToken,rehearsal,'abandon'));
+  assert.equal(ended.attempt.status,'Abandoned');
+  assert.equal(ended.attempt.kind,'Practice');
+  assert.equal(ended.attempt.primaryScore,null);
+
+  const historicalId = randomUUID();
+  await sql(`UPDATE lab.InstrumentVersion SET Status='Published',PublishedAtUtc=DATEADD(day,-1,SYSUTCDATETIME()),
+      ComparabilityGroup='historical-different' WHERE Id=${draftId};
+    INSERT lab.AssessmentAttempt (PublicId,PersonId,InstrumentVersionId,InstrumentCode,Kind,Status,StartedAtUtc,FinishedAtUtc,
+        WindowKey,ScoringVersion,ScoresJson)
+      SELECT '${historicalId}',Id,${draftId},'DigitalHabits','Official','Valid',DATEADD(day,-20,SYSUTCDATETIME()),
+        DATEADD(day,-20,SYSUTCDATETIME()),'2026-W40','draft-score',
+        (SELECT m.metric,m.value,m.comparable
+          FROM (VALUES (N'oftenOrMore',2,CONVERT(bit,0)),(N'missing',NULL,NULL)) m(metric,value,comparable)
+          FOR JSON PATH)
+      FROM iam.Person WHERE NormalizedEmail=N'LAB-SQL-OWNER@EXAMPLE.TEST';`);
+  const changed = await saved(await owner.request(labApi));
+  assert.equal(changed.assessments[0].instrument,null);
+  assert.equal((await startLab(owner,changed,'digital-habits','Practice',{instrumentVersionId:draftId})).status,409);
+  assert.equal((await startLab(owner,catalog,'digital-habits','Practice')).status,409);
+  await sql(`UPDATE lab.InstrumentVersion SET Status='Retired' WHERE Id=${draftId}`);
+  const historyResponse = await owner.request(labApi+'/attempts?assessment=digital-habits');
+  assert.match(historyResponse.headers.get('cache-control'),/no-store/);
+  const history = (await saved(historyResponse)).attempts;
+  assert.deepEqual(history.map(row=>row.kind),['Practice','Baseline','Official']);
+  const historical = history.find(row=>row.id===historicalId);
+  assert.equal(historical.windowKey,'2026-W40');
+  assert.equal(historical.instrument.publicationStatus,'Retired');
+  assert.equal(historical.instrument.comparabilityGroup,'historical-different');
+  assert.equal(historical.scoringVersion,'draft-score');
+  assert.equal(historical.primaryScore,null);
+  assert.equal(historical.score.evidence,'Historical');
+  assert.deepEqual(historical.score.metrics,[{metric:'oftenOrMore',value:2,comparable:false}]);
+  assert.equal(history.find(row=>row.id===result.id).instrument.id,version.id);
+  assert.ok(history.every(row=>!('responses' in row) && !('progress' in row)));
+  assert.deepEqual(await saved(await owner.request('/api/personal-garden')),garden);
+  const active = await activateFor(other,['depth']);
+  assert.equal(active.status,'Active');
+  assert.equal((await saved(await other.request(labApi))).assessments.some(row=>row.latest),false);
+});
+
+test('Optional Lab validates continuous-task responses and scores the three tasks separately', async () => {
+  await seedLabVersions();
+  const owner = session();
+  await owner.signIn('lab-task-owner');
+  const catalog = await saved(await owner.request(labApi));
+  const token = catalog.requestToken;
+  const depth = await saved(await startLab(owner,catalog,'depth-challenge'));
+  assert.equal((await changeLab(owner,token,depth,'save',{answers:[0,null,2,null,null],readingSeconds:0})).status,400);
+  assert.equal((await changeLab(owner,token,depth,'submit',{answers:[0,1,2,2,0],readingSeconds:3600})).status,400);
+  const firstQuiz = await saved(await changeLab(owner,token,depth,'save',{answers:[0,2,null,null,null],readingSeconds:0}));
+  assert.equal((await changeLab(owner,token,firstQuiz,'submit',{answers:[1,1,2,2,0],readingSeconds:0})).status,400);
+  const depthResult = (await saved(await changeLab(owner,token,firstQuiz,'submit',{answers:[0,1,0,2,0],readingSeconds:0}))).attempt;
+  assert.equal(depthResult.primaryScore,4);
+  assert.equal(depthResult.score.evidence,'Comprehension');
+  assert.equal(metric(depthResult,'questionsTotal'),5);
+  assert.equal(metric(depthResult,'meanReactionMs'),undefined);
+
+  const attention = await saved(await startLab(owner,catalog,'sustained-attention'));
+  const attentionTrials = attention.progress.signals.map((signal,index)=>{
+    assert.equal(signal,'go');
+    return index < 12 ? {responded:true,latencyMs:index%2===0?100:200,earlyResponses:0,inputMethod:'keyboard'} :
+      {responded:false,latencyMs:null,earlyResponses:0,inputMethod:null};
+  });
+  assert.equal((await changeLab(owner,token,attention,'pause')).status,400);
+  assert.equal((await changeLab(owner,token,attention,'submit',{trials:attentionTrials})).status,400);
+  await sql(`UPDATE lab.AssessmentAttempt SET StartedAtUtc=DATEADD(minute,-5,StartedAtUtc) WHERE PublicId='${attention.attempt.id}'`);
+  // SQL changes above simulate elapsed time on the disposable database. Use the resulting rowversion.
+  attention.rowVersion = (await saved(await owner.request(labApi))).assessments[1].baselineDraft.rowVersion;
+  assert.equal((await changeLab(owner,token,attention,'save',{trials:[{...attentionTrials[0],latencyMs:1101}]})).status,400);
+  const recorded = await saved(await changeLab(owner,token,attention,'save',{trials:attentionTrials.slice(0,12)}));
+  assert.equal((await changeLab(owner,token,recorded,'submit',{trials:[{...attentionTrials[0],latencyMs:10},...attentionTrials.slice(1)]})).status,400);
+  const sa = (await saved(await changeLab(owner,token,recorded,'submit',{trials:attentionTrials}))).attempt;
+  assert.equal(sa.score.evidence,'BrowserObserved');
+  assert.equal(sa.primaryScore,50);
+  assert.equal(metric(sa,'omissions'),12);
+  assert.equal(metric(sa,'meanReactionMs'),150);
+  assert.equal(metric(sa,'reactionSpreadMs'),50);
+
+  const inhibition = await saved(await startLab(owner,catalog,'inhibitory-control','Practice'));
+  assert.equal(inhibition.progress.signals.length,40);
+  assert.deepEqual(inhibition.progress.signals.slice(0,2),['go','go']);
+  const trials = inhibition.progress.signals.map(signal=>signal==='go'
+    ? {responded:true,latencyMs:90,earlyResponses:0,inputMethod:'pointer'}
+    : {responded:false,latencyMs:null,earlyResponses:0,inputMethod:null});
+  await sql(`UPDATE lab.AssessmentAttempt SET StartedAtUtc=DATEADD(minute,-5,StartedAtUtc) WHERE PublicId='${inhibition.attempt.id}'`);
+  inhibition.rowVersion = (await saved(await owner.request(labApi))).assessments[2].practiceDraft.rowVersion;
+  const ic = (await saved(await changeLab(owner,token,inhibition,'submit',{trials}))).attempt;
+  assert.equal(ic.kind,'Practice');
+  assert.equal(ic.score.evidence,'BrowserObserved');
+  assert.equal(metric(ic,'commissions'),0);
+  assert.equal(metric(ic,'holdSignals'),inhibition.progress.signals.filter(signal=>signal==='nogo').length);
+  assert.equal(metric(ic,'reactionSpreadMs'),undefined);
+  assert.equal(ic.primaryScore,metric(ic,'holdSignals') ? 100 : null);
+
+  const run = await saved(await startLab(owner,catalog,'inhibitory-control'));
+  const interrupted = (await saved(await changeLab(owner,token,run,'interrupt'))).attempt;
+  assert.equal(interrupted.validityCode,'Interrupted');
+  assert.equal(interrupted.status,'Invalid');
+  assert.equal(interrupted.primaryScore,null);
+  assert.equal((await changeLab(owner,token,run,'submit',{trials})).status,409);
+  const retry = await saved(await startLab(owner,catalog,'inhibitory-control'));
+  assert.notEqual(retry.attempt.id,run.attempt.id);
+  assert.equal(retry.attempt.kind,'Baseline');
+  await sql(`UPDATE lab.AssessmentAttempt SET StartedAtUtc=DATEADD(minute,-5,StartedAtUtc) WHERE PublicId='${retry.attempt.id}'`);
+  retry.rowVersion = (await saved(await owner.request(labApi))).assessments[2].baselineDraft.rowVersion;
+  const flagged = (await saved(await changeLab(owner,token,retry,'submit',{trials:[{...trials[0],earlyResponses:9},...trials.slice(1)]}))).attempt;
+  assert.equal(flagged.validityCode,'ExcessEarlyResponses');
+  assert.equal(flagged.primaryScore,null);
+});
+
+test('Optional Lab browser resumes across logins and shows saved history, Insights and Starting Point', async () => {
+  await seedLabVersions();
+  const name = 'lab-browser-owner';
+  const owner = session();
+  await owner.signIn(name);
+  await finishSetup(owner);
+  await saved(await owner.write('home'));
+  const browser = await chromium.launch({headless:true});
+  const issues = [];
+  try {
+    const first = await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+    await first.addCookies([{name:'DeepSproutAuth',value:owner.authCookie().slice('DeepSproutAuth='.length),url:origin}]);
+    const page = await first.newPage();
+    page.on('pageerror',error=>issues.push(error.message));
+    await page.goto(origin+labPage);
+    const habits = page.locator('[data-assessment=digital-habits]');
+    await habits.getByText('Result unknown').waitFor();
+    assert.equal(await page.locator('[data-assessment]').count(),4);
+    await habits.getByRole('link',{name:'Take optional assessment'}).click();
+    await page.locator('#begin-button').click();
+    const survey = page.locator('#survey-form fieldset');
+    let response = page.waitForResponse(item=>item.url().endsWith('/save') && item.request().method()==='POST');
+    await survey.nth(0).getByRole('radio',{name:'Often',exact:true}).click();
+    assert.equal((await response).status(),200);
+    await page.reload();
+    await page.getByRole('button',{name:'Resume questionnaire'}).click();
+    assert.equal(await survey.nth(0).getByRole('radio',{name:'Often',exact:true}).getAttribute('aria-checked'),'true');
+    await page.locator('#quit-button').click();
+    await page.getByRole('link',{name:'Leave the assessment'}).click();
+    await page.waitForURL('**/lab.html');
+    await first.close();
+
+    const returning = await browser.newContext({viewport:{width:1280,height:840},reducedMotion:'reduce'});
+    const resumed = await returning.newPage();
+    resumed.on('pageerror',error=>issues.push(error.message));
+    await resumed.goto(origin+login+'?returnUrl='+encodeURIComponent(labPlayer+'digital-habits'));
+    await resumed.locator('[name=Email]').fill(name+'@example.test');
+    await resumed.locator('[name=Password]').fill(password);
+    await resumed.locator('button[type=submit]').click();
+    await resumed.getByRole('button',{name:'Resume questionnaire'}).click();
+    const items = resumed.locator('#survey-form fieldset');
+    assert.equal(await items.nth(0).getByRole('radio',{name:'Often',exact:true}).getAttribute('aria-checked'),'true');
+    for (let index=1;index<8;index++) await items.nth(index).getByRole('radio',{name:'Never',exact:true}).click();
+    await resumed.locator('#survey-submit').click();
+    await resumed.getByRole('heading',{name:'Digital Habits recorded'}).waitFor();
+    await resumed.getByText('Self-reported habits',{exact:false}).waitFor();
+    assert.match(await resumed.locator('#result-rows').innerText(),/1 of 8/);
+    await resumed.getByRole('link',{name:'See your results'}).click();
+    await resumed.locator('#checkins-body').getByText('Rated “often” or more · 1 of 8',{exact:false}).waitFor();
+    assert.equal(await resumed.locator('#checkins-body').getByText('Unknown',{exact:true}).count(),3);
+    assert.doesNotMatch(await resumed.locator('#checkins-body').innerText(),/improv|comparison/i);
+
+    await resumed.goto(origin+labPlayer+'depth-challenge&mode=practice');
+    await resumed.locator('#begin-button').click();
+    await resumed.getByRole('heading',{name:'The cost of switching'}).waitFor();
+    await resumed.locator('#passage-done').click();
+    for (const index of [0,1,2,2,0]) {
+      await resumed.locator('#quiz-options').getByRole('radio').nth(index).click();
+      await resumed.locator('#quiz-next').click();
+    }
+    await resumed.getByRole('heading',{name:'Depth Challenge recorded'}).waitFor();
+    assert.match(await resumed.locator('#result-rows').innerText(),/5 of 5/);
+    await resumed.getByRole('link',{name:'Back to Lab'}).click();
+    await resumed.locator('[data-assessment=depth-challenge]').getByRole('button',{name:'Attempt history'}).click();
+    const dialog = resumed.locator('#detail-dialog');
+    await dialog.getByText('Valid · Practice',{exact:true}).waitFor();
+    await dialog.getByRole('link',{name:'Open saved result'}).click();
+    await resumed.getByRole('heading',{name:'Depth Challenge recorded'}).waitFor();
+    await resumed.goto(origin+labPage);
+    await resumed.getByRole('link',{name:'Starting Point'}).click();
+    await resumed.locator('#result-grid').getByText('1 of 8',{exact:true}).waitFor();
+    assert.equal(await resumed.locator('#result-grid').getByText('Your baseline result is unknown.',{exact:true}).count(),3);
+    await resumed.getByRole('button',{name:'Continue to plan preview'}).click();
+    await resumed.locator('[data-stage=preview]:visible').waitFor();
+    await resumed.goto(origin+'/');
+    await resumed.getByText('Optional Lab results available',{exact:true}).waitFor();
+    await resumed.goto(origin+'/src/pages/member/profile/profile.html');
+    await resumed.getByText('1 of 4 tasks recorded.',{exact:true}).waitFor();
+    assert.deepEqual(issues,[]);
+  } finally { await browser.close(); }
+});
+
+test('Optional Lab timed browser players save keyboard evidence with pinned signals', { timeout:170_000 }, async () => {
+  await seedLabVersions();
+  async function play(assessment, title, trialCount) {
+    const account = session();
+    await account.signIn('lab-browser-'+assessment);
+    const browser = await chromium.launch({headless:true});
+    const issues = [];
+    try {
+      const context = await browser.newContext({reducedMotion:'reduce'});
+      await context.addCookies([{name:'DeepSproutAuth',value:account.authCookie().slice('DeepSproutAuth='.length),url:origin}]);
+      const page = await context.newPage();
+      page.on('pageerror',error=>issues.push(error.message));
+      await page.goto(origin+labPlayer+assessment);
+      await page.locator('#begin-button').click();
+      let go = 0, hold = 0;
+      for (let trial=1;trial<=trialCount;trial++) {
+        await page.locator('#task-progress').filter({hasText:new RegExp(`^Signal ${trial} of ${trialCount}$`)}).waitFor();
+        const signal = page.locator('#arena-shape:visible');
+        await signal.waitFor();
+        if ((await signal.getAttribute('class')).includes('nogo')) hold++;
+        else { go++; await page.keyboard.press('Space'); }
+      }
+      await page.locator('[data-stage=result]:visible').waitFor();
+      assert.match(await page.locator('#result-title').innerText(),new RegExp(title+' recorded|no hold signals presented'));
+      await page.getByText('Browser-observed responses and timing',{exact:false}).waitFor();
+      const history = (await saved(await account.request(labApi+'/attempts?assessment='+assessment))).attempts;
+      assert.equal(history.length,1);
+      assert.equal(metric(history[0],'hits'),go);
+      assert.equal(metric(history[0],'omissions'),0);
+      if (assessment==='inhibitory-control') assert.equal(metric(history[0],'holdSignals'),hold);
+      assert.deepEqual(issues,[]);
+    } finally { await browser.close(); }
+  }
+  await Promise.all([
+    play('sustained-attention','Sustained Attention',24),
+    play('inhibitory-control','Inhibitory Control',40)
+  ]);
 });

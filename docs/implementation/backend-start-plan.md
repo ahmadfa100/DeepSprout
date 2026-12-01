@@ -7,7 +7,7 @@
 - The MVC host uses `DeepSproutV5DbContext`, ASP.NET Core Identity credentials, and a signed JWT in the authentication cookie. `ApplicationUser.PersonId` identifies the actor. The global MVC antiforgery filter protects writes. The Community moderation API also reads the current database Platform Admin role.
 - Signed-in Individuals use SQL for six-question Quick Setup, Recovery preview and activation, weekly reviews and conservative continuation, final cycle review and continuation, four scored practice engines, difficulty decisions, and Offline Routine. Insights and the four-tree Personal Garden/Home preview project saved evidence. Reuse their ownership, transaction, content-version, time-zone and audit patterns.
 - Member Community and the signed-in Platform Admin moderation console already use the same API. Reuse the moderation, history and validation patterns. Quiz rooms are a separate browser demo.
-- Lab, Shield and legacy Admin operations still have browser-local paths. Labelled partner demos also retain their browser-local records. Workspaces retain their layouts as each migrated feature switches to its authoritative server data.
+- Optional Lab uses SQL for private attempts and opens new saved attempts only with a matching approved publication. Shield and legacy Admin operations still have browser-local paths. Labelled partner demos retain their browser-local records. Workspaces retain their layouts as each migrated feature switches to its authoritative server data.
 
 ## Remaining delivery sequence
 

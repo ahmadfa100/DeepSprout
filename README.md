@@ -61,7 +61,7 @@ The image above is a **local browser capture** of the homepage at 1440 × 900 wi
 | Offline Routine | Small personally chosen real-world commitments | SQL routine and self-reported check-ins, separate from system-scored practice |
 | Digital Shield | Manual Website Protection and one shared selected-site Usage Reminder | Optional **local Chrome extension**; supported-domain, browser-only coverage and pairing limits in its [guide](extensions/digital-shield/README.md). No Pages pairing or production sync is claimed |
 | Personal Garden | Earned visual growth from eligible practice and selected participation records | Four trees and bounded decorations drawn from the same SQL projection as Home. Production thresholds and the separate one-main-plant direction remain open. |
-| Lab and Insights | Optional assessments, source-labelled progress and missing-data context | Lab is optional and browser-local. Core Insights reads saved SQL evidence. No new periodic official Lab window is scheduled. |
+| Lab and Insights | Optional assessments, source-labelled progress and missing-data context | Private Lab history and core Insights read saved SQL evidence. New Lab attempts require approved published versions. No periodic reassessment is scheduled. |
 | Explore and Community | Discover initiatives, workshops, experiences and community participation | Explore projects browser-local partner records and samples. Community posts, interactions and moderation use SQL; quiz rooms stay local. |
 | Notifications, profile and account | Next steps, operational notices, profile settings and workspace entry | Individual credentials, sessions and own account profile use Identity. Partner access, notices and most member settings are browser-local. Email delivery is pending. |
 

@@ -1,14 +1,16 @@
 /**
  * Runs one check-in task end to end.
  *
- * An attempt is OFFICIAL only when the account allows a first optional result.
- * The former weekly window is retired. Anything else is a PRACTICE ROUND: allowed any time, clearly
- * labelled, and never stored or compared. Questionnaire drafts persist; interrupted timed measurements require a new run.
+ * The player uses private SQL attempts in the Individual workspace and a separate demo mode.
+ * Questionnaire drafts persist. Interrupted continuous tasks require a new run.
  */
 (() => {
   if (window.DeepSproutPersonal?.denied()) { try { window.DeepSproutPersonal.requireAccess(); } catch {} return; }
   const Account = window.DeepSproutAccount;
+  const Lab = window.DeepSproutLab;
   let account = null, run = null, runActive = false, interrupted = false, pendingResult = null;
+  let live = false, demo = false, catalog, entry, liveDraft, requestId, finishing = false, leaving = false;
+  let writes = Promise.resolve();
   const feedback=document.getElementById('assessment-state');
   const failure=error=>{feedback.hidden=false;feedback.textContent=error.message;};
   let mode = { mode: 'practice', kind: 'practice' };
@@ -16,6 +18,7 @@
   const params = new URLSearchParams(location.search);
   const id = params.get('test');
   const onboardingFlow = params.get('flow') === 'onboarding';
+  const attemptKind = params.get('mode') === 'practice' ? 'Practice' : 'Baseline';
   const instrument = INSTRUMENTS[id];
 
   if (!instrument) { location.replace('lab.html'); return; }
@@ -56,7 +59,53 @@
   document.getElementById('begin-button').addEventListener('click', start);
   showStage('intro', { step: instrument.kind });
 
-  Account.load().then(loaded => {
+  async function loadLivePlayer() {
+    live = true;
+    const savedId = params.get('attempt');
+    if (savedId) {
+      if (!/^[\da-f-]{36}$/i.test(savedId)) throw new Error('Choose a saved result from Lab history.');
+      const saved = await Lab.request('/attempts/' + savedId);
+      if (saved.assessment !== id || !['Valid','Invalid'].includes(saved.status))
+        throw new Error('Choose a saved result from Lab history.');
+      showSavedResult(saved);
+      return;
+    }
+
+    demo = params.get('mode') === 'demo';
+    if (demo) {
+      banner.hidden = false;
+      banner.textContent = 'Demo preview · nothing is saved to your account';
+      begin.disabled = false;
+      return;
+    }
+    catalog = await Lab.request();
+    entry = catalog.assessments.find(item => item.assessment === id);
+    liveDraft = attemptKind === 'Practice' ? entry.practiceDraft : entry.baselineDraft;
+    banner.hidden = false;
+    banner.textContent = attemptKind === 'Practice' ? 'Practice round · saved separately in Lab history' : 'Optional baseline';
+    if (liveDraft?.canResume) {
+      banner.textContent = 'Your saved answers are ready to resume.';
+      begin.textContent = 'Resume questionnaire';
+    } else if (liveDraft) {
+      banner.textContent = id === 'digital-habits'
+        ? 'This unfinished attempt uses an unavailable version. Discard it to start again when a version is available.'
+        : 'An unfinished continuous task needs a new attempt. Its partial responses stay in history.';
+      begin.textContent = entry.instrument ? 'Restart assessment' : 'Close unfinished attempt';
+    } else if (!entry.instrument || (attemptKind === 'Baseline' && !entry.baselineAvailable)) {
+      banner.textContent = !entry.instrument
+        ? 'A supported published version is unavailable. You can try the labeled demo preview from Lab.'
+        : 'Your baseline is already recorded. Practice rounds are available from Lab.';
+      return;
+    }
+    if (id !== 'digital-habits')
+      document.getElementById('intro-caveat').textContent = id === 'depth-challenge'
+        ? 'Comprehension is scored from your answers. Reading time comes from this browser.'
+        : 'Responses and reaction times come from this browser. The server checks their format and scores the reported responses.';
+    begin.disabled = false;
+  }
+
+  (Lab.isLive() ? loadLivePlayer() : Account.load().then(loaded => {
+    if (Lab.isLive(loaded)) return loadLivePlayer();
     account = loaded;
     const allowed = account.checkInMode(id);
     // ?mode=practice always runs a practice round, even when an official attempt is open.
@@ -87,8 +136,10 @@
       begin.hidden=true;banner.hidden=false;banner.textContent='A first official result is already recorded for this task. Your history remains in Lab; another official reassessment is not scheduled.';
       const link=document.createElement('a');link.className='btn btn-primary';link.href='lab.html';link.textContent='Back to Lab';begin.after(link);
     }
+    banner.hidden = false;
+    banner.textContent = 'Browser demo · ' + (banner.textContent || 'optional baseline');
     begin.disabled = false;
-  }).catch(error => {
+  })).catch(error => {
     banner.hidden = false;
     banner.textContent = 'Your account could not be loaded. Reload to retry; no result has been recorded.';
     failure(error);begin.disabled = true;
@@ -98,6 +149,15 @@
 
   const quitDialog = document.getElementById('quit-dialog');
   document.getElementById('quit-button').addEventListener('click', () => {
+    if (live && !demo) {
+      document.getElementById('abandon-assessment').hidden = !runActive || id !== 'digital-habits';
+      document.querySelector('#quit-dialog .ds-dialog-inner p:not(.eyebrow)').textContent = id === 'digital-habits'
+        ? 'Leave to pause with your saved answers, or discard the unfinished attempt.'
+        : 'Leaving interrupts this continuous task. You can try again with a new attempt.';
+      if (runActive && id !== 'digital-habits') interruptMeasurement('The timed assessment was stopped.');
+      quitDialog.showModal();
+      return;
+    }
     if(id!=='digital-habits'&&runActive)interruptMeasurement('The timed assessment was stopped.');
     document.querySelector('#quit-dialog .ds-dialog-inner p:not(.eyebrow)').textContent=id==='digital-habits'?'Your saved answers will resume. An unfinished questionnaire is not an official result.':'Timed measurements cannot continue safely after interruption. Restart creates a separate attempt; no scores are combined.';
     quitDialog.querySelector('.btn[data-close-dialog]').textContent=id==='digital-habits'?'Keep going':'Restart assessment';
@@ -105,12 +165,71 @@
   });
   quitDialog.querySelectorAll('[data-close-dialog]').forEach(button =>
     button.addEventListener('click', () => { quitDialog.close(); if(interrupted&&button.classList.contains('btn'))start(); }));
+  async function pauseQuestionnaire(event) {
+    if (!live || demo || !runActive || id !== 'digital-habits') return;
+    event.preventDefault();
+    if (leaving) return;
+    leaving = true;
+    try {
+      await change('save', { answers: instrument.items.map(item => surveyAnswers[item.id] ?? null) });
+      await change('pause');
+      runActive = false;
+      location.href = 'lab.html';
+    }
+    catch (error) { quitDialog.close(); failure(error); }
+    finally { leaving = false; }
+  }
+  document.getElementById('leave-assessment').addEventListener('click', pauseQuestionnaire);
+  document.querySelector('.as-exit').addEventListener('click', pauseQuestionnaire);
+  document.getElementById('abandon-assessment').addEventListener('click', async () => {
+    if (!runActive) return;
+    try { await change('abandon'); runActive = false; location.href = 'lab.html'; }
+    catch (error) { quitDialog.close(); failure(error); }
+  });
 
   /* ------------------------------------------------------------------ start */
 
-  function start() {
-    try{if(!account)throw new Error('Reload your account before starting.');run=account.beginAssessment(id,{practice:mode.mode==='practice',context:{presentation:window.innerWidth<640?'narrow':'wide'}});runActive=true;interrupted=false;pendingResult=null;feedback.hidden=true;}catch(error){failure(error);return;}
+  function change(action, responses, keepalive = false) {
+    const write = writes.then(async () => {
+      run = await Lab.request(`/attempts/${run.attempt.id}/${action}`, {
+        rowVersion: run.rowVersion, responses
+      }, catalog.requestToken, keepalive);
+      return run;
+    });
+    writes = write.catch(() => {});
+    return write;
+  }
+
+  async function start() {
+    if (begin.disabled || finishing) return;
+    begin.disabled = true;
+    try {
+      if (live && !demo) {
+        await writes;
+        if (liveDraft && !liveDraft.canResume) {
+          await Lab.request(`/attempts/${liveDraft.id}/${id === 'digital-habits' ? 'abandon' : 'interrupt'}`,
+            { rowVersion: liveDraft.rowVersion }, catalog.requestToken);
+          liveDraft = null;
+        }
+        const version = liveDraft?.instrumentVersionId || entry.instrument?.id;
+        if (!version) { location.href = 'lab.html'; return; }
+        requestId ||= crypto.randomUUID();
+        run = await Lab.request('/attempts', { assessment: id, kind: attemptKind, instrumentVersionId: version, requestId,
+          presentation: window.innerWidth < 640 ? 'narrow' : 'wide' }, catalog.requestToken);
+        requestId = null;
+      } else if (!demo) {
+        if (!account) throw new Error('Reload your account before starting.');
+        run = account.beginAssessment(id,{practice:mode.mode==='practice',context:{presentation:window.innerWidth<640?'narrow':'wide'}});
+      }
+      runActive=true;interrupted=false;pendingResult=null;feedback.hidden=true;
+    } catch (error) { failure(error); return; }
+    finally { begin.disabled = false; }
+    if (document.hidden && live && !demo && id !== 'digital-habits') {
+      interruptMeasurement('The page was hidden before the continuous task could begin.');
+      return;
+    }
     clearTimers();trial=0;taskPaused=false;awaitingResponse=false;Object.assign(taskRecord,{hits:[],omissions:0,falseAlarms:0,commissions:0,noGoTotal:0,goTotal:0,inputMethods:[]});quizIndex=0;quizAnswers.length=0;
+    trialResponses = []; trialLatency = null; trialEarly = 0; trialInput = null;
     if (id === 'digital-habits') startSurvey();
     else if (id === 'depth-challenge') startPassage();
     else startTask();
@@ -122,6 +241,7 @@
 
   function startSurvey() {
     Object.keys(surveyAnswers).forEach(k=>delete surveyAnswers[k]);Object.assign(surveyAnswers,run?.answers||{});
+    run?.progress?.answers?.forEach((value,index) => { if (value != null) surveyAnswers[instrument.items[index].id] = value; });
     const form = document.getElementById('survey-form');
     form.replaceChildren(...instrument.items.map((item, position) => {
       const wrapper = document.createElement('fieldset');
@@ -145,12 +265,14 @@
         button.setAttribute('aria-checked', String(surveyAnswers[item.id]===value));
         button.textContent = label;
         button.addEventListener('click', () => {
+          if (leaving || finishing || pendingResult) return;
           const answers={...surveyAnswers,[item.id]:value};
-          try{if(mode.mode==='official')account.saveAssessmentProgress(run.id,answers);}catch(error){failure(error);return;}
+          try{if(!live&&mode.mode==='official')account.saveAssessmentProgress(run.id,answers);}catch(error){failure(error);return;}
           surveyAnswers[item.id] = value;feedback.hidden=true;
           [...scale.children].forEach((sibling, siblingValue) =>
             sibling.setAttribute('aria-checked', String(siblingValue === value)));
           updateSurveyProgress();
+          if (live && !demo) change('save', { answers: instrument.items.map(item => answers[item.id] ?? null) }).catch(failure);
         });
         scale.append(button);
       });
@@ -174,6 +296,7 @@
 
   document.getElementById('survey-submit').addEventListener('click', () => {
     const values = instrument.items.map(item => surveyAnswers[item.id]);
+    if (live && !demo) { submitSaved({ answers: values }); return; }
     const score = values.reduce((sum, value) => sum + value, 0);
     const frequent = values.filter(value => value >= 3).length;
     const strongest = instrument.items[values.indexOf(Math.max(...values))];
@@ -199,6 +322,7 @@
   let stimulusKind = null;
   let stimulusShownAt = 0;
   let trial = 0;
+  let trialResponses = [], trialLatency = null, trialEarly = 0, trialInput = null;
   const taskRecord = { hits: [], omissions: 0, falseAlarms: 0, commissions: 0, noGoTotal: 0, goTotal: 0, inputMethods: [] };
 
   const arena = document.getElementById('arena');
@@ -212,7 +336,15 @@
   function interruptMeasurement(reason,render=true){
     if(!runActive||id==='digital-habits')return;
     clearTimers();taskPaused=true;awaitingResponse=false;document.removeEventListener('keydown',onKey);runActive=false;interrupted=true;
-    try{if(mode.mode==='official')account.interruptAssessment(run.id,reason);}catch(error){failure(error);}
+    if (live && !demo) {
+      begin.disabled = true;
+      change('interrupt', undefined, true).then(() => { liveDraft = null; }).catch(error => {
+        liveDraft = { id: run.attempt.id, rowVersion: run.rowVersion };
+        failure(error);
+      }).finally(() => { begin.disabled = false; });
+    } else {
+      try{if(mode.mode==='official')account.interruptAssessment(run.id,reason);}catch(error){failure(error);}
+    }
     if(render){showStage('intro',{step:'Interrupted — restart required'});banner.hidden=false;banner.textContent=reason+' Start a new attempt; separate timed runs are never combined.';begin.textContent='Restart assessment';}
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)interruptMeasurement('The page was hidden during a timed measurement.');});
@@ -238,6 +370,13 @@
 
   function nextTrial() {
     if (taskPaused) return;
+    if (live && !demo && trial > 0) {
+      trialResponses.push({ responded: trialLatency !== null, latencyMs: trialLatency, earlyResponses: trialEarly, inputMethod: trialInput });
+      if (trial < instrument.trials) change('save', { trials: [...trialResponses] }).catch(failure);
+      trialLatency = null;
+      trialEarly = 0;
+      trialInput = null;
+    }
     if (trial >= instrument.trials) { endTask(); return; }
     trial += 1;
     taskProgress.textContent = `Signal ${trial} of ${instrument.trials}`;
@@ -263,9 +402,8 @@
     if (taskPaused) return;
     // In go/no-go the first two trials are always "go", so the no-go signals
     // land against an established habit of responding.
-    const isNoGo = id === 'inhibitory-control'
-      && trial > 2
-      && Math.random() < instrument.noGoRatio;
+    const isNoGo = live && !demo ? run.progress.signals[trial - 1] === 'nogo' :
+      id === 'inhibitory-control' && trial > 2 && Math.random() < instrument.noGoRatio;
 
     stimulusKind = isNoGo ? 'nogo' : 'go';
     if (isNoGo) taskRecord.noGoTotal += 1; else taskRecord.goTotal += 1;
@@ -297,18 +435,23 @@
       // A press with nothing on screen: an early response, not a hit.
       if (trial > 0 && trial <= instrument.trials) {
         taskRecord.falseAlarms += 1;
+        trialEarly += 1;
         flash('Too early', false);
       }
       return;
     }
+    const latency = Math.round(performance.now() - stimulusShownAt);
+    if (live && !demo && latency > instrument.stimulusMs) return;
     awaitingResponse = false;
+    trialLatency = latency;
+    trialInput = method;
     clearTimers();
     arenaShape.hidden = true;
 
     if (stimulusKind === 'go') {
-      taskRecord.hits.push(Math.round(performance.now() - stimulusShownAt));
+      taskRecord.hits.push(latency);
       arena.classList.add('is-hit');
-      flash(`${Math.round(performance.now() - stimulusShownAt)} ms`, true);
+      flash(`${latency} ms`, true);
     } else {
       taskRecord.commissions += 1;
       arena.classList.add('is-error');
@@ -337,6 +480,7 @@
     arenaShape.hidden = true;
     arena.classList.remove('is-armed', 'is-hit', 'is-error');
 
+    if (live && !demo) { submitSaved({ trials: [...trialResponses] }); return; }
     const times = taskRecord.hits;
     const mean = times.length ? Math.round(times.reduce((sum, value) => sum + value, 0) / times.length) : null;
     const spread = times.length > 1
@@ -404,6 +548,7 @@
 
   document.getElementById('passage-done').addEventListener('click', () => {
     readingStartedAt = performance.now() - readingStartedAt;
+    if (live && !demo) change('save', quizProgress()).catch(failure);
     renderQuizQuestion();
   });
 
@@ -421,6 +566,7 @@
       button.setAttribute('aria-checked', String(quizAnswers[quizIndex] === position));
       button.innerHTML = `<span class="mark"><svg><use href="#i-check"/></svg></span><span><strong>${label}</strong></span>`;
       button.addEventListener('click', () => {
+        if (finishing || pendingResult) return;
         quizAnswers[quizIndex] = position;
         [...options.children].forEach((sibling, siblingIndex) =>
           sibling.setAttribute('aria-checked', String(siblingIndex === position)));
@@ -442,10 +588,12 @@
 
   document.getElementById('quiz-next').addEventListener('click', () => {
     if (quizIndex < instrument.questions.length - 1) {
+      if (live && !demo) change('save', quizProgress()).catch(failure);
       quizIndex += 1;
       renderQuizQuestion();
       return;
     }
+    if (live && !demo) { submitSaved(quizProgress()); return; }
     const correct = instrument.questions.reduce(
       (total, question, position) => total + (quizAnswers[position] === question.answer ? 1 : 0), 0);
     const seconds = Math.round(readingStartedAt / 1000);
@@ -465,6 +613,51 @@
   });
 
   /* ----------------------------------------------------------------- finish */
+
+  function quizProgress() {
+    return {
+      answers: instrument.questions.map((_, index) => quizAnswers[index] ?? null),
+      readingSeconds: Math.round(readingStartedAt / 1000)
+    };
+  }
+
+  async function submitSaved(responses) {
+    if (finishing) return;
+    finishing = true;
+    runActive = false;
+    pendingResult = responses;
+    const retry = document.getElementById('retry-save');
+    retry.hidden = true;
+    try {
+      const saved = await change('submit', responses);
+      pendingResult = null;
+      feedback.hidden = true;
+      showSavedResult(saved.attempt);
+    } catch (error) {
+      failure(error);
+      retry.hidden = false;
+    } finally { finishing = false; }
+  }
+
+  function showSavedResult(result) {
+    const state = Lab.status(result);
+    document.getElementById('result-title').textContent = result.status === 'Valid' ? `${instrument.title} recorded` : state;
+    document.getElementById('result-lead').textContent = `${Lab.kind(result)} · ${Lab.evidence(result)}`;
+    document.getElementById('result-caveat').textContent = result.score?.evidence === 'BrowserObserved'
+      ? 'Timing and input are reported by your browser. The server scores those observations.'
+      : 'This result describes one attempt and stays separate from your Recovery Plan.';
+    const rows = document.getElementById('result-rows');
+    rows.replaceChildren();
+    for (const {label, value} of [...Lab.summary(result), {label:'Instrument version', value:Lab.version(result)}]) {
+      const dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = label;
+      dd.textContent = value;
+      rows.append(dt,dd);
+    }
+    const actions = document.getElementById('result-actions');
+    actions.innerHTML = '<a class="btn btn-primary" href="../insights/insights.html#checkins">See your results</a><a class="btn btn-ghost" href="lab.html">Back to Lab</a>';
+    showStage('result', { step: result.status === 'Valid' ? 'Recorded' : state, progress: 1 });
+  }
 
   function finish({ summary, raw, lead, caveat, valid = true, score }) {
     clearTimers();document.removeEventListener('keydown',onKey);
@@ -492,7 +685,7 @@
 
     document.getElementById('result-title').textContent = official
       ? valid?`${instrument.title} recorded${mode.late ? ' · marked late' : ''}.`:'Invalid attempt recorded — retry required.'
-      : 'Practice round finished — not recorded.';
+      : demo ? 'Demo preview finished' : 'Practice round finished — not recorded.';
     document.getElementById('result-lead').textContent = official
       ? lead
       : 'This run did not count towards your results. It is not stored, and it is never compared with anything.';
@@ -531,5 +724,7 @@
 
     showStage('result', { step: official ? valid?'Recorded':'Invalid attempt · retry required' : 'Practice round · not recorded', progress: 1 });
   }
-  document.getElementById('retry-save').addEventListener('click',()=>{if(pendingResult)finish(pendingResult);});
+  document.getElementById('retry-save').addEventListener('click',()=>{
+    if(pendingResult) live && !demo ? submitSaved(pendingResult) : finish(pendingResult);
+  });
 })();

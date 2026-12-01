@@ -9,12 +9,18 @@
   if (window.DeepSproutPersonal?.denied()) { try { window.DeepSproutPersonal.requireAccess(); } catch {} return; }
   const DS = window.DeepSprout;
   const INSTRUMENTS = window.DeepSproutAssessments;
-  // The four official baselines are recorded in the personal journal
-  // (DeepSproutAccount) by the assessment page. Read them from there first;
-  // the older first-run store is only a fallback for earlier local data.
-  let journal = null;
-  const baselineAttempt = definitionId => {const a=journal?.baselineResults().find(row=>row.id===definitionId)?.attempt;return a?{...a,summary:a.details||[]}:null;};
-  const baselinesComplete = () => Boolean(journal?.baselineComplete());
+  const Lab = window.DeepSproutLab;
+  let journal = null, labCatalog, labError;
+  const live = () => Lab.isLive(journal);
+  const baselineAttempt = definitionId => {
+    if (live()) {
+      const result = labCatalog?.assessments.find(item => item.assessment === definitionId)?.baseline;
+      return result ? { summary: Lab.summary(result), evidence: Lab.evidence(result) + ' · ' + Lab.version(result) } : null;
+    }
+    const demo = journal?.baselineResults().find(row => row.id === definitionId)?.attempt;
+    return demo ? {...demo, summary:demo.details||[]} : null;
+  };
+  const baselinesComplete = () => !live() && Boolean(journal?.baselineComplete());
   const stages = [...document.querySelectorAll('.sp-stage')];
 
   const show = stage => {
@@ -43,9 +49,14 @@
       if (!attempt) {
         const missing = document.createElement('p');
         missing.className = 'sp-result-missing';
-        const previous=journal?.exportRecord().assessmentAttempts.filter(a=>a.definitionId===meta.id).at(-1);
+        const previous=live() ? null : journal?.exportRecord().assessmentAttempts.filter(a=>a.definitionId===meta.id).at(-1);
         missing.textContent = (previous?`The last attempt is ${previous.status||'not compatible with the current protocol'} and does not meet this baseline. Retry; its original history stays in Lab. `:'Not taken yet. ')+ ' Nothing is shown here rather than a zero — an unmeasured result is unknown, not low.';
+        if (live()) {
+          missing.textContent = labError || (labCatalog ? 'Your baseline result is unknown.' : 'Loading saved Lab results…');
+        }
         card.append(missing);
+        const availability = labCatalog?.assessments.find(entry => entry.assessment === meta.id);
+        if (live() && !availability?.instrument && !availability?.baselineDraft) return card;
         const link = document.createElement('a');
         link.className = 'btn btn-ghost';
         link.style.marginTop = '16px';
@@ -67,10 +78,10 @@
 
       const evidence = document.createElement('span');
       evidence.className = 'evidence';
-      evidence.dataset.kind = instrument.evidence;
-      evidence.textContent = instrument.evidence === 'verified'
+      evidence.dataset.kind = live() ? 'saved' : instrument.evidence;
+      evidence.textContent = live() ? attempt.evidence : (instrument.evidence === 'verified'
         ? `Task-measured · ${instrument.version}`
-        : `Self-reported · ${instrument.version}`;
+        : `Self-reported · ${instrument.version}`);
       card.append(evidence);
 
       if (attempt.valid === false) {
@@ -410,6 +421,10 @@
   /* ---------------------------------------------------------- the transition */
 
   document.getElementById('to-building').addEventListener('click', () => {
+    if (live() && server?.canEdit) {
+      renderPreview();renderCommitments();show('preview');
+      return;
+    }
     if(!baselinesComplete())return;
     show('building');
     const steps = [...document.querySelectorAll('[data-build]')];
@@ -494,6 +509,20 @@
   start();
   // Refresh once the personal journal (where the baselines are recorded) has loaded.
   Account?.load().then(loaded => { journal = loaded;server=journal.serverRecovery();const draft=journal.preview();goal=draft?.goal||journal.profile().goal?.id||goal;days=draft?.days||Number(journal.profile().setup?.availableDays)||days;minutes=draft?.minutes||5;commitment=draft?.commitment||null;document.getElementById('plan-days').value=String(days);document.getElementById('plan-minutes').value=String(minutes);renderResults();document.getElementById('to-building').disabled=!baselinesComplete();
+    if (live() && new URLSearchParams(location.search).get('view') === 'results') {
+      const continueButton = document.getElementById('to-building');
+      continueButton.hidden = !server?.canEdit;
+      continueButton.disabled = !server?.canEdit;
+      continueButton.textContent = 'Continue to plan preview';
+      if (server?.canEdit) {
+        document.querySelectorAll('[data-server-only]').forEach(option => {option.hidden=false;});
+        useSavedPreview();
+      }
+      show('results');
+      Lab.request().then(saved => { labCatalog = saved; renderResults(); })
+        .catch(error => { labError = error.message; renderResults(); });
+      return;
+    }
     const active=journal.plan();
     if(active){document.getElementById('done-day').textContent=`Day ${active.day} of ${active.lengthDays}`;document.getElementById('done-lead').textContent='Your personal plan is already saved.';show('done');}
     else if(server?.canEdit){

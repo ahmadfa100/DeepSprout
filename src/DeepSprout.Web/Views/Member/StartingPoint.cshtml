@@ -17,10 +17,11 @@
   <script src="../../../../src/js/utils/storage.js" defer></script>
   <script src="../../../../src/js/data/account.js" defer></script>
   <script src="../lab/assessment-data.js" defer></script>
+  <script src="../lab/lab-api.js" defer></script>
   <script src="../../../js/data/product-tour.js" defer></script>
   <script src="starting-point.js" defer></script>
 </head>
-<body data-page="onboarding" data-root="../../../../">
+<body data-page="onboarding" data-root="../../../../" data-lab-source="@(User.Identity?.IsAuthenticated == true ? "server" : "demo")">
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-shapes" viewBox="0 0 32 32"><circle cx="9" cy="9" r="5"/><path d="m23 4 5 10H18z"/><rect x="4" y="18" width="10" height="10" rx="1.5"/><path d="m23 18 5 5-5 5-5-5z"/></symbol>
     <symbol id="i-evidence" viewBox="0 0 32 32"><rect x="3" y="4" width="11" height="9" rx="2"/><rect x="18" y="19" width="11" height="9" rx="2"/><path d="M8.5 13v9a2 2 0 0 0 2 2H18M18 8h10M18 12h7"/></symbol>
@@ -50,7 +51,7 @@
     <section class="sp-stage" data-stage="results" aria-labelledby="results-title">
       <div class="page-shell sp-results">
         <header class="sp-results-head">
-          <p class="eyebrow"><svg><use href="#i-flask"/></svg> Baseline recorded</p>
+          <p class="eyebrow"><svg><use href="#i-flask"/></svg> Optional Lab results</p>
           <h1 id="results-title">Your starting point.</h1>
           <p class="sp-lead">If you choose to take optional Lab assessments, each result stays separate. Missing results remain unknown; none is required to activate your plan.</p>
         </header>

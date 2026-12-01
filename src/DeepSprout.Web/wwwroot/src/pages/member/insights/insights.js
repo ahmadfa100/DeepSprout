@@ -55,7 +55,8 @@
   const scoredEvidence = {id:'source-labelled',label:'System-scored'};
   const selfReported = {id:'self-reported',label:'Self-reported'};
 
-  let account, insights;
+  const Lab = window.DeepSproutLab;
+  let account, insights, labCatalog, labError;
   let period = 14;
 
   /* ------------------------------------------------------------ periods */
@@ -87,7 +88,7 @@
     const plan = insights ? insights.current : account.plan();
     const adherence = insights ? plan?.week.adherence : plan ? account.adherence() : null;
     const usage = account.browserUsage(14);
-    const checks = account.checkIns();
+    const checks = Lab.isLive(account) ? labCatalog?.assessments || [] : account.checkIns();
     const routine = routineMetrics();
     const date = insights ? Account.parse(insights.today) : account.today;
     const week = plan?.cycle && ['Ended','Reviewed'].includes(plan.cycle.status) ? 'in the final week' : 'this week';
@@ -97,7 +98,7 @@
     $('glance-grid').innerHTML = [
       tile('adherence','i-calendar','Plan adherence',adherence?.due ? `${adherence.completed} of ${adherence.due}` : insights?'No data':'No plan',adherence?.due ? `due practices completed ${week}` : adherence?.unavailable ? 'No reliable completion records' : plan ? `No eligible practices due ${week}` : 'Start your Recovery Plan','is-plan'),
       tile('usage','i-chart','Digital usage',usage.available ? minutes(usage.totalSeconds) : 'No data',usage.available ? `${usage.periods.length} observed ${plural(usage.periods.length,'day')} in the last 14 days` : 'Browser tracking not set up yet','is-usage'),
-      tile('checkins','i-flask','Assessments',comparison ? 'Comparison ready' : anyResult ? 'First result only' : 'No results',comparison ? 'Valid change measured' : anyResult ? 'No valid comparison yet' : 'Optional first Lab check','is-checks'),
+      tile('checkins','i-flask','Assessments',labError ? 'Unavailable' : comparison ? 'Comparison ready' : anyResult ? 'Saved results' : 'No results',comparison ? 'Comparable task results' : anyResult ? 'Open Lab results' : 'Optional first Lab check','is-checks'),
       tile('beyond','i-walk','Offline routine',insights&&!routine.monthDays&&!routine.skippedDays?'No data':`${routine.monthDays} ${plural(routine.monthDays,'day')}`,routine.monthDays ? `self-reported in ${date.toLocaleDateString('en-GB',{month:'long'})}` : routine.skippedDays ? `${routine.skippedDays} self-reported skipped` : routine.primary ? 'No days reported this month' : 'Add a routine in Activities','is-routine')
     ].join('');
   };
@@ -445,10 +446,25 @@
   const demoChip = '<span class="ds-chip ins-demo-chip" data-tone="warning">Demo scenario</span>';
 
   const renderCheckIns = () => {
+    if (Lab.isLive(account)) {
+      $('checkins-eyebrow').textContent = 'Private saved Lab records';
+      $('checkins-window').innerHTML = `<div class="ins-upcoming-heading">${icon('i-calendar')}<h3>Optional Lab</h3></div><p>No reassessment is scheduled.</p>${button('Explore the Lab', href('src/pages/member/lab/lab.html'), { quiet:true })}`;
+      if (labError) {
+        $('checkins-body').textContent = labError;
+        return;
+      }
+      const rows = labCatalog.assessments.map(({assessment, latest}) => {
+        const instrument = window.DeepSproutAssessments[assessment];
+        const detail = latest && Lab.summary(latest).map(row => `${esc(row.label)} · ${esc(row.value)}`).join('<br>');
+        return `<tr><th scope="row"><span class="ins-assessment-name">${esc(instrument.title)}</span><span class="ins-assessment-source">${latest ? esc(Lab.evidence(latest)) : ''}</span></th><td data-label="Latest saved result">${detail || (latest ? 'Details unavailable' : 'Unknown')}</td><td data-label="Attempt">${latest ? `${esc(Lab.kind(latest))} · ${esc(new Date(latest.finishedAtUtc||latest.startedAtUtc).toLocaleDateString())}<br>${esc(Lab.version(latest))}` : '—'}</td></tr>`;
+      }).join('');
+      $('checkins-body').innerHTML = `<div class="ins-assessment-table-wrap"><table class="ins-assessment-table"><thead><tr><th scope="col">Measure</th><th scope="col">Latest saved result</th><th scope="col">Attempt</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      return;
+    }
     const instruments = account.checkIns();
     const baselineDate = instruments.find(item => item.baseline)?.baseline.on;
     const anySynthetic = instruments.some(item => item.history.some(synthetic));
-    $('checkins-eyebrow').textContent = baselineDate ? `${NAMES.baseline[0].toUpperCase()}${NAMES.baseline.slice(1)} · ${fmt.date(baselineDate, { year: true })}` : 'From your Lab records';
+    $('checkins-eyebrow').textContent = baselineDate ? `Browser demo · ${fmt.date(baselineDate, { year: true })}` : 'Browser demo Lab records';
     $('checkins-meta').innerHTML = anySynthetic ? `${demoChip}${help('demo scenario results', 'These results were created by the presentation scenario builder. They are synthetic demonstration data, not measurements of a real person or evidence of improvement.')}` : '';
 
     if (!instruments.some(item => item.latest)) {
@@ -629,6 +645,10 @@
 
   Account.load().then(async loaded => {
     account = loaded;
+    if (Lab.isLive(account)) {
+      try { labCatalog = await Lab.request(); }
+      catch (error) { labError = error.message; }
+    }
     if (account.serverAuthenticated()) {
       const response = await fetch('/api/insights',{cache:'no-store'});
       if (!response.ok) throw new Error('Insights data could not be loaded.');
