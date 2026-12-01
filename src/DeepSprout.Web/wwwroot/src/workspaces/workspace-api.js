@@ -1,5 +1,5 @@
-export async function workspaceRequest(path, payload, method = payload === undefined ? 'GET' : 'POST') {
-  const headers = {Accept:'application/json'};
+export async function workspaceRequest(path, payload, method = payload === undefined ? 'GET' : 'POST', responseType = 'json') {
+  const headers = {Accept:responseType === 'blob' ? 'text/csv' : 'application/json'};
   if (payload !== undefined) {
     const session = await fetch('/account/session',{cache:'no-store',redirect:'manual'});
     if (!session.ok) throw new Error('Sign in again to continue.');
@@ -9,6 +9,11 @@ export async function workspaceRequest(path, payload, method = payload === undef
   const response = await fetch(path,{cache:'no-store',headers,method,
     body:payload === undefined ? undefined : JSON.stringify(payload)});
   if (response.status === 204) return null;
+  if (response.ok && responseType === 'blob') {
+    if (!/^text\/csv(?:;|$)/i.test(response.headers.get('content-type') || ''))
+      throw new Error('The server did not return a CSV file.');
+    return response.blob();
+  }
   if (response.ok) return response.json();
   if (response.status === 401) throw new Error('Sign in again to continue.');
   if (response.status === 404) throw new Error('This record or Initiative is unavailable to your account.');

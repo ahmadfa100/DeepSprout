@@ -1,6 +1,7 @@
 import * as u from '../ui.js';
 import * as ds from '../ds.js';
 import * as institution from './institution-live.js';
+import * as reports from './admin-reports.js';
 import {renderConsole,consoleAction} from './admin/console.js';
 import {loadServerCommunity} from '../admin-community.js';
 import {workspaceRequest} from '../workspace-api.js';
@@ -13,9 +14,10 @@ const contentStatuses = ['Draft','Published','Superseded'];
 const practiceStatuses = ['Draft','Published','Deprecated','Retired'];
 const labels = {overview:'Overview',users:'Accounts',organizations:'Institution Review',institutions:'Institutions',
   initiatives:'Initiatives',activities:'Outdoor Activities',moderation:'Community',cms:'Content Studio',
-  'activity-catalog':'Activity Catalog',audit:'Audit'};
+  'activity-catalog':'Activity Catalog',reports:'Platform Reports',audit:'Audit'};
 const types = {'iam.Person':'Account','org.VerificationCase':'Institution review','institution.Initiative':'Initiative',
-  'provider.Experience':'Outdoor Activity','community.Post':'Community post','community.Comment':'Community comment'};
+  'provider.Experience':'Outdoor Activity','community.Post':'Community post','community.Comment':'Community comment',
+  'admin.ReportExport':'Report export'};
 const auditPath = 'admin/audit?scope=governance';
 const date = value => value ? new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Amman',
   dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : '—';
@@ -49,6 +51,7 @@ export async function load(route) {
     if (['moderation','posts'].includes(page) || page === 'audit' && route.query.get('scope') !== 'governance')
       return {community:await loadServerCommunity(route)};
     if (page === 'overview') return {overview:await api('overview')};
+    if (page === 'reports') return {reports:await reports.load(route)};
     const key = {users:'accounts',institutions:'institutions',audit:'audit',cms:'content','activity-catalog':'practice-catalog'}[page] ||
       (resourcePage(page) ? 'resources/'+page : null);
     if (!key) return {};
@@ -62,7 +65,8 @@ const count = (map,key) => map[key] ?? 0;
 
 function overview(data) {
   const {accounts,institutions,applications,initiatives,activities,community} = data;
-  return ds.pageHead({title:'Admin Overview',lead:'Account access, Institution review, publication and Community queues.'})+
+  return ds.pageHead({title:'Admin Overview',lead:'Account access, Institution review, publication and Community queues.',
+    actions:u.link('Open reports','admin/reports')})+
     ds.kpis([
       ds.kpi({label:'Active accounts',value:count(accounts,'Active'),href:'admin/users?status=Active'}),
       ds.kpi({label:'Suspended accounts',value:count(accounts,'Suspended'),href:'admin/users?status=Suspended'}),
@@ -188,6 +192,7 @@ export function render(ctx) {
   const page = parent(route);
   if (data.error) return ds.pageHead({title:labels[page] || 'Platform Admin'})+
     `<p class="panel form-error" role="alert">${esc(data.error)}</p>`;
+  if (data.reports) return reports.render(data.reports);
   if (data.institution) return institution.render({...ctx,institutionData:data.institution});
   if (data.community) return (page === 'audit' ? u.link('Governance audit',auditPath,'button quiet small') : '')+
     renderConsole({...ctx,community:data.community});
@@ -234,6 +239,7 @@ const directory = (columns,rows,empty = 'No matching records.') => rows.length ?
   `<p class="panel">${esc(empty)}</p>`;
 
 export function submit(form,ctx) {
+  if (ctx.adminData.reports) return reports.submit(form,ctx);
   if (form.dataset.form !== 'admin-filter') return;
   const base = listingPath(ctx.route);
   const params = new URLSearchParams(Object.entries(u.formValues(form)).filter(([,value])=>value.trim()));
@@ -242,6 +248,7 @@ export function submit(form,ctx) {
 
 export function action(action,target,ctx) {
   const {adminData:data,route} = ctx;
+  if (data.reports && action === 'admin-report-download') return reports.download(target,ctx);
   if (data.institution) return institution.action(action,target,{...ctx,institutionData:data.institution});
   if (data.community) return consoleAction(action,target,{...ctx,community:data.community});
   if (!data.detail || !['admin-access','admin-publication'].includes(action)) return;

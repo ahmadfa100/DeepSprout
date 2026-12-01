@@ -2321,6 +2321,230 @@ test('Platform Admin governance reads SQL accounts and publications and preserve
   assert.equal(String(overview.activities.Published),await sql("SELECT COUNT(*) FROM provider.Experience WHERE Status='Published'"));
 });
 
+test('Platform Admin reports count separate V5 facts and export only the selected aggregate scope', async () => {
+  const prefix = 'admin-reports-sql';
+  const f = await workFixture(prefix);
+  const admin = session();
+  await admin.signIn(prefix+'-admin');
+  await sqlAdmin(prefix+'-admin');
+  const token = await communityToken(admin);
+  const root = '/api/admin/reports';
+  const read = (report,filters={}) => admin.request(root+'/'+report+'?'+new URLSearchParams(filters)).then(saved);
+  const counts = async (report,filters) => Object.fromEntries((await read(report,filters)).totals.map(row=>[row.bucket,row.count]));
+  const exportReport = (report,filters) => command(admin,token,root+'/'+report+'/export',filters);
+  const scope = {institution:f.north,initiative:f.initiative};
+  for (const account of [f.student,f.rep,f.coach,f.supervisor]) {
+    assert.equal((await account.request(root+'/accounts')).status,403);
+    assert.equal((await command(account,await communityToken(account),root+'/initiatives/export',scope)).status,403);
+  }
+  assert.equal((await session().request(root)).status,401);
+  assert.equal((await session().request(root+'/accounts/export')).status,405);
+  assert.equal((await admin.request(root+'/accounts/export',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,400);
+  assert.equal((await exportReport('initiatives',{institutionId:f.north})).status,400);
+  assert.equal((await command(admin,token,root+'/initiatives/export?institution='+f.north,{})).status,400);
+  assert.equal((await admin.request(root+'/initiatives?institution='+f.south+'&initiative='+f.initiative)).status,404);
+  assert.equal((await exportReport('initiatives',{institution:f.south,initiative:f.initiative})).status,404);
+  for (const query of ['from=2025-01-01','from=2025-01-01&to=2027-01-01','from=2025-02-01&to=2025-01-01',
+    'from=2025-01-01&to=9999-12-31','status=Present','activityType=Camp','institution='+f.north])
+    assert.equal((await admin.request(root+'/accounts?'+query)).status,400,query);
+
+  await sql(`UPDATE iam.Person SET CreatedAtUtc='2025-03-10T23:59:59.997',Status='Suspended' WHERE NormalizedEmail=UPPER('${prefix}-other-coach@example.test');
+    UPDATE iam.Person SET CreatedAtUtc='2025-03-11T00:00:00.000' WHERE NormalizedEmail=UPPER('${prefix}-peer@example.test');
+    DECLARE @rep bigint=(SELECT Id FROM iam.Person WHERE NormalizedEmail=UPPER('${prefix}-rep@example.test'));
+    INSERT org.VerificationCase(Kind,OrganizationId,ApplicantPersonId,Status,ClaimJson,SubmittedAtUtc)
+      SELECT 'Institution',Id,@rep,'Submitted',N'{}',SYSUTCDATETIME() FROM org.Organization WHERE PublicId='${f.north}';
+    INSERT org.VerificationCase(Kind,OrganizationId,ApplicantPersonId,Status,ClaimJson,SubmittedAtUtc)
+      SELECT 'Institution',Id,@rep,'Rejected',N'{}',SYSUTCDATETIME() FROM org.Organization WHERE PublicId='${f.south}';
+    INSERT ops.AuditEvent(ActorPersonId,ActorCapacity,ResourceKind,ResourceId,[Action],BeforeStatus,AfterStatus,Reason,AtUtc)
+      SELECT p.Id,'Admin','org.VerificationCase',v.Id,'Decision','Submitted','Rejected','Restricted decision explanation',SYSUTCDATETIME()
+      FROM org.VerificationCase v JOIN org.Organization o ON o.Id=v.OrganizationId CROSS JOIN iam.Person p
+      WHERE o.PublicId='${f.south}' AND p.NormalizedEmail=UPPER('${prefix}-admin@example.test');`);
+  const exactDay = {from:'2025-03-10',to:'2025-03-10'};
+  assert.deepEqual(await counts('accounts',exactDay),{Suspended:1});
+  assert.deepEqual(await counts('registration-trend',exactDay),{'2025-03':1});
+  assert.deepEqual(await counts('accounts',{...exactDay,status:'Active'}),{});
+  const accountTotal = (await read('accounts')).totals.reduce((sum,row)=>sum+row.count,0);
+  assert.equal(accountTotal,Number(await sql('SELECT COUNT(*) FROM iam.Person p JOIN dbo.AspNetUsers u ON p.Id=u.PersonId')));
+  assert.deepEqual(await counts('institution-applications',{institution:f.north}),{Submitted:1});
+  assert.deepEqual(await counts('institution-applications',{institution:f.south}),{Rejected:1});
+  assert.deepEqual(await counts('institution-decisions',{institution:f.south}),{Rejected:1});
+  assert.deepEqual(await counts('institutions',{institution:f.north}),{Verified:1});
+  await admissionDraft(f.rep,f.repToken,f.north,'Reports draft',{},false);
+  assert.deepEqual(await counts('initiatives',{institution:f.north}),{Draft:1,Published:1});
+  assert.deepEqual(await counts('initiative-applications',scope),{Accepted:2});
+  assert.deepEqual(await counts('initiative-applications',{institution:f.south}),{});
+  const options = await saved(await admin.request(root+'/scopes?institution='+f.north));
+  assert.ok(options.initiatives.some(row=>row.id === f.initiative));
+  assert.ok(options.initiatives.some(row=>row.status === 'Draft'));
+  assert.ok(options.initiatives.every(row=>row.id !== f.foreign));
+
+  const event = await attendanceFixture(f,'Report facts',['InPerson','Online']);
+  await setAttendanceWindow(f,event.id);
+  await saved(await event.assign(true));
+  const record = (index,status) => command(f.supervisor,f.superToken,event.url+'/registrations/'+event.registrations[index].id+'/record',
+    {status,method:'Manual',reason:'Attendance fixture reason for reporting'});
+  await saved(await record(0,'Present'));
+  await setAttendanceWindow(f,event.id,-30);
+  await saved(await record(1,'Absent'));
+  const excuse = await saved(await command(f.peer,f.peerToken,event.url+'/excuse',
+    {registrationId:event.registrations[1].id,reason:'Restricted personal absence explanation'}));
+  const pending = await saved(await command(f.supervisor,f.superToken,event.url+'/excuses/'+excuse.id+'/recommend',
+    {decision:'Accept',reason:'Restricted staff recommendation',version:excuse.version}));
+  await saved(await command(f.rep,f.repToken,event.url+'/excuses/'+excuse.id+'/decide',
+    {decision:'Accepted',reason:'Restricted staff decision',version:pending.version}));
+  assert.deepEqual(await counts('sessions',scope),{Published:1});
+  assert.deepEqual(await counts('session-registrations',scope),{Confirmed:2});
+  assert.deepEqual(await counts('session-attendance',scope),{Absent:1,Present:1});
+  assert.deepEqual(await counts('session-excuses',scope),{Accepted:1});
+  assert.deepEqual(await counts('session-attendance',{institution:f.south}),{});
+
+  const outdoors = await outdoorFixture('admin-reports-outdoor',['member','second','queued','offered']);
+  const camp = randomUUID(), draft = await saved(await outdoors.put(camp,fieldCamp('Reporting field camp')));
+  await saved(await outdoors.publish(camp,draft.version));
+  const first = await saved(await outdoors.book('member',camp,{mode:'Hybrid'}));
+  await saved(await outdoors.book('second',camp,{mode:'Hybrid'}));
+  const outdoorScope = {institution:outdoors.north,activityType:'Camp'};
+  assert.deepEqual(await counts('camp-completion',outdoorScope),{});
+  await sql(`DECLARE @camp bigint=(SELECT Id FROM provider.Experience WHERE PublicId='${camp}');
+    DECLARE @rep bigint=(SELECT Id FROM iam.Person WHERE NormalizedEmail=UPPER('admin-reports-outdoor-rep@example.test'));
+    INSERT provider.ExperienceBooking(ExperienceId,PersonId,RevisionId,Status,Mode,ConsentAtUtc,BookedAtUtc,QueuedAtUtc,OfferedAtUtc,OfferExpiresAtUtc)
+      SELECT e.Id,p.Id,e.CurrentRevisionId,CASE WHEN p.NormalizedEmail LIKE '%OFFERED@%' THEN 'Offered' ELSE 'Queued' END,'Hybrid',
+      SYSUTCDATETIME(),SYSUTCDATETIME(),SYSUTCDATETIME(),SYSUTCDATETIME(),DATEADD(hour,24,SYSUTCDATETIME())
+      FROM provider.Experience e CROSS JOIN iam.Person p WHERE e.Id=@camp AND p.NormalizedEmail IN
+      ('ADMIN-REPORTS-OUTDOOR-QUEUED@EXAMPLE.TEST','ADMIN-REPORTS-OUTDOOR-OFFERED@EXAMPLE.TEST');
+    INSERT session.Attendance(SessionId,PersonId,BookingId,Status,Method,RecordedByPersonId,RecordedAtUtc)
+      SELECT TOP 1 s.Id,b.PersonId,b.Id,'Present','BookingCode',@rep,SYSUTCDATETIME()
+      FROM provider.ExperienceBooking b JOIN session.Session s ON s.ExperienceId=b.ExperienceId
+      WHERE b.PublicId='${first.id}' ORDER BY s.Id;
+    INSERT session.Completion(Kind,PersonId,BookingId,Status,EvaluatorPersonId,EvaluatedAtUtc)
+      SELECT 'Camp',PersonId,Id,'Completed',@rep,SYSUTCDATETIME() FROM provider.ExperienceBooking WHERE PublicId='${first.id}';`);
+  assert.deepEqual(await counts('activities',outdoorScope),{Published:1});
+  assert.deepEqual(await counts('activity-bookings',outdoorScope),{Confirmed:2,Offered:1,Queued:1});
+  assert.deepEqual(await counts('seat-offers',outdoorScope),{Offered:1});
+  assert.deepEqual(await counts('activity-attendance',outdoorScope),{Present:1});
+  assert.deepEqual(await counts('camp-completion',outdoorScope),{Completed:1});
+  assert.deepEqual(await counts('activities',{...outdoorScope,activityType:'Experience'}),{});
+
+  const postResponse = await command(f.student,f.studentToken,communityApi+'/posts',{
+    category:'progress',title:'Reporting fixture post',message:'Community content stays in moderation.',requestId:randomUUID()});
+  assert.equal(postResponse.status,201,await postResponse.clone().text());
+  const post = await postResponse.json();
+  const moderation = communityApi+'/moderation/posts/'+post.id;
+  const original = (await saved(await admin.request(moderation))).posts[0];
+  const official = await command(admin,token,moderation,
+    {status:'Published',reason:'Publish the reporting fixture.',expectedRevision:original.revision},'PATCH');
+  assert.equal(official.status,204,await official.text());
+  assert.ok((await counts('community-decisions',{status:'Published'})).Published >= 1);
+  const overview = await saved(await admin.request('/api/admin/overview'));
+  assert.equal((await counts('community-posts')).Draft || 0,overview.community.pendingPosts);
+  const reports = await counts('community-reports');
+  assert.equal((reports.Submitted || 0)+(reports.Reviewing || 0),overview.community.openReports);
+  const day = futureDate(0), period = {from:day,to:day,submit:true};
+  const coachId = randomUUID(), supervisorId = randomUUID();
+  const base = role => `${reportApi}/${role}/${f.initiative}`;
+  const coachReport = await saved(await groupPut(f.coach,f.coachToken,base('Coach')+'/'+coachId,
+    {...period,groupId:f.groupId,observations:'Restricted Coach report narrative'}));
+  await saved(await command(f.supervisor,f.superToken,base('Supervisor')+'/'+coachId+'/review',
+    {version:coachReport.version,note:'Restricted staff review note'}));
+  await saved(await groupPut(f.supervisor,f.superToken,base('Supervisor')+'/'+supervisorId,
+    {...period,observations:'Restricted Supervisor narrative',coachReportIds:[coachId]}));
+  const inbox = await read('institution-inbox',scope);
+  assert.equal(inbox.sources.find(row=>row.id===coachId).includedIn,supervisorId);
+  assert.equal(inbox.sources.find(row=>row.id===coachId).author,f.names[2]);
+  assert.equal(inbox.sources.find(row=>row.id===supervisorId).initiativeId,f.initiative);
+  assert.deepEqual((await read('institution-inbox',{institution:f.south})).sources,[]);
+  assert.doesNotMatch(JSON.stringify(inbox),/Restricted|BodyJson|ReviewJson|MetricsSnapshotJson|Recovery|Shield/i);
+  for (const spec of await saved(await admin.request(root))) await read(spec.id);
+
+  await sql(`UPDATE org.Organization SET Name=CONCAT(N'  =SUM(1,2),',NCHAR(34),N'Reports',NCHAR(34)) WHERE PublicId='${f.north}'`);
+  const csvResponse = await exportReport('session-attendance',{...scope,status:'Absent'});
+  assert.equal(csvResponse.status,200,await csvResponse.clone().text());
+  assert.match(csvResponse.headers.get('content-type'),/^text\/csv/);
+  assert.match(csvResponse.headers.get('content-disposition'),/attachment.*deepsprout-session-attendance\.csv/);
+  assert.match(csvResponse.headers.get('cache-control'),/no-store/);
+  const csv = await csvResponse.text();
+  assert.match(csv,/"'  =SUM\(1,2\),""Reports"""/);
+  assert.match(csv,/"Absent","Absent",1\r\n$/);
+  assert.doesNotMatch(csv,/Present|Restricted|@example\.test|Foreign Institution|Token|Secret/i);
+  assert.equal(await sql(`SELECT COUNT(*) FROM ops.AuditEvent WHERE ResourceKind='admin.ReportExport' AND Action='ExportReport'
+    AND JSON_VALUE(DetailJson,'$.report')='session-attendance' AND JSON_VALUE(DetailJson,'$.Status')='Absent'`),'1');
+  const audit = await saved(await admin.request('/api/admin/audit?kind=admin.ReportExport'));
+  assert.ok(audit.items.some(row=>row.action==='ExportReport' && row.actor===prefix+'-admin'));
+  assert.deepEqual(await counts('session-attendance',scope),{Absent:1,Present:1});
+  await sql(`UPDATE iam.Person SET PlatformRole=NULL WHERE NormalizedEmail=UPPER('${prefix}-admin@example.test')`);
+  assert.equal((await admin.request(root+'/accounts')).status,403);
+  assert.equal((await exportReport('accounts',{})).status,403);
+  await sql(`UPDATE iam.Person SET PlatformRole='Admin',Status='Suspended' WHERE NormalizedEmail=UPPER('${prefix}-admin@example.test')`);
+  assert.equal((await admin.request(root+'/accounts')).status,401);
+});
+
+test('Platform Admin Reports preserve scoped browser filters and download a secure server CSV', async () => {
+  const name = 'admin-reports-browser', admin = session();
+  await admin.signIn(name);
+  await sqlAdmin(name);
+  const org = Number(await sql(`INSERT org.Organization(Kind,Name,Status,CountryCode) VALUES ('Institution','Browser Reports School','Verified','JO');
+    SELECT CONVERT(int,SCOPE_IDENTITY())`));
+  const institution = await sql(`SELECT LOWER(CONVERT(varchar(36),PublicId)) FROM org.Organization WHERE Id=${org}`);
+  const browser = await chromium.launch({headless:true});
+  const workspace = origin+'/workspaces.html?community=live#/admin/';
+  const nav = {waitUntil:'domcontentloaded'};
+  async function tab(account,width) {
+    const context = await browser.newContext({viewport:{width,height:820},reducedMotion:'reduce'});
+    await context.addCookies([{name:'DeepSproutAuth',value:account.authCookie().slice('DeepSproutAuth='.length),url:origin}]);
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    return page;
+  }
+  try {
+    const page = await tab(admin,1240);
+    await page.goto(workspace+'overview',nav);
+    await page.getByRole('link',{name:'Platform Reports',exact:true}).click();
+    await page.getByRole('heading',{name:'Account status'}).waitFor();
+    await page.getByRole('navigation',{name:'Report sections'}).getByRole('link',{name:'Institutions',exact:true}).click();
+    await page.locator('select[name=report]').selectOption('institutions');
+    await page.getByRole('button',{name:'Open report'}).click();
+    await page.getByRole('heading',{name:'Institution status'}).waitFor();
+    await page.getByLabel('Institution ID',{exact:true}).fill(institution);
+    await page.locator('select[name=status]').selectOption('Verified');
+    await page.getByRole('button',{name:'Apply filters'}).click();
+    await page.getByText('Institution creation (UTC) · All dates · Browser Reports School · Status Verified').waitFor();
+    await page.getByRole('row').filter({hasText:'Verified'}).getByRole('cell',{name:'1',exact:true}).waitFor();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button',{name:'Download totals CSV'}).click();
+    const file = await download;
+    assert.equal(file.suggestedFilename(),'deepsprout-institutions.csv');
+    const text = await readFile(await file.path(),'utf8');
+    assert.match(text,/Browser Reports School/);
+    assert.match(text,/"Verified","Verified",1/);
+
+    const fresh = session();
+    await fresh.signIn(name,false);
+    const mobile = await tab(fresh,390);
+    await mobile.goto(page.url(),nav);
+    await mobile.getByText(/Browser Reports School/).waitFor();
+    await mobile.reload(nav);
+    await mobile.getByText(/Browser Reports School/).waitFor();
+    assert.ok(await mobile.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
+    await mobile.goto(workspace+'reports/institutions?institution='+institution+'&status=Applied',nav);
+    await mobile.getByText('No records matched these filters.').waitFor();
+    await mobile.goto(workspace+'reports/institutions?status=Present',nav);
+    await mobile.getByRole('alert').filter({hasText:'Choose a status for this report.'}).waitFor();
+    await mobile.route('**/api/admin/reports/accounts?*',route=>route.fulfill({status:503,body:'Unavailable'}));
+    await mobile.goto(workspace+'reports/accounts',nav);
+    await mobile.getByRole('alert').filter({hasText:/could not be loaded or saved/}).waitFor();
+    await page.goto(origin+'/admin.html?legacy=1#/reports',nav);
+    await page.getByRole('heading',{name:'Reports',exact:true}).waitFor();
+
+    const ordinary = session();
+    await ordinary.signIn(name+'-ordinary');
+    const denied = await tab(ordinary,1000);
+    await denied.addInitScript(()=>localStorage.setItem('deepsprout-admin-demo-session','active'));
+    await denied.goto(origin+'/workspaces.html?demo=1&admin=true#/admin/reports',nav);
+    await denied.getByRole('heading',{name:'Platform Admin access is required.'}).waitFor();
+    assert.equal((await denied.request.get(origin+'/api/admin/reports/accounts')).status(),403);
+  } finally { await browser.close(); }
+});
+
 test('Platform Admin content and practice catalog read V5 history and protect unapproved publication', async () => {
   const prefix = 'admin-content-sql';
   const f = await outdoorFixture(prefix,['admin','member','student','coach','supervisor']);

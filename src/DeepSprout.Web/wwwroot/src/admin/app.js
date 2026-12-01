@@ -17,12 +17,11 @@ const nav=[
 ];
 // Legacy destinations remain routable, without appearing in the simplified sidebar.
 const labels={...Object.fromEntries(nav.flatMap(group=>group[1].map(item=>[item[0],item[2]]))),groups:'Groups',garden:'Garden Rules',community:'Community',audit:'Audit Log'};
-labels.reports=labels.subscriptions;
 let period='30';
 let collapsed=localStorage.getItem('deepsprout-admin-sidebar-collapsed')==='true';
 let drawer=false;
 const app=document.getElementById('app');
-function route(){const name=location.hash.replace(/^#\/?/,'').split('/')[0];return name==='reports'?'subscriptions':labels[name]?name:'dashboard';}
+function route(){const name=location.hash.replace(/^#\/?/,'').split('/')[0];if(name==='reports')location.replace('/workspaces.html?community=live#/admin/reports');return labels[name]?name:'dashboard';}
 function render(){
   if(route()==='community' && document.documentElement.dataset.communityAuth === 'True'){
     location.replace('/workspaces.html?community=live#/admin/moderation');

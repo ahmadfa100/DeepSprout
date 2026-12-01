@@ -10,8 +10,9 @@ internal static class AdminAudit
     internal const string Institution = "org.VerificationCase";
     internal const string Initiative = "institution.Initiative";
     internal const string Activity = "provider.Experience";
+    internal const string ReportExport = "admin.ReportExport";
 
-    internal static readonly string[] Resources = [Account, Institution, Initiative, Activity, "community.Post", "community.Comment"];
+    internal static readonly string[] Resources = [Account, Institution, Initiative, Activity, "community.Post", "community.Comment", ReportExport];
     internal static readonly string[] AccessActions = ["SuspendAccount", "RestoreAccount", "RevokeSessions"];
 
     internal static Task<Person?> LockActor(DeepSproutV5DbContext db, long actor, CancellationToken ct) =>

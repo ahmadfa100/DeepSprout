@@ -26,6 +26,8 @@
 
 Initiative assignments and decisions use live group placement and appointment checks. A Student can read their own authored attempts and feedback after a transfer. A restricted decision note is available to its reviewing Coach within their current group scope and to active Initiative Supervisors. The Institution report inbox contains submitted Supervisor summaries and their included Coach reports.
 
+Platform Admin Reports require current SQL Admin authority, including for a single Institution's totals. Operational drilldowns show submitted report metadata and authorship. The aggregate CSV uses the report's validated filters and records the export in `ops.AuditEvent`. Existing partner permissions govern access to operational report bodies, Student submissions and internal notes.
+
 The live Group Garden uses the owning Institution's verified Representative membership, an active Coach or Supervisor appointment for the Initiative, or current accepted Initiative participation through Student or Individual. The shared projection exposes collective counts and contribution history without Student identities, submission content or review notes.
 
 Initiative Session writes require verified Representative authority for the owning Institution. The Representative and active Initiative Supervisor read the roster in scope. Current accepted participants may register in an offered mode and read their own registration history. Public discovery shows published Sessions and aggregate availability. Online access is available during the Session to currently eligible confirmed online registrants.

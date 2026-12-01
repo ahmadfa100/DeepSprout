@@ -98,8 +98,8 @@ export async function render(){
  if(!publicArea&&!p){go('auth/login');return;}
  if(r.area==='provider'){const module=await modules.provider();if(version!==generation)return;app.innerHTML=`<main id="main" class="auth-wrap" tabindex="-1">${module.render({s,person:p,route:r,ui})}</main>`;document.title='Outdoor Provider retired — DeepSprout';return;}
  if(!serverAdmin&&!serverInstitution&&!liveScoped&&!publicArea&&!workspaces(s).includes(r.area)&&!(r.area==='supervisor'&&p.workspaces.includes('supervisor'))&&!(r.area==='student'&&initiativeStudent(s,p))){app.innerHTML=`<main id="main" class="auth-wrap">${ui.header('WORKSPACE ACCESS','This workspace is unavailable.','The current demo identity has no active membership or approved application for this workspace.')}${ui.link('Choose an available workspace','auth/workspaces')}${demoPanel(s)}</main>`;return;}
- if(livePartner && ['garden','group-garden'].includes(r.page)){
-   const loading='<p role="status">Loading Group Garden…</p>';
+ if(serverAdmin && r.page==='reports' || livePartner && ['garden','group-garden'].includes(r.page)){
+   const loading=`<p role="status">${serverAdmin ? 'Loading reports…' : 'Loading Group Garden…'}</p>`;
    const main=app.querySelector('main');
    if(main)main.innerHTML=loading;
    else app.innerHTML='<main id="main" class="auth-wrap">'+loading+'</main>';

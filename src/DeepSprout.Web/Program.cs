@@ -38,6 +38,7 @@ builder.Services.AddHostedService<OutdoorActivityOfferWorker>();
 builder.Services.AddScoped<AttendanceQrService>();
 builder.Services.AddScoped<JwtTokenService>();
 builder.Services.AddScoped<PracticeCatalog>();
+builder.Services.AddScoped<AdminReportQueries>();
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
     {
         options.User.RequireUniqueEmail = true;
