@@ -64,7 +64,6 @@ public sealed class GeminiGuidanceService(HttpClient client, IConfiguration conf
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         if (!request.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey))
             return (null, "Unavailable");
-        request.Headers.Add("Api-Revision", "2026-05-20");
         request.Content = JsonContent.Create(new
         {
             model = Model,
