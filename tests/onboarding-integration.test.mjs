@@ -47,7 +47,8 @@ function startTestHost(url, shieldVerification = false, externalWording = false)
       ConnectionStrings__DeepSprout: connection, DataProtection__KeyDirectory: keys,
       Jwt__Issuer: 'OnboardingIntegration', Jwt__Audience: 'OnboardingIntegration',
       Jwt__SigningKey: signingKey, Shield__DisposableVerification: String(shieldVerification),
-      Guidance__ExternalWordingEnabled: String(externalWording)
+      Guidance__ExternalWordingEnabled: String(externalWording),
+      Gemini__ApiKey: '', Gemini__DemoSubject: ''
     }
   });
 }
@@ -5816,6 +5817,115 @@ test('Guidance renders the same rule-based source and destination in authenticat
     assert.equal(await next.getByRole('link').count(),0);
     await page.locator('#glance').waitFor();
   } finally { await browser.close(); }
+});
+
+test('Gemini guidance requires confirmation and preserves the authorized action on success and fallback', async () => {
+  const browser = await chromium.launch({headless:true});
+  const url = await testOrigin();
+  let geminiHost, output = '';
+  try {
+    const context = await browser.newContext({viewport:{width:390,height:844}});
+    await registerBrowser(context,'Gemini Adult Demo','gemini-guidance-browser@example.test');
+    const active = await activateBrowser(context,'depth');
+    const initialSetup = await (await context.request.get(origin+setup)).json();
+    const beforeGarden = await (await context.request.get(origin+'/api/personal-garden')).json();
+    const other = session(), staff = session();
+    await other.signIn('gemini-guidance-other');
+    await staff.signIn('gemini-guidance-staff');
+    await sqlAdmin('gemini-guidance-staff');
+    await sql("UPDATE iam.Person SET IndividualEnabledAtUtc=NULL WHERE NormalizedEmail=N'GEMINI-GUIDANCE-STAFF@EXAMPLE.TEST'");
+    const otherSetup = await other.read();
+
+    const fixture = process.env.DEEPSPROUT_TEST_GEMINI_DLL ||
+      join(root,'tests','DeepSprout.GeminiVerification','bin','Debug','net10.0','DeepSprout.GeminiVerification.dll');
+    geminiHost = spawn('dotnet',[fixture,'serve','--urls',url],{cwd:web,windowsHide:true,env:{
+      ...process.env, ASPNETCORE_ENVIRONMENT:'Development', DOTNET_ENVIRONMENT:'Development',
+      ASPNETCORE_APPLICATIONNAME:'DeepSprout.Web', ASPNETCORE_HOSTINGSTARTUPASSEMBLIES:'DeepSprout.GeminiVerification',
+      ConnectionStrings__DeepSprout:connection, DataProtection__KeyDirectory:keys,
+      Jwt__Issuer:'OnboardingIntegration', Jwt__Audience:'OnboardingIntegration', Jwt__SigningKey:signingKey,
+      Shield__DisposableVerification:'false', Guidance__ExternalWordingEnabled:'true',
+      Gemini__ApiKey:'fixture-key', Gemini__DemoSubject:initialSetup.subject.replace('server-','')
+    }});
+    for(const stream of [geminiHost.stdout,geminiHost.stderr])stream.on('data',chunk=>{ output += chunk; });
+    let ready;
+    for(let i=0;i<60&&!ready;i++){
+      ready = await fetch(url+guidanceApi).catch(()=>null);
+      if(!ready)await delay(250);
+    }
+    assert.equal(ready?.status,401,'Fixture app must start with protected guidance.');
+    const endpoint=url+guidanceApi+'/gemini-explanation';
+    const body=JSON.stringify({consent:true});
+    assert.equal((await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body})).status,401);
+    assert.equal((await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',Cookie:staff.cookieHeader()},body})).status,403);
+    const deniedDemo = await fetch(endpoint,{method:'POST',headers:{
+      'Content-Type':'application/json',Cookie:other.cookieHeader(),RequestVerificationToken:otherSetup.requestToken
+    },body});
+    const denied = await saved(deniedDemo);
+    assert.equal(denied.wordingSource,'Rule-based guidance');
+    assert.match(denied.message,/unavailable here/);
+    const get = async path => (await context.request.get(url+path)).json();
+    const consentHeaders = {RequestVerificationToken:(await get(setup)).requestToken};
+    const original = await get(guidanceApi);
+    assert.equal(original.geminiAvailable,true);
+    assert.equal(original.wordingSource,'Rule-based guidance');
+    assert.doesNotMatch(JSON.stringify(original),/fixture-key/);
+    assert.equal((await context.request.post(endpoint,{data:{consent:true}})).status(),400);
+    assert.equal((await context.request.post(endpoint,{headers:consentHeaders,data:{consent:false}})).status(),400);
+    assert.equal((await context.request.post(endpoint,{headers:consentHeaders,data:{consent:true,prompt:'untrusted'}})).status(),400);
+
+    const page=await context.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(url+'/index.html');
+    const home=page.locator('#week-next');
+    await home.getByText('Rule-based guidance',{exact:true}).waitFor();
+    const selectedLink = home.getByRole('link',{name:'Open scheduled practice'});
+    assert.equal(await selectedLink.getAttribute('href'),original.nextAction.href);
+    const open=home.getByRole('button',{name:'Explain with Gemini'});
+    await open.click();
+    await home.getByText(/Free-tier API content may be used/).waitFor();
+    await home.getByRole('button',{name:'Cancel',exact:true}).click();
+    assert.equal((output.match(/Gemini fixture call \d+/g)||[]).length,0);
+    await open.click();
+    await home.getByRole('button',{name:'Send one request to Google Gemini'}).click();
+    await home.getByText('Gemini-assisted explanation',{exact:true}).waitFor();
+    await home.getByText('Your plan has a practice ready for today.',{exact:true}).waitFor();
+    assert.equal(await selectedLink.getAttribute('href'),original.nextAction.href);
+    assert.equal((output.match(/Gemini fixture call \d+/g)||[]).length,1);
+
+    await page.goto(url+'/src/pages/member/insights/insights.html#next');
+    const next=page.locator('#next');
+    await next.getByText('Rule-based guidance',{exact:true}).waitFor();
+    assert.equal((output.match(/Gemini fixture call \d+/g)||[]).length,1);
+    await next.getByRole('button',{name:'Explain with Gemini'}).click();
+    await next.getByRole('button',{name:'Send one request to Google Gemini'}).click();
+    await next.getByText('Gemini did not return an available explanation. Rule-based guidance is shown.',{exact:true}).waitFor();
+    assert.equal(await next.getByText('Untrusted',{exact:true}).count(),0);
+    assert.equal(await next.getByRole('link',{name:/Open scheduled practice/}).getAttribute('href'),original.nextAction.href);
+
+    const post = async () => (await context.request.post(endpoint,{headers:consentHeaders,data:{consent:true}})).json();
+    const providerFailure = await post();
+    assert.equal(providerFailure.wordingSource,'Rule-based guidance');
+    assert.equal(providerFailure.explanation,original.nextAction.reason);
+    assert.doesNotMatch(JSON.stringify(providerFailure),/fixture-key|untrusted/i);
+    assert.match((await post()).message,/local Gemini request limit/);
+    assert.equal((output.match(/Gemini fixture call \d+/g)||[]).length,3);
+    const after = await get(recovery);
+    assert.equal(after.status,active.status);
+    assert.deepEqual(after.actions,active.actions);
+    assert.deepEqual(after.reviews,active.reviews);
+    assert.deepEqual(await get('/api/personal-garden'),beforeGarden);
+
+    await page.goto(origin+'/src/pages/member/insights/insights.html#next');
+    await next.getByText('Gemini is unavailable here. Rule-based guidance is available.',{exact:true}).waitFor();
+    assert.equal(await next.getByRole('button',{name:'Explain with Gemini'}).count(),0);
+  } finally {
+    await browser.close();
+    if(geminiHost?.exitCode===null&&geminiHost.signalCode===null){
+      const exited=once(geminiHost,'exit');
+      geminiHost.kill();
+      await exited;
+    }
+  }
 });
 
 const shieldApi = '/api/shield';

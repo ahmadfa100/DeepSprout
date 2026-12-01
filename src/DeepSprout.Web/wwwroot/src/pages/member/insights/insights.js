@@ -494,6 +494,7 @@
     $('next-body').innerHTML = steps.length
       ? steps.map(step => `<li><a class="ins-step" href="${esc(step.href)}"><span class="ins-step-icon">${icon(step.href.includes('shield') ? 'i-shield' : step.href.includes('review') ? 'i-calendar' : 'i-arrow')}</span><span class="ins-step-copy"><strong>${esc(step.label || step.action)}</strong><small>${esc(step.reason)}</small>${step.source ? `<small>${esc(step.source)}</small>` : ''}</span>${icon('i-arrow')}</a></li>`).join('')
       : `<li>${empty(esc(saved ? guidance?.emptyMessage || 'Your next action could not be loaded. Reload to try again.' : 'Nothing needs your attention right now.'))}</li>`;
+    window.DeepSproutGemini?.mount($('next-body').parentElement, guidance);
   };
 
   /* ------------------------------------------------------------- motion */

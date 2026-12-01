@@ -6,11 +6,21 @@ Phase 7B1 publishes one rule-based next step for the current Individual. The ser
 
 A future model may rephrase the reason for a recommendation that the application has already selected. The proposed request contains only the action type, an allowlisted reason category, an allowlisted source category and the display language. The current language is English. Even those categories can reveal coarse personal state, so external use requires explicit approval. The server constructs the request.
 
-Keep identities, credentials, dates, routes, record IDs, raw Quick Setup answers, private plans, scores, Lab records, Shield evidence, submissions, notes, incident records, attachments, and chat history outside the contract. Prompts and generated explanations should stay out of application logs. This phase has no outbound transport, history store, provider package or credential requirement.
+Keep identities, credentials, dates, routes, record IDs, raw Quick Setup answers, private plans, scores, Lab records, Shield evidence, submissions, notes, incident records, attachments, and chat history outside the contract. Phase 7B2 adds a loopback Development connection to Google Gemini without an AI history store or provider package. Prompts, responses and credentials stay out of DeepSprout logs.
 
 ## Output and fallback
 
-The proposed response contains a single plain-text explanation. The application keeps the original action, link and source. A future integration must validate the response shape and length, reject URLs, HTML and unsupported claims, and check the wording against the allowed facts before displaying it as text. Reject claims of progress, achievement, scores, guaranteed results or clinical outcomes that the explanation is unauthorized to make. Use the rule-based wording whenever consent is missing, generation fails, or output cannot be validated.
+Gemini selects a short explanation from a fixed set of approved phrases for the current reason category. The application accepts only an exact match for that category from a completed text response. It keeps the original action, link and source. Refused, missing or unavailable text leaves the rule-based explanation in place.
+
+## Local verification
+
+Use an isolated adult developer demo with synthetic data. Make it available to the designated developer on localhost only. Set `Gemini:DemoSubject` in the Web project's User Secrets to the demo account's SQL public GUID. The signed-in demo account can read its own `subject` from `/api/onboarding`. Use the GUID portion after `server-`. The API key stays under `Gemini:ApiKey` in User Secrets. `Gemini:Model` defaults to `gemini-3.8-flash`.
+
+Development enables `Guidance:ExternalWordingEnabled`. Without the designated account and credential, Home and Insights use ordinary guidance. Production always disables Gemini. Each confirmed local request sends four fixed categories over the Interactions API with `store:false`, an eight-second timeout and a short output budget. The per-person limit is three provider attempts per UTC day in memory. A server restart resets that limit.
+
+Run the offline checks with `dotnet run --project tests/DeepSprout.GeminiVerification --no-build`. The browser regression uses a separate test-host assembly and a fake transport. To make one controlled real request with fixed synthetic facts, run `dotnet run --project tests/DeepSprout.GeminiVerification --no-build -- smoke`. The smoke test reports only credential availability, model, status and validation.
+
+Google restricts Gemini API use in apps likely to be accessed by minors and warns that content sent through unpaid services can be used to improve Google products. Keep production disabled while DeepSprout serves its current audience and the owner reviews eligibility, processing and rollout. See [Google's Gemini API terms](https://aistudio.google.com/docs/terms) and [Interactions API documentation](https://aistudio.google.com/docs/interactions-overview).
 
 ## Owner decisions before enabling any provider
 
@@ -18,5 +28,3 @@ The proposed response contains a single plain-text explanation. The application 
 - Approve the consent choice, withdrawal behavior, external processing and retention policy.
 - Set usage limits and a cost budget.
 - Approve the safe output rules, validation, errors and fallback behavior.
-
-`Guidance:ExternalWordingEnabled` defaults to false. Until an approved integration exists, setting it to true records a startup warning and leaves the same rule-based wording available. It opens no network or browser entry point.

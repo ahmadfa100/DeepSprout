@@ -33,6 +33,14 @@ if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("Configure ConnectionStrings:DeepSprout for the V5 SQL Server database.");
 builder.Services.AddDbContext<DeepSproutV5DbContext>(options => options.UseSqlServer(connectionString));
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient<GeminiGuidanceService>(client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(8);
+        client.MaxResponseContentBufferSize = 32768;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RemoveAllLoggers();
 builder.Services.AddScoped<OutdoorActivityBookings>();
 builder.Services.AddHostedService<OutdoorActivityOfferWorker>();
 builder.Services.AddScoped<AttendanceQrService>();
@@ -124,8 +132,6 @@ builder.Services.AddAuthorization(options => options.AddPolicy(PersonalRecords.I
 
 var app = builder.Build();
 var pages = app.Services.GetRequiredService<PageCatalog>();
-if (app.Configuration.GetValue<bool>("Guidance:ExternalWordingEnabled"))
-    app.Logger.LogWarning("External guidance wording requires owner approval and has no provider. Rule-based guidance remains available.");
 
 if (!app.Environment.IsDevelopment())
 {

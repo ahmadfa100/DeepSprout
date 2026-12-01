@@ -1,3 +1,4 @@
+using System.Net;
 using DeepSprout.Domain.V5;
 using DeepSprout.Web.Models;
 using DeepSprout.Web.Services;
@@ -12,25 +13,68 @@ public sealed partial class RecoveryPlanController
     private const string RoadmapPath = MemberPath + "recovery-plan/recovery-plan.html#recovery-control";
     private const string ActivitiesPath = MemberPath + "training/training.html";
     private const string RuleBasedGuidance = "Rule-based guidance";
+    private sealed record GuidanceSelection(GuidanceAction Action, GuidanceExplanationRequest Facts);
 
     [HttpGet("/api/guidance")]
-    public async Task<ActionResult<IndividualGuidance>> ReadGuidance(CancellationToken ct)
+    public async Task<ActionResult<IndividualGuidance>> ReadGuidance([FromServices] GeminiGuidanceService gemini, CancellationToken ct)
     {
         if (await PersonalRecords.PersonId(db, User, ct) is not { } personId) return Unauthorized();
+        var (hasProfile, selection) = await LoadGuidance(personId, ct);
+        if (!hasProfile) return NotFound();
+        return new IndividualGuidance(RuleBasedGuidance, selection?.Action,
+            selection is null ? "There is no available next action to suggest right now." : null,
+            selection is not null && await GeminiAllowed(gemini, personId, ct));
+    }
+
+    [HttpPost("/api/guidance/gemini-explanation")]
+    [ValidateAntiForgeryToken]
+    [RequestSizeLimit(256)]
+    public async Task<ActionResult<GeminiExplanationResult>> ExplainWithGemini(GeminiExplanationConsent input,
+        [FromServices] GeminiGuidanceService gemini, CancellationToken ct)
+    {
+        if (!input.Consent) return BadRequest("Confirm this individual Gemini request.");
+        if (await PersonalRecords.PersonId(db, User, ct) is not { } personId) return Unauthorized();
+        var (hasProfile, selection) = await LoadGuidance(personId, ct);
+        if (!hasProfile) return NotFound();
+        if (selection is null || !await GeminiAllowed(gemini, personId, ct))
+            return Fallback(selection, "Gemini is unavailable here. Rule-based guidance is available.");
+        if (!gemini.TryTakeRequest(personId))
+            return Fallback(selection, "You reached today's local Gemini request limit. Rule-based guidance is available.");
+
+        // The SQL read transaction has closed before the outbound call.
+        var (explanation, _) = await gemini.Explain(selection.Facts, ct);
+        return explanation is null
+            ? Fallback(selection, "Gemini did not return an available explanation. Rule-based guidance is shown.")
+            : new GeminiExplanationResult(selection.Action, explanation.Text, "Gemini-assisted explanation");
+    }
+
+    private static GeminiExplanationResult Fallback(GuidanceSelection? selection, string message) =>
+        new(selection?.Action, selection?.Action.Reason, RuleBasedGuidance, message);
+
+    private async Task<bool> GeminiAllowed(GeminiGuidanceService gemini, long personId, CancellationToken ct)
+    {
+        if (!gemini.TryGetDemoSubject(out var subject) || Request.Host.Host is not ("127.0.0.1" or "localhost" or "[::1]") ||
+            HttpContext.Connection.RemoteIpAddress is not { } address || !IPAddress.IsLoopback(address))
+            return false;
+        return await db.Set<Person>().AnyAsync(person => person.Id == personId && person.PublicId == subject &&
+            person.Status == "Active" && person.IndividualEnabledAtUtc != null, ct);
+    }
+
+    private async Task<(bool HasProfile, GuidanceSelection? Selection)> LoadGuidance(long personId, CancellationToken ct)
+    {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var profile = await PersonalRecords.Lock(db, personId, ct);
-        if (profile is null) return NotFound();
+        if (profile is null) return (false, null);
 
         var cycles = await db.Set<RecoveryCycle>().AsNoTracking().Where(item => item.PersonId == personId)
             .OrderByDescending(item => item.CycleNo).ToListAsync(ct);
         var cycle = CurrentCycle(cycles);
-        var action = await NextGuidance(profile, cycle, PersonalRecords.Now(clock), ct);
+        var selection = await NextGuidance(profile, cycle, PersonalRecords.Now(clock), ct);
         await transaction.CommitAsync(ct);
-        return new IndividualGuidance(RuleBasedGuidance, action,
-            action is null ? "There is no available next action to suggest right now." : null);
+        return (true, selection);
     }
 
-    private async Task<GuidanceAction?> NextGuidance(IndividualProfile profile, RecoveryCycle? cycle, DateTime now,
+    private async Task<GuidanceSelection?> NextGuidance(IndividualProfile profile, RecoveryCycle? cycle, DateTime now,
         CancellationToken ct)
     {
         if (cycle is null || cycle.Status is "Draft" or "Preview")
@@ -113,10 +157,11 @@ public sealed partial class RecoveryPlanController
         _ => null
     };
 
-    private static GuidanceAction Guidance(GuidanceActionType type, GuidanceReason reason, GuidanceSource source,
+    private static GuidanceSelection Guidance(GuidanceActionType type, GuidanceReason reason, GuidanceSource source,
         string title, string label, string href)
     {
-        var explanation = ExplainGuidance(new GuidanceExplanationRequest(type, reason, source, "en"));
+        var facts = new GuidanceExplanationRequest(type, reason, source, "en");
+        var explanation = ExplainGuidance(facts);
         var sourceLabel = source switch
         {
             GuidanceSource.QuickSetup => "Quick Setup",
@@ -128,7 +173,7 @@ public sealed partial class RecoveryPlanController
             GuidanceSource.ProgressRecords => "Saved practice and review records",
             _ => throw new ArgumentOutOfRangeException(nameof(source))
         };
-        return new GuidanceAction(type, title, label, href, explanation.Text, sourceLabel);
+        return new GuidanceSelection(new GuidanceAction(type, title, label, href, explanation.Text, sourceLabel), facts);
     }
 
     private static GuidanceExplanationResponse ExplainGuidance(GuidanceExplanationRequest request) =>

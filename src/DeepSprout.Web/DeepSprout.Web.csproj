@@ -11,4 +11,7 @@
     <ProjectReference Include="../DeepSprout.Application/DeepSprout.Application.csproj" />
     <ProjectReference Include="../DeepSprout.Infrastructure/DeepSprout.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DeepSprout.GeminiVerification" />
+  </ItemGroup>
 </Project>

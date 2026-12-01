@@ -280,7 +280,13 @@
   if (Account) {
     Account.load().then(async account => {
       if (account.serverAuthenticated()) guidance = await Account.readGuidance().catch(() => null);
-      const render = () => { renderSpaces(account); renderWeek(account); renderClosing(account); };
+      const render = () => {
+        renderSpaces(account);
+        renderWeek(account);
+        renderClosing(account);
+        const host = account.plan() ? $('week-next') : $('week-empty').querySelector('.level0-main') || $('week-empty');
+        window.DeepSproutGemini?.mount(host, guidance);
+      };
       render();
       window.addEventListener('deepsprout:account', render);
     }).catch(() => {
