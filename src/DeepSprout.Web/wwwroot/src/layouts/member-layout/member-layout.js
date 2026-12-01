@@ -14,13 +14,8 @@
     ['community', 'Community', 'src/pages/member/community/community.html', 'community.svg'],
     ['pricing', 'Pricing', 'pricing.html', 'calendar.svg']
   ];
-  // Display names come from ONE constant (Account.NAMES); a label written as a
-  // name key is filled from it, so renaming "Check-in" is a one-line change.
-  const NAMES = window.DeepSproutAccount?.NAMES || {};
-  const links = items.map(([key, label, path, glyph]) => {
-    const text = label === 'checkIn' ? `<span data-name="checkIn">${NAMES.checkIn || ''}</span>` : `<span>${label}</span>`;
-    return `<a href="${root}${path}"${page === key ? ' aria-current="page"' : ''}>${icon(`icons/${glyph}`)}${text}</a>`;
-  }).join('');
+  const links = items.map(([key, label, path, glyph]) =>
+    `<a href="${root}${path}"${page === key ? ' aria-current="page"' : ''}>${icon(`icons/${glyph}`)}<span>${label}</span></a>`).join('');
   // Name and notice come from the account record once it loads (see
   // showAccountName below). Until then the header stays neutral, so it never
   // shows another source's name or next step first.
@@ -316,7 +311,6 @@
 
   const withAccount = Account => {
     if (!Account) return;
-    Account.applyNames(document.querySelector('.member-header') || document);
     showAccountName(Account);
     if(!document.querySelector('script[src*="data/product-tour.js"]')){const tour=document.createElement('script');tour.src=`${root}src/js/data/product-tour.js`;document.head.append(tour);}
     // Any change on the account (a review saved, a name edited) updates the header too.

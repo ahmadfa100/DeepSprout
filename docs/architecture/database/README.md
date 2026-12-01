@@ -22,7 +22,7 @@ Current revision: **v5-lean-2**, which applies Onboarding 2.0 and the [4 Novembe
 | `iam` | Person, OtpChallenge, ConsentRecord | One identity per person across all workspaces; email codes; consent history |
 | `org` | Organization, OrganizationMember, VerificationCase, StaffAppointment | Institutions (the only organization kind), their Representatives, Admin verification, invitation-only Coach/Supervisor appointments |
 | `personal` | IndividualProfile | Individual workspace and journey: onboarding stage, Journey Level, versioned setup answers, preferences, Shield settings |
-| `lab` | InstrumentVersion, AssessmentAttempt | Optional Lab assessments and their versioned results |
+| `lab` | InstrumentVersion, AssessmentAttempt | Private historical instrument versions and attempts from the retired Lab feature |
 | `recovery` | RecoveryCycle, PlanRevision, ScheduledAction, WeeklyReview | Recovery cycles, plan preview and explicit activation, scheduled actions, weekly reviews |
 | `activity` | PracticeDefinition, PracticeVersion, PracticeAttempt, OfflineRoutine, RoutineCheckIn | Meaningful Practice and the offline routine |
 | `shield` | ExtensionInstallation, ProtectionSession, BrowserUsagePeriod | Digital Shield installation, protection sessions, observed browser usage |
@@ -67,3 +67,5 @@ To change the schema: edit `model.mjs` (and `generator/sql/seed.sql` if demo row
 - 58 application tables. A requirement that seems to need a new table is first mapped to existing tables, columns, JSON contracts or `ops.AuditEvent`; if it truly does not fit, document the conflict and ask the owner.
 - Never delete history to fit a new rule. Retire a concept by freezing its rows (permissions) and refusing new ones (constraints and services).
 - The running MVC host uses V5 SQL for the migrated Individual and Community flows in the persistence contract. The 58 application tables are counted separately from Identity framework and EF migration metadata. Partner demo records remain browser-local.
+
+The [1 December 2026 owner decision](../p0-target-v4.1.md#final-owner-decision--1-december-2026) supersedes Lab descriptions in the generated V5 design artifacts. Both Lab tables remain in the 58-table inventory. All historical rows, mappings and relationships are retained.

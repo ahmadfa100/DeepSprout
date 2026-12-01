@@ -12,7 +12,7 @@ import {renderSelfCheckin,selfCheckinSubmit,mountSelfCheckin} from './attendance
 /**
  * Invited Student (limited) workspace, master §14. Reads the same Assignment,
  * Submission and Review records the Coach writes and the regular Individual
- * `Activities → Assigned` page shows. No Personal Garden, Lab, Shield or
+ * `Activities → Assigned` page shows. No Personal Garden, Shield or
  * Recovery Plan until the same-identity upgrade.
  */
 const studentEmpty=(title,description,action='')=>u.empty(title,description,action,false);
@@ -54,14 +54,14 @@ export function render(ctx){if(ctx.route.page==='checkin')return renderSelfCheck
   if(!group)return studentEmpty('No Group Garden yet.','Your group’s shared garden appears once you are a member.',u.link('Your account','student/account'));
   const picker=groups.length>1?`<label class="iw-scope is-select">${u.icon('people')}<span class="sr-only">Group</span><select data-action="student-garden-group">${groups.map(g=>`<option value="${u.esc(g.id)}" ${g.id===group.id?'selected':''}>${u.esc(g.name)}</option>`).join('')}</select></label>`:'';
   if(!isProgramGroup(group))return renderInitiativeGarden(ctx,{initiatives:s.initiatives.filter(i=>i.id===group.initiativeId),role:'student'});
-  return gardenView(programGroupGarden(s,group.id),picker,'student')+u.note(p.individual?'Your Personal Garden is separate, in your Individual app.':'Before upgrading, you see only this Group Garden — no Personal Garden, Lab, Shield or Recovery Plan.');
+  return gardenView(programGroupGarden(s,group.id),picker,'student')+u.note(p.individual?'Your Personal Garden is separate, in your Individual app.':'Before upgrading, you see only this Group Garden — no Personal Garden, Shield or Recovery Plan.');
  }
  if(r.page==='progress'){
-  return u.header('YOUR PERMITTED PARTICIPATION','My Progress','Each result has a source. These are Program participation records, not Lab or Recovery scores.')
+  return u.header('YOUR PERMITTED PARTICIPATION','My Progress','Each result has a source. These are Program participation records, not Recovery scores.')
    +metrics([[tasks.filter(a=>a.status==='Active').length,'Open tasks'],[subs.length,'Submitted'],[subs.filter(x=>x.status==='Approved').length,'Coach approved'],[subs.reduce((n,x)=>n+x.history.filter(h=>h.decision==='Needs Revision').length,0),'Revisions requested']])
    +(history.length?u.section('Programs',u.table(['Program','Group','Approved tasks','Status'],history.map(h=>({cells:[`${u.esc(h.program.title)}<p class="iw-muted">${u.esc(h.program.coach)} · ${u.date(h.program.start)} – ${u.date(h.program.end)}</p>`,u.esc(h.group.name),`${h.approved} / ${h.tasks}`,h.completion?`${h.completion.status==='Completed'?`<span class="iw-badge-done">${u.icon('check')}Completed</span>`:u.badge(h.completion.status)}<p class="iw-muted">${h.completion.approved}/${h.completion.required} required · ${u.date(h.completion.at)}</p>`:u.badge(h.program.status)]})))):'')
    +u.section('Your task history',u.table(['Task','State','Attempts','Source','Next step'],tasks.map(a=>{const st=stateOf(ctx,a);return {search:a.title,status:st.status,cells:[u.esc(a.title),stateBadges(st),String(st.sub?.attempt||0),st.status==='Approved'?'Coach-reviewed work':st.sub?'Self-reported submission':'No submission',u.link('Open task',`student/tasks/${a.id}`,'button quiet small')]};})))
-   +u.note('Approved assignments are meaningful Program progress. Program completion adds history, never a Personal Garden object, and never changes Lab or Recovery results.');
+   +u.note('Approved assignments are meaningful Program progress. Program completion adds history, never a Personal Garden object, and never changes Recovery results.');
  }
  if(r.page==='protected-work'){const a=live.find(x=>x.id===r.id&&x.activity==='Protected Work');if(!a)return u.missing('assigned Protected Work task');const focus=s.focus[p.id]?.assignmentId===a.id?s.focus[p.id]:{assignmentId:a.id,intention:'',elapsed:0,running:false,duration:10};return crumbs('Assigned task',`student/tasks/${a.id}`)+u.header('ASSIGNED PROTECTED WORK','A little room to focus.',a.instructions)+`<div class="panel auth-form narrow">${u.field('intention','Session intention',focus.intention,'text',true)}${u.note('This is a local work-session demonstration. It does not block sites or record browser activity. Elapsed time alone never approves a task.')}<div class="work-timer" id="work-timer" aria-live="off">${timeText(focus)}</div><div class="actions">${u.button(focus.running?'Pause session':'Start / resume','focus-toggle',{id:a.id},'button primary')}${u.button('End session','focus-end',{id:a.id},'button quiet')}${u.link('Write your summary',`student/tasks/${a.id}`,'button secondary')}</div></div>`;}
  return null;

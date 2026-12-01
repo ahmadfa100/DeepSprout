@@ -16,7 +16,6 @@ builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 
 builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
-builder.Services.AddSingleton<LabInstruments>();
 builder.Services.AddAntiforgery(options =>
     options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
         ? CookieSecurePolicy.None : CookieSecurePolicy.Always);
@@ -192,7 +191,7 @@ app.UseEndpoints(endpoints =>
         if (path is "src/pages/auth/login/login.html" or "src/pages/auth/register/register.html") continue;
         var protectedPage = path.StartsWith("src/pages/member/", StringComparison.OrdinalIgnoreCase)
             || path is "dashboard.html" or "profile.html" or "community.html" or "explore.html"
-                or "garden.html" or "insights.html" or "lab.html" or "onboarding.html"
+                or "garden.html" or "insights.html" or "onboarding.html"
                 or "recovery-plan.html" or "shield.html" or "training.html" or "weekly-review.html";
         endpoints.MapControllerRoute($"page-{number++}", path,
             new { controller = "Pages", action = protectedPage ? "ShowProtected" : "Show", page = path });

@@ -133,7 +133,7 @@ export default f => ({
       edges: ['individual>entitlement', 'individual>grant'],
       status: { entitlement: 'Proposed tiers', grant: 'Issued separately' },
       focus: [],
-      note: { kind: 'caution', title: 'Paying never grants a role', text: 'A paying user does not become Admin, and the basic recovery path, official reassessment and earned growth are never locked behind Plus.' },
+      note: { kind: 'caution', title: 'Paying never grants a role', text: 'A paying user does not become Admin, and the basic recovery path and earned growth are never locked behind Plus.' },
       details: {
         what: 'The separation between commercial access and authorization.',
         who: 'Not applicable.',

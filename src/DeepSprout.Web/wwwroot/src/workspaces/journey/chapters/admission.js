@@ -38,7 +38,7 @@ export default f => ({
         who: 'The Individual (or an eligible invited person).',
         changed: 'One Application in Pending, pinned to the form version and consent given.',
         visible: 'The applicant’s My Initiatives; the Representative’s Applications & Students; the active Initiative Supervisor’s Applications queue.',
-        rules: ['One person applies once per Initiative (§15.3).', 'Phase-1 forms are identified; sensitive answers have narrow readers (§15.4).', 'Joining an Initiative does not force the personal four assessments (§14).'],
+        rules: ['One person applies once per Initiative (§15.3).', 'Phase-1 forms are identified; sensitive answers have narrow readers (§15.4).', 'Initiative admission is separate from personal Quick Setup (§14).'],
         fails: ['Applying again while Pending, Accepted, Suspended or Blocked is refused.', 'An application outside the window or eligibility rules is refused with the reason.'],
         where: ['explore.html', 'organization/participants', 'supervisor/applications']
       },

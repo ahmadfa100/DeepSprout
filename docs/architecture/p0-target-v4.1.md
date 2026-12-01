@@ -39,7 +39,7 @@ For an Outdoor Activity, design typed title, kind, description, dates/time zone,
 
 ## Individual Recovery and Activities
 
-- New Individual cycles last 28 calendar days across four seven-day weeks. Explicit activation details Week 1. Weekly Review opens the next week progressively. Lab remains optional.
+- New Individual cycles last 28 calendar days across four seven-day weeks. Explicit activation details Week 1. Weekly Review opens the next week progressively. Under this decision Lab was optional. **Superseded by the 1 December addendum below.**
 - The current practices are Depth Practice, Listening & Recall, Visual Observation & Analysis, and Reasoning & Digital Judgment. Legacy assignment and reward records retain their original attribution.
 - Journey Level 1 — New Beginning and Activity Difficulty are separate. The versioned catalog currently has Activity Levels 1–3. Level 0 conflicts with the current mappings and remains unresolved.
 
@@ -84,3 +84,11 @@ The [current product guide](../current-product-guide.md#end-to-end-cycles-and-ev
 - Identity and V5 support the signed-in Individual and Community slices. The current Platform Admin also reviews Institution claims, requests information and records rejection in SQL. New approval and membership grants await the required email and documentary evidence process. Initiative publication, transactional admission and staff grants still need live commands. Keep the 135-seat and three-Supervisor limits per Initiative.
 - The Institution demo owns Outdoor Activities. Provider routes show retirement. Independent Coach Program commands remain in the legacy browser demo and conflict with the target. Preserve historical rows and attribution.
 - One Platform Admin must preserve applicable capabilities from both existing Admin surfaces. Map their controls and retain attributable history. The Institution queue, resource governance, CMS, catalog and partner reporting remain local or hidden outside the live Community console.
+
+## Final owner decision · 1 December 2026
+
+Final owner decision, December 1, 2026: Lab and its four assessments are retired from the active DeepSprout product. Individual onboarding uses exactly six Quick Setup questions. Historical Lab database records remain preserved and private. No new Lab attempts are accepted.
+
+Register or sign in → Meet Azm → six preferences and self-reported context questions → HeroReels (watch or skip) → Home at Journey Level 1 → review the preliminary Week 1 plan → explicitly activate the 28-day Recovery Plan.
+
+This supersedes the earlier optional Lab, assessment and reassessment decisions. The retired routes return HTTP 410 without sharing records. Existing V5 Lab tables, rows, mappings and relationships are retained. The four Meaningful Practices continue to score their own exercises. The HeroReels story and visual experiments remain available.

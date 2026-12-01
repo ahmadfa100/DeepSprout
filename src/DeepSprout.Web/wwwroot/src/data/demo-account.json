@@ -41,40 +41,6 @@
       "validAttemptsToUnlock": 6,
       "note": "Levels are independent per practice type. Only valid attempts at the current level count."
     },
-    "assessmentDefinitions": [
-      {
-        "id": "digital-habits",
-        "title": "Digital Habits",
-        "kind": "Self-report questionnaire",
-        "provenance": "self-reported",
-        "minutes": 4,
-        "scale": { "min": 0, "max": 32, "unit": "", "direction": "lower" }
-      },
-      {
-        "id": "sustained-attention",
-        "title": "Sustained Attention",
-        "kind": "Timed response task",
-        "provenance": "measured",
-        "minutes": 4,
-        "scale": { "min": 0, "max": 100, "unit": "%", "direction": "higher" }
-      },
-      {
-        "id": "inhibitory-control",
-        "title": "Inhibitory Control",
-        "kind": "Go / no-go task",
-        "provenance": "measured",
-        "minutes": 3,
-        "scale": { "min": 0, "max": 100, "unit": "%", "direction": "higher" }
-      },
-      {
-        "id": "depth-challenge",
-        "title": "Depth Challenge",
-        "kind": "Reading comprehension",
-        "provenance": "measured",
-        "minutes": 6,
-        "scale": { "min": 0, "max": 5, "unit": "", "direction": "higher" }
-      }
-    ],
     "gardenPolicy": {
       "version": "GP-1.1",
       "note": "One plant. Each qualifying record adds one growth step, once. No points, no multipliers.",
@@ -159,39 +125,6 @@
     }
   ],
 
-  "assessmentAttempts": [
-    {
-      "id": "aa-dh-1", "definitionId": "digital-habits", "official": true, "cycle": 1, "on": "2026-01-05", "late": false, "valid": true, "score": 19,
-      "details": [
-        { "label": "Items answered", "value": "8 of 8" },
-        { "label": "Rated \"often\" or more", "value": "5 of 8" }
-      ]
-    },
-    {
-      "id": "aa-sa-1", "definitionId": "sustained-attention", "official": true, "cycle": 1, "on": "2026-01-05", "late": false, "valid": true, "score": 88,
-      "details": [
-        { "label": "Targets detected", "value": "21 of 24" },
-        { "label": "Early responses", "value": "2" },
-        { "label": "Average reaction time", "value": "412 ms" }
-      ]
-    },
-    {
-      "id": "aa-ic-1", "definitionId": "inhibitory-control", "official": true, "cycle": 1, "on": "2026-01-05", "late": false, "valid": true, "score": 64,
-      "details": [
-        { "label": "Held on a stop signal", "value": "7 of 11" },
-        { "label": "Missed go signals", "value": "1" },
-        { "label": "Average reaction time", "value": "389 ms" }
-      ]
-    },
-    {
-      "id": "aa-dc-1", "definitionId": "depth-challenge", "official": true, "cycle": 1, "on": "2026-01-05", "late": false, "valid": true, "score": 4,
-      "details": [
-        { "label": "Questions correct", "value": "4 of 5" },
-        { "label": "Reading time", "value": "2m 11s" },
-        { "label": "Passage", "value": "Tier 1 · 348 words" }
-      ]
-    }
-  ],
   "practiceRounds": [
     { "definitionId": "inhibitory-control", "on": "2026-01-09", "note": "Practice round — not stored as an official attempt." }
   ],

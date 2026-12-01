@@ -26,13 +26,12 @@ const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Ap
     await page.locator('.qs-ready:not([hidden])').waitFor();
     const initial = await page.evaluate(async () => {
       const account = await window.DeepSproutAccount.load();
-      return { setup: account.profile().setup, preview: account.preview(), plan: account.plan(), level: window.DeepSprout.get().onboarding.journeyLevel, lab: account.checkInWindow().state, attempts: account.exportRecord().assessmentAttempts.length };
+      return { setup: account.profile().setup, preview: account.preview(), plan: account.plan(), level: window.DeepSprout.get().onboarding.journeyLevel, attempts: account.exportRecord().assessmentAttempts.length };
     });
     assert.equal(initial.setup.version, 2);
     assert.equal(Object.keys(initial.setup.answers).length, 6);
     assert.equal(initial.level, 1);
     assert.equal(initial.plan, null);
-    assert.equal(initial.lab, 'optional');
     assert.equal(initial.attempts, 0);
     assert.match(initial.preview.source, /Quick Setup v2/);
 
@@ -44,13 +43,11 @@ const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Ap
     assert.match(await page.locator('.level0-status').innerText(), /Level 1/);
     assert.match(await page.locator('#week-empty').innerText(), /self-reported/);
 
-    await page.goto(`${base}/src/pages/member/lab/lab.html`);
-    assert.match(await page.locator('#ci-window').innerText(), /optional/i);
-    assert.match(await page.locator('#ci-window').innerText(), /No weekly reassessment/);
-    assert.match(await page.locator('#ci-schedule-title').innerText(), /Optional assessments/);
-
+    const retired = await page.goto(`${base}/src/pages/member/lab/lab.html`);
+    assert.equal(retired.status(),410);
+    await page.getByRole('heading',{name:'DeepSprout Lab has been retired.'}).waitFor();
     await page.goto(`${base}/src/pages/member/insights/insights.html`);
-    assert.match(await page.locator('#checkins-body').innerText(), /optional Lab assessment/);
+    assert.equal(await page.locator('#checkins').count(),0);
 
     await page.goto(`${base}/src/pages/member/recovery-plan/recovery-plan.html`);
     assert.match(await page.locator('#empty-plan').innerText(), /six quick setup questions/i);
@@ -67,7 +64,7 @@ const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Ap
       return { plan: account.plan(), baselineIds: account.exportRecord().plan.baselineIds, attempts: account.exportRecord().assessmentAttempts.length };
     });
     assert.ok(active.plan);
-    assert.deepEqual(active.baselineIds, []);
+    assert.equal(active.baselineIds, undefined);
     assert.equal(active.attempts, 0);
     await page.reload();
     assert.ok(await page.evaluate(async () => (await window.DeepSproutAccount.load()).plan()));
@@ -98,7 +95,7 @@ const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Ap
     assert.equal(await legacyPage.evaluate(async () => Object.keys((await window.DeepSproutAccount.load()).profile().setup.answers).length), 8);
     await legacyContext.close();
     assert.deepEqual(errors, []);
-    console.log('Onboarding 2.0 browser: PASS (six answers, resume, story skip, Level 1, optional Lab, explicit activation, persistence)');
+    console.log('Onboarding 2.0 browser: PASS (six answers, resume, story skip, Level 1, closed Lab routes, explicit activation, persistence)');
   } finally {
     await browser.close();
   }

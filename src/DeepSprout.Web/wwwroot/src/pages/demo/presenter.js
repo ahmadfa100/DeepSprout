@@ -17,11 +17,11 @@
 
   const INDIVIDUALS = [
     {person: 'p-rania', role: 'Individual · presentation journey', scenario: 'rania-active-journey', go: 'index.html',
-      points: ['Week 3 of an active Recovery Plan', 'Six setup answers · optional Lab results', 'Depth Level 2 · Visual observation recorded', 'Accepted Initiative · waiting-list place']},
+      points: ['Week 3 of an active Recovery Plan', 'Six setup answers', 'Depth Level 2 · Visual observation recorded', 'Accepted Initiative · waiting-list place']},
     {person: 'p-ahmad', role: 'Individual · original seeded story', go: 'index.html',
       points: ['Frozen on Sat 17 Jan 2026, day 13', 'Legacy records shown honestly as legacy', 'Two Initiative registrations']},
     {fresh: true, role: 'Fresh first run', go: 'register.html',
-      points: ['Register → Azm → six questions → story → Home at Level 1', 'Explicit plan activation without assessments', 'Independent of the prepared journeys']}
+      points: ['Register → Azm → six questions → story → Home at Level 1', 'Explicit plan activation', 'Independent of the prepared journeys']}
   ];
   const PARTNERS = [
     ['p-maya', 'Institution Representative · Coach', 'Start Today initiative, admissions, sessions and groups'],
@@ -61,7 +61,7 @@
     const person = repo.read().people.find(p => p.id === entry.person);
     const keys = personKeys(entry.person);
     const ok = await confirmDialog(`Restore ${person.name}’s presentation journey?`,
-      `<p>This rebuilds ${esc(person.name.split(' ')[0])}’s private journal from the scenario, through the real assessment, practice and Recovery engines.</p>
+      `<p>This rebuilds ${esc(person.name.split(' ')[0])}’s private journal from the scenario, through the real practice and Recovery engines.</p>
       <ul><li>${keys.length ? `Her current private records (${keys.length} key${keys.length === 1 ? '' : 's'}) are saved to a dated backup, then replaced.` : 'She has no private records on this device yet.'}</li>
       <li>Her shared Initiative admission and waiting-list place are not changed.</li>
       <li>No other person’s journal is read or changed.</li></ul>

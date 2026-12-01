@@ -2,7 +2,7 @@
  * DeepSprout shared demo state.
  *
  * Every member page reads and writes one object so the individual cycle stays
- * connected: onboarding collects a goal, the Lab records assessment attempts,
+ * connected through Quick Setup, your Recovery Plan and recorded activity.
  * plan activation writes commitments, and Home / Roadmap / Garden read
  * the same record. Nothing here talks to a server; this is device-local demo
  * state for the client preview.
@@ -35,7 +35,6 @@
       bimoSeen: false,
       introSeen: false,
       setupDone: false,
-      resultsSeen: false,
       planActivated: false,
       tourSeen: false,
       journeyLevel: 1
@@ -161,28 +160,6 @@
     if (Number.isNaN(date.getTime())) return '';
     return date.toLocaleDateString('en-US', options);
   };
-
-  /* ----------------------------------------------------------- assessments */
-
-  const ASSESSMENTS = [
-    { id: 'digital-habits', title: 'Digital Habits', kind: 'Self-report questionnaire', minutes: 4 },
-    { id: 'sustained-attention', title: 'Sustained Attention', kind: 'Timed response task', minutes: 4 },
-    { id: 'inhibitory-control', title: 'Inhibitory Control', kind: 'Go / no-go task', minutes: 3 },
-    { id: 'depth-challenge', title: 'Depth Challenge', kind: 'Reading comprehension', minutes: 6 }
-  ];
-
-  const assessmentAttempt = id => read().assessments[id] || null;
-
-  const saveAssessment = (id, attempt) => update(state => {
-    const previous = state.assessments[id];
-    state.assessments[id] = {
-      ...attempt,
-      id,
-      completedAt: new Date().toISOString(),
-      attemptNumber: (previous?.attemptNumber || 0) + 1,
-      previous: previous ? { completedAt: previous.completedAt, summary: previous.summary } : null
-    };
-  });
 
   /* ------------------------------------------------------------------ plan */
 
@@ -357,7 +334,6 @@
     if (!state.onboarding.setupDone) {
       return { label: 'Finish your setup', href: path('src/pages/member/onboarding/onboarding.html'), why: 'A few quick questions left' };
     }
-    // Onboarding 2.0: the Lab assessments are optional and never block the plan.
     if (!state.onboarding.planActivated) {
       return { label: 'Review my Week 1 plan', href: path('src/pages/member/onboarding/starting-point.html'), why: 'Journey Level 1 · your proposal is ready' };
     }
@@ -390,7 +366,7 @@
   /**
    * The numbers the member pages are allowed to show. Everything here is
    * counted from records the user actually made on this device — practices
-   * logged, routine days ticked, reviews and baselines completed. There is no
+   * logged, routine days ticked and reviews completed. There is no
    * screen-time figure because nothing in this build measures screen time.
    */
   const stats = () => {
@@ -416,10 +392,6 @@
       return { week: number, practices, routine, reviewed: state.reviews.some(review => review.week === number) };
     });
     const current = week ? perWeek[week - 1] : null;
-    const baselines = ASSESSMENTS.filter(item => state.assessments[item.id]?.completedAt);
-    const firstBaseline = baselines
-      .map(item => state.assessments[item.id].completedAt)
-      .sort()[0];
 
     return {
       hasPlan: Boolean(plan),
@@ -438,9 +410,6 @@
       totalRoutineDays: routineDone.length,
       reviewsDone: state.reviews.length,
       daysToReview: plan ? Math.max(0, week * 7 - day) : null,
-      baselinesDone: baselines.length,
-      baselinesTotal: ASSESSMENTS.length,
-      retestOn: (()=>{const due=window.DeepSproutAccount?.current()?.checkInWindow();return due?(['done','missed'].includes(due.state)?due.nextOpens:due.opens):null;})(),
       perWeek
     };
   };
@@ -455,7 +424,6 @@
   window.DeepSprout = {
     get KEY() { return key(); },
     bind,
-    ASSESSMENTS,
     GOALS,
     ROUTINE_IDEAS,
     get: read,
@@ -465,8 +433,6 @@
     addDays,
     daysBetween,
     formatDate,
-    assessmentAttempt,
-    saveAssessment,
     goalLabel,
     cycleDay,
     cycleWeek,

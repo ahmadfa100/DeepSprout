@@ -5,9 +5,8 @@
   const subject = access.subject();
   const preferenceKey = key => `${key}:person:${subject}`;
   const Account = window.DeepSproutAccount;
-  const Lab = window.DeepSproutLab;
   const root = document.body.dataset.root || '../../../../';
-  let account = null, savedBaselines, labError = false;
+  let account = null;
   const PREFS_KEY = 'deepsprout-preferences';
   const readPrefs = () => { try { return JSON.parse(localStorage.getItem(preferenceKey(PREFS_KEY))) || {}; } catch { return {}; } };
   const writePrefs = value => { access.assert(subject); access.save(preferenceKey(PREFS_KEY), JSON.stringify(value)); };
@@ -128,16 +127,11 @@
   /* -------------------------------------------------------------- the journey */
 
   function renderJourney() {
-    const names = Account.NAMES;
     const level = Math.max(1, Number(window.DeepSprout?.get()?.onboarding?.journeyLevel) || 1);
-    const baseline = Lab.isLive(account) ? savedBaselines : account.checkIns().filter(entry => entry.baseline).length;
-    const labStatus = labError ? 'Saved Lab results unavailable.' : baseline == null ? 'Checking saved Lab results…' :
-      baseline ? `${baseline} of 4 tasks recorded.` : 'Not established yet. Optional for your plan.';
     const plan = account.plan();
     const steps = [
       { done: true, title: `Journey Level ${level}`, note: level === 1 ? 'The beginning of your journey, not an assessment or recovery score.' : 'Your existing journey level is preserved.', href: `${root}index.html` },
       { done: Boolean(account.profile().setup), title: 'Personal setup', note: 'Six quick questions.', href: `${root}src/pages/member/onboarding/onboarding.html?step=setup` },
-      { done: baseline === 4, title: `Optional: starting ${names.checkIn.toLowerCase()}`, note: labStatus, href: `${root}src/pages/member/lab/lab.html` },
       { done: Boolean(plan), title: 'Plan activated', note: plan ? `Cycle ${plan.cycleNumber} is running — day ${plan.day} of ${plan.lengthDays}.` : 'Your 28-day cycle starts here.', href: `${root}src/pages/member/recovery-plan/recovery-plan.html` }
     ];
     document.getElementById('journey-list').replaceChildren(...steps.map(step => {
@@ -208,8 +202,6 @@
     renderAccount();
     renderAnswers();
     renderJourney();
-    if (Lab.isLive(account)) Lab.request().then(data => { savedBaselines = data.assessments.filter(item => item.baseline).length; })
-      .catch(() => { labError = true; }).then(renderJourney);
   }).catch(() => {
     document.getElementById('profile-state').textContent = 'Your account couldn’t be loaded.';
   });

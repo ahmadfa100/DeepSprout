@@ -12,6 +12,8 @@
 
 > **Authority:** The owner's 4 November 2026 P0 decisions supersede conflicting v4.0 clauses and the proposed 3 November 87-table Atlas. **Database (8 November 2026):** the owner approved the [58-table v5 lean design](docs/architecture/database/README.md) as the target database; its v5-lean-2 revision applies Onboarding 2.0 and these v4.1 decisions. The older 129-table EF model is history only. The maintained [v4.1 target map](docs/architecture/p0-target-v4.1.md) states those decisions and marks unresolved implementation choices. Earlier D01–D48 entries remain a decision history only where superseded by v4.1. Dated audits describe observed code, not current permission to keep deprecated roles. Approved requirements and implementation observations are labeled separately.
 
+> Final owner decision, December 1, 2026: Lab and its four assessments are retired from the active DeepSprout product. Individual onboarding uses exactly six Quick Setup questions. Historical Lab database records remain preserved and private. No new Lab attempts are accepted.
+
 ### Requirement labels
 
 | Label | Meaning |
@@ -38,7 +40,7 @@
 1. [Vision, positioning, users and boundaries](#1-vision-positioning-users-and-product-boundaries)
 2. [Terminology, identity and workspaces](#2-fundamental-concepts-authorization-and-workspaces)
 3. [Public site, login and registration](#3-public-website-authentication-and-registration)
-4. [Individual onboarding and assessments](#4-individual-onboarding-bimo-personal-setup-assessments-and-activation)
+4. [Individual onboarding](#4-individual-onboarding-azm-six-questions-the-story-and-journey-level-1)
 5. [Recovery Plan](#5-recovery-plan-28-day-cycles-weeks-adjustments-evidence-and-consequences)
 6. [Digital Shield](#6-digital-shield-exactly-two-core-capabilities)
 7. [Activities and Offline Routine](#7-activities-definitive-catalog-progression-daily-load-and-routine)
@@ -98,9 +100,9 @@ The previous blueprint targeted approximately **ages 16–26**. This is a produc
 
 1. **One identity, multiple authorized workspaces.** An Individual may also be an Institution-invited Coach or staff member; do not duplicate human identities or credential authority.
 2. **State-changing workflows, not page counting.** Phase 1 must visibly connect roles through consistent demo records; the later ASP.NET Core service owns production validation, permissions, transitions, rewards and booking consistency.
-3. **Evidence is labeled.** Browser-tracked time, self-reported offline action, an assessment score and supervisor-confirmed attendance are not interchangeable.
+3. **Evidence is labeled.** Browser-tracked time, self-reported offline action, a Meaningful Practice score and supervisor-confirmed attendance are not interchangeable.
 4. **An event is not a campaign.** Distinguish organizational container, staged program, scheduled session, external experience and personal exercise.
-5. **Private by default.** Students' personal assessments, browser histories and sensitive responses are not automatically visible to Mentors or Institutions.
+5. **Private by default.** Students' personal browsing histories and sensitive responses are not automatically visible to Mentors or Institutions.
 6. **Motivating but not manipulative.** No fabricated recovery percentage, arbitrary gamified posting, punishing app absence, or requirement to spend more time online.
 7. **All cycles must connect cleanly.** Shared Identity, Permissions, Activities/Evidence, Garden Rewards, Reporting, Notifications and Auditing; domain ownership stays explicit.
 8. **Technical limitations are part of the specification.** A Chrome extension cannot silently track all mobile-app Reels or make blocking impossible across devices.
@@ -149,7 +151,7 @@ The previous blueprint targeted approximately **ages 16–26**. This is a produc
 
 | Workspace | Primary navigation destinations |
 |---|---|
-| Individual | Home, Recovery Plan, Activities, Digital Shield, Garden, Lab, Insights, Explore, Community, profile/settings |
+| Individual | Home, Recovery Plan, Activities, Digital Shield, Garden, Insights, Explore, Community, profile/settings |
 | Coach | Dashboard, assigned Initiative Groups and Students, Assignments, Reviews, Reports, Initiative Group Garden, notifications/settings |
 | Invited Student | My Dashboard, My Tasks, My Group, **Group Garden only**, historical assigned work, My Progress, account/upgrade |
 | Institution | Dashboard, Institution Profile, Initiatives, Outdoor Activities/Trips/Camps, Bookings & Waiting List, Groups & Staff, Sessions, Attendance, Safety/Incidents, Completion/Reports |
@@ -194,18 +196,19 @@ After authentication, the MVC application resolves identity, onboarding state, w
 
 # 4. Individual onboarding: Azm, six questions, the story and Journey Level 1
 
-> **Onboarding 2.0 (November 2026) supersedes the earlier first-run sequence** (Meet Azm → Before We Begin → eight-question setup → four mandatory assessments → Starting Point → plan). The four Lab assessments remain available as **optional** activities and historical records; they never block onboarding, Home or plan activation.
+> **Onboarding 2.0 (November 2026) supersedes the earlier first-run sequence** (Meet Azm → Before We Begin → eight-question setup → four mandatory assessments → Starting Point → plan). Onboarding 2.0 initially made Lab optional. The December 1, 2026 owner decision supersedes that policy and retires Lab entirely.
 
 ## 4.1 End-to-end first-run sequence
 
 ```mermaid
 flowchart TD
-  A[Individual signup] --> B[Meet Azm]
+  A[Individual register or sign in] --> B[Meet Azm]
   B --> C[Quick Setup: exactly six questions, one at a time]
   C --> D[Transition: You're ready to begin]
   D --> E[HeroReels story: new illustrated opening → You're not alone onward, unchanged]
   E --> F[Home · Journey Level 1 — New Beginning]
-  F --> G[Week 1 proposal: review, then user-chosen activation]
+  F --> G[Review the preliminary Week 1 proposal]
+  G --> H[Explicitly activate the 28-day Recovery Plan]
 ```
 
 - Implemented at `onboarding.html` (`Views/Member/Onboarding.cshtml`, `src/pages/member/onboarding/quick-setup.{js,css}`) and `hero-reels-lab.html?flow=onboarding` (`Views/Labs/HeroReels.cshtml`).
@@ -242,15 +245,15 @@ The first half (Azm meditating, balanced stones, notifications, reels escalation
 
 ## 4.3c Home · Journey Level 1 — New Beginning
 
-New users arrive at their real Individual Home at **Journey Level 1 — New Beginning**: a motivational starting point, **not** a measurement of recovery, intelligence, attention or mental health. *Assessment status: Not established yet* applies only when no optional result exists. No usage data, cognitive scores or improvement percentages are invented. Home shows a **preliminary Week 1 proposal** built only from the six answers (goal, chosen activities rotated through the week, the daily minutes, the tricky moment, the named apps with Shield's browser-only limit, and the self-reported estimate labelled as such). Nothing is active: **Review & activate Week 1** opens the plan preview, where the person changes anything and explicitly activates the plan. Levels above 1 are never awarded automatically by onboarding.
+New users arrive at their real Individual Home at **Journey Level 1 — New Beginning**: a motivational starting point, **not** a measurement of recovery, intelligence, attention or mental health. No usage data, cognitive scores or improvement percentages are invented. Home shows a **preliminary Week 1 proposal** built only from the six answers (goal, chosen activities rotated through the week, the daily minutes, the tricky moment, the named apps with Shield's browser-only limit, and the self-reported estimate labelled as such). Nothing is active: **Review & activate Week 1** opens the plan preview, where the person changes anything and explicitly activates the plan. Levels above 1 are never awarded automatically by onboarding.
 
-## 4.3d Optional assessments and activation
+## 4.3d Explicit activation
 
-- The signed-in activation command validates saved Quick Setup and the chosen routine. Lab remains optional and separate. The command does not query Lab attempts.
-- The plan preview opens directly when no baselines exist; the Quick Setup proposal pre-selects one offline commitment that the person can change before activating.
-- Lab assessments stay available and keep their full history, protocol versions and any historical window identifiers. The former weekly scheduler creates no new official windows pending a separately approved reassessment policy.
+The Week 1 preview opens directly from Home. It uses six Quick Setup answers about preferences and self-reported context. The signed-in activation command validates saved setup and the chosen offline routine and does not query any Lab source. The person reviews the proposal and chooses when to activate the plan.
 
-## 4.4 Four baseline assessments — unchanged set, optional since Onboarding 2.0
+## 4.4 Retired Lab assessments · historical reference
+
+These four instruments were part of the former Lab. The December 1, 2026 decision supersedes both the mandatory and optional versions of that feature.
 
 | Assessment | Core interaction | Appropriate recorded outputs |
 |---|---|---|
@@ -259,26 +262,15 @@ New users arrive at their real Individual Home at **Journey Level 1 — New Begi
 | **Inhibitory Control** | Respond to selected signals and withhold response to others | Response-control task metrics, errors, timing and version |
 | **Depth Challenge** | Short reading passage with comprehension questions | Accuracy/reading-comprehension task outcomes; passage difficulty/version |
 
-- Four assessments, not four diagnoses; no fake brain-health percentage.
-- Assessment introduction, individual progress, pause/resume, failure/retry, timeouts, saved partial progress and Results are required states.
-- Preserve item/content version, timestamps, relevant attempt metadata, scoring logic version and comparability constraints.
-- Do not treat goals/preferences as test-score components.
-- Estimate total duration using actual tasks before presenting a fixed claim.
-- **No periodic reassessment is currently scheduled.** The previous weekly eligibility rule is superseded. A future official protocol requires a separate product and measurement review. Weekly Review is not a fifth test. Practice/rehearsal does not count as an official assessment; versions and valid comparison rules apply.
+The historical tables retain original responses, scores, versions, timestamps, attempt status and validity metadata. The former pages and API return HTTP 410 without sharing data. The application accepts no new assessments or reassessments.
 
-## 4.5 Results → separate plan-building presentation → activation
-
-> This results path applies only to people who choose optional Lab assessments. Without them, the Week 1 preview opens directly from Home (Journey Level 1), and activation remains an explicit choice.
-
-**Result scene:** `Your Starting Point` shows four distinct categories, valid task results and concise caveats. A clean, coordinated animation assembles the results; do not imply a medical diagnosis or common 0–100 brain score.
-
-**Plan-building scene:** a distinct, short illustrated transition: understanding goals → matching approved activity candidates → proposing a four-week roadmap → ready for review. Phase 1 should calculate from real demo inputs where feasible and label fixed demonstration behavior; the later service owns production computation. Azm may appear contextually in one meaningful frame.
+## 4.5 Week 1 preview and activation
 
 **Plan Preview:** user sees goal, proposed 28-day cycle, overall four-week direction, the *first detailed week*, recommended practice cadence, one chosen personal offline routine, and possible Shield support. The user can change permitted preferences and timing, see a recomputed preview if needed, then **Activate My Plan**. Do not start irreversible commitments merely because a preview was generated.
 
-**Product Tour:** short contextual overlays showing Home (next action), Recovery Plan (planning), Activities (execution), Digital Shield (protection), Garden (visual achievements), Insights (measurement), Lab (assessments) and Explore (initiatives/experiences). Tour should be skippable, replayable from Help and not a mandatory ten-step wizard.
+**Product Tour:** short contextual overlays showing Home (next action), Recovery Plan (planning), Activities (execution), Digital Shield (protection), Garden (visual achievements), Insights (recorded evidence) and Explore (initiatives/experiences). Tour should be skippable, replayable from Help and not a mandatory ten-step wizard.
 
-**Returning users:** use onboarding state to resume Azm, an unfinished quick-setup question, the story or Home. Completed users are not required to answer the new questions again. Optional Lab attempts resume within Lab; partial attempts are never shown as completed results. Existing plans and progress remain intact.
+**Returning users:** use onboarding state to resume Azm, an unfinished quick-setup question, the story or Home. Completed users are not required to answer the new questions again. Existing plans and progress remain intact.
 
 ---
 
@@ -327,7 +319,7 @@ Adjust is always **available to request**, but the engine distinguishes:
 | Protected session | Change strict block mid-active timer | Respect opted-in locked-session rules and browser capabilities; do not promise impossible enforcement |
 | Mentor assignment | Change a mentor-issued task | Participant **cannot** modify mentor's underlying assignment; request change from authorized Mentor |
 
-A quick preference update does **not** create an entirely new 28-day cycle. Significant change produces a version/revision of **future** plan content; recorded history, assessment data, previously earned rewards and evidence do not disappear. Users cannot mark missed verified activities as completed merely by editing a schedule.
+A quick preference update does **not** create an entirely new 28-day cycle. Significant change produces a version/revision of **future** plan content; recorded history, previously earned rewards and evidence do not disappear. Users cannot mark missed verified activities as completed merely by editing a schedule.
 
 ### D. History
 
@@ -377,20 +369,17 @@ Triggered around the week's end or upon return when a scheduled review is pendin
 | Genuine observed or honestly reported setback | Show an honest, source-labeled trend and supportive plan choices; Garden appearance changes only under a separately approved evidence-backed rule |
 | User completes entire cycle | Review outcomes, then select another cycle, adjusted approach or lighter maintenance mode |
 
-**Important:** elapsed calendar time, plan adherence, scrolling-goal progress and assessment performance are **four different notions**. Neither days since signup nor activity count directly equals recovery.
+**Important:** elapsed calendar time, plan adherence, scrolling-goal progress and practice performance are **four different notions**. Neither days since signup nor activity count directly equals recovery.
 
 ## 5.7 Suggested state machine and termination
 
 `Draft → Preview → Active → ReviewDue → (Adjusted Active / Active) → CycleEnded → Reviewed → (NextCycle / Maintenance)`.
 
-Allow `Paused`, `Cancelled` and `Archived` where product rules justify them; define permitted transitions in C# and validate them server-side. Plan changes should target future obligations only. Maintain `RecoveryJourney`, `RecoveryCycle`, revision history, weekly schedules/assignments, weekly reviews, eligible assessment attempts and evidence identifiers.
+Allow `Paused`, `Cancelled` and `Archived` where product rules justify them; define permitted transitions in C# and validate them server-side. Plan changes should target future obligations only. Maintain `RecoveryJourney`, `RecoveryCycle`, revision history, weekly schedules/assignments, weekly reviews and evidence identifiers.
 
-## 5.8 Reassessment and Lab relationship
+## 5.8 Recovery independence
 
-- No Lab test is required on initial Individual onboarding or for Recovery Plan activation. Existing results, attempts and versions remain intact.
-- No official reassessment cadence is active. Any future window, variants and comparability rules need separate approval; the former weekly pair is historical behavior.
-- **Free** access to necessary official reassessments and core historical comparisons was recommended and repeatedly maintained; do **not** put the user's basic right to see progress behind Plus.
-- Previous results remain stored, versioned and comparable only when instrument/scoring conditions allow. Practice effects can bias cognitive task scores. Inform users.
+Starting, reviewing and continuing Recovery use the person’s plan, recorded practice, routine and available browser evidence. Historical Lab versions and attempts are retained privately. The retired endpoints cannot read, change or create any of those records.
 
 ---
 
@@ -444,7 +433,7 @@ Allow `Paused`, `Cancelled` and `Archived` where product rules justify them; def
 - **Activities owns content, attempts, execution, completion and self-reported routine**.
 - **Shield owns manual blocking and shared site-time reminder**; it is not a row of nine Activities.
 - **Explore owns institution initiatives and organized offline/online opportunities**; these are not interchangeable with personal activities.
-- **Lab owns four formal tests**, not daily training mini-games.
+- **Meaningful Practices** score performance on their own exercises.
 - **Insights owns analysis**; **Garden owns earned appearance**.
 
 ## 7.2 Four Meaningful Practice types — current adopted taxonomy
@@ -470,7 +459,7 @@ Journey Level 1 — New Beginning is separate from Activity Difficulty. The publ
 - Proposed eligibility combines valid distinct completions, suitable scores where measurable, version/difficulty history, signs of struggle and user preference. **Two-day streak alone does not unlock a higher level**.
 - When eligible, show a prompt `Ready to try a longer one?` with `Try Next Level` / `Stay Here`; safe step-down is allowed without destroying history.
 - Numeric thresholds (number of attempts, passing performance, durations and load) are **to calibrate**, version and test, not clinical metrics or falsely agreed fixed values.
-- A meaningful practice is distinct from official Lab reassessment; frequent practice cannot claim improved brain health.
+- A Meaningful Practice result reflects that exercise alone.
 
 ## 7.4 Offline Life — light personal checklist, not full Habit Tracker
 
@@ -526,7 +515,7 @@ Every activity definition is versioned and has: category, goal tags, estimated t
 
 | Order | Section | Content and action |
 |---|---|---|
-| 1 | **Navbar** | Brand, Home, Recovery Plan, Activities, Digital Shield, Garden, Lab, Insights, Explore, Community; profile, notifications, and optional workspace selector. Responsive grouping if crowded. |
+| 1 | **Navbar** | Brand, Home, Recovery Plan, Activities, Digital Shield, Garden, Insights, Explore, Community; profile, notifications, and optional workspace selector. Responsive grouping if crowded. |
 | 2 | **Hero** | Elegant branded welcome; goal context and **one state-aware primary action**, plus a clear secondary `Explore Activities`/Activities CTA. Avoid redundant filler. |
 | 3 | **Your Goal** | Dedicated section with goal/target and appropriately labeled recent direction; opens Plan or Insights. |
 | 4 | **Your Garden** | Dedicated visual preview of the **four practice-type trees in the fixed Personal Garden scene** and latest meaningful growth; opens Garden. |
@@ -588,16 +577,15 @@ Reward evaluation consumes a unique source event ID, source version, subject, be
 
 **Garden celebrates earned events; Insights measures and explains distinct records.** The illustrative previous Insights design included `Focus Score 68`, `Depth Score 61`, `2.1h Average Scrolling Time`, `Consistency 76%` and smooth charts across days. These must **not** be presented as real values or objective neurocognitive improvement unless precise validated sources/definitions support them.
 
-Do **not** plot unrelated percentages, assessment task scores, hours of browser use and completion rate on one common 0–100 axis as if comparable. Avoid a generic `brain recovery %` or unsourced daily focus score. Formal Lab assessments do not generate daily improvements unless an eligible retest took place.
+Do **not** plot unrelated percentages, practice scores, hours of browser use and completion rate on one common 0–100 axis as if comparable. Avoid a generic `brain recovery %` or unsourced daily focus score.
 
-## 10.2 Five distinct domains
+## 10.2 Four distinct domains
 
 | Domain | What is displayed | Data provenance and limitation |
 |---|---|---|
 | **Digital Usage** | Tracked usage on selected sites, supported-browser time trends, configured threshold comparisons | Chrome-extension observed/derived; **not** phone app time or certain Reels-only time |
 | **Recovery Plan Adherence** | Due scheduled practices, completed, missed/excluded, reviews and plan adjustments | Plan scheduler + eligible activity records; not a diagnosis of behavioral recovery |
 | **Meaningful Practice** | Valid attempts, separate activity levels, and scored question outcomes | Activities Engine; progression may be different for each skill |
-| **Lab Assessments** | Baseline and eligible comparison attempts for four instruments | Versioned, non-diagnostic, comparable only with valid matched versions/protocols |
 | **Offline & Experiences** | Self-reported personal routine days, confirmed session/workshop/event/camp participation, initiative completions | Clearly separate self-report, registration, attendance and verified completion |
 
 If no extension data exists, show **`No browser usage data available`**, not `0 minutes` or a zero-height bar. Manual phone Screen Time summaries may be accepted as **self-reported**, but must not be silently combined with extension-observed usage.
@@ -616,8 +604,6 @@ Document numerator/denominator, time window, exclusions and treatment of resched
 
 Data coverage and tracking scope must be indicated. A disconnected extension means an incomplete observation period, **not** proof of zero use.
 
-**Assessment comparisons:** side-by-side attempt date, task variant, version and result. Do not show a growth percentage if only one baseline exists. Practice effects and test comparability must be explained.
-
 **Offline:** `self-reported routine completions` and `supervisor-confirmed attendance` should remain separate labels, not a universal accuracy-weighted fake wellbeing score.
 
 ## 10.4 Insights page specification
@@ -626,21 +612,19 @@ Data coverage and tracking scope must be indicated. A disconnected extension mea
 2. **At-a-glance cards:** no more than a few credible metrics; currently tracked goal, due practice completion and offline routine, each with period/source.
 3. **Digital Usage:** dedicated well-labeled chart for supported site activity and goal threshold; separate reported phone-use summary if present.
 4. **Practice & Plan:** adherence and training level progress. Link to detailed Recovery Plan History rather than duplicating the entire heatmap.
-5. **Assessment Changes:** the four tests, latest result and eligible comparisons, linking back to Lab.
-6. **Offline & Experiences:** routine participation, session and camp records; registration, attendance and completion statuses distinguished.
-7. **Recommendations:** a **small** number of reasoned, actionable next steps with source explanations and real CTA (`Open Activity`, `Review Plan`).
+5. **Offline & Experiences:** routine participation, session and camp records; registration, attendance and completion statuses distinguished.
+6. **Recommendations:** a **small** number of reasoned, actionable next steps with source explanations and real CTA (`Open Activity`, `Review Plan`).
 
 Example truthful recommendation: `Your recent valid Depth Practice attempts meet the configured requirements for the next reading level. Try Level 2?` Not `Your brain has healed by 31%`.
 
 ## 10.5 Source-quality and account states
 
-- New user: no Lab result unless one is chosen; comparisons pending.
+- New user: show an empty state for sources with no recorded evidence.
 - One week's evidence: a single-period summary; no fabricated month-over-month change.
 - Disconnected extension: last known valid timestamp, gap warning.
-- Reassessment unavailable/invalid: no comparison line.
 - Changed goal or site set: reset/annotate comparison context; avoid conflating different denominators.
 - Completed camp: count under structured experiences; its Garden decoration is a separate outcome.
-- Privacy controls determine who can see reports; Mentor and Institution do not automatically see personal browsing or Lab results.
+- Privacy controls determine who can see reports; Mentor and Institution do not automatically see personal browsing or private Recovery records.
 
 ## 10.6 AI involvement
 
@@ -680,7 +664,7 @@ ASP.NET Core/C# rules and real data definitions remain authoritative for scoring
 
 - Home may feature one suitable Initiative and a few Outdoor Experiences, but links to **Explore** where actual registration occurs.
 - Recovery Engine may **suggest** a relevant optional opportunity; it must never require purchase of a trip or participation in an unrelated topic to finish a personal Recovery Cycle.
-- Completion evidence flows to shared Participation/Reward systems when eligible. A camp decoration in Garden does **not** imply a lower Reels time or improved Lab score.
+- Completion evidence flows to shared Participation/Reward systems when eligible. A camp decoration in Garden does **not** imply a lower Reels time or improved practice performance.
 
 ---
 
@@ -702,7 +686,7 @@ ASP.NET Core/C# rules and real data definitions remain authoritative for scoring
 
 ## 12.2 Current status
 
-Page sections, actual social feature policy, whether contributor ranks/weekly challenges survive, moderation levels and final visual layout **remain to be finalized**. The prior Community screenshots are design reference, not fully adopted functional requirements. No added social metric should silently contaminate Recovery or Lab scores.
+Page sections, actual social feature policy, whether contributor ranks/weekly challenges survive, moderation levels and final visual layout **remain to be finalized**. The prior Community screenshots are design reference, not fully adopted functional requirements. No added social metric should silently change Recovery or practice evidence.
 
 ---
 
@@ -722,7 +706,7 @@ Dashboard, Assigned Groups, Assigned Students, Assignments, Reviews, Reports, In
 
 # 14. Invited Student and full Individual continuity
 
-An eligible Student joins an Institution Initiative through its application and admission flow. A shared link or invitation may identify the opportunity but cannot create an independent Coach Program membership, bypass verified identity/consent, or exceed **135 accepted students per Initiative**. Existing people reuse their human account. A limited invited workspace may show authorized Initiative groups, tasks, feedback, schedule and the Initiative Group Garden. Activating the full Individual workspace preserves those records under the same identity and then offers the personal journey; it does not retroactively infer Lab, Shield or Recovery outcomes.
+An eligible Student joins an Institution Initiative through its application and admission flow. A shared link or invitation may identify the opportunity but cannot create an independent Coach Program membership, bypass verified identity/consent, or exceed **135 accepted students per Initiative**. Existing people reuse their human account. A limited invited workspace may show authorized Initiative groups, tasks, feedback, schedule and the Initiative Group Garden. Activating the full Individual workspace preserves those records under the same identity and then offers the personal journey; it does not retroactively infer Shield or Recovery outcomes.
 
 The Student sees only their own application, assignments, submissions, reviews, bookings, attendance and completion, plus permitted group context. Revocation or withdrawal ends future access according to published policy and retains attributable history. Admission, session registration, booking, attendance and completion remain distinct facts.
 
@@ -803,15 +787,14 @@ These are target page requirements; current implementation categories are in §2
 | Public Home `index.html`, Landing `landing.html` | Product story, entry CTAs, feature/partner routes, legal/support links; responsive accessible motion | Public published content only; no fake live totals or placeholder links presented as working |
 | Register `register.html`; Partner `partners.html` / `#/auth/register` | Individual/Partner selection, direct Institution Representative profile/verification path, consent, validation, pending/rejected states | One human identity; no public Admin/Coach/Supervisor/Provider role grant; Platform Admin reviews Institution/Representative |
 | Login `login.html`, Invitation `join.html?token=…`, workspace switcher `#/auth/workspaces` | Credentials or demo identity, invitation preview/email match/OTP, accept/decline, expiry/recovery, allowed workspaces | Role grant only after valid scoped invitation and verification; no duplicate identity |
-| Azm/Setup `onboarding.html` | Meet Azm, exactly six one-at-a-time questions, save/resume, then HeroReels story | SQL-backed personal setup; Lab is optional |
-| Lab `lab.html`, `src/pages/member/lab/assessment.html?test=…` | Optional assessments, saved partial state, practice label, version/history/coverage | Private versioned Attempt records; historical windows retained; no new weekly eligibility assumed |
-| Starting Point `src/pages/member/onboarding/starting-point.html` | Optional results when present, preliminary Week 1 preview, goal/schedule/commitment, explicit Activate | Creates one personal Plan visible in Home/Recovery without any required assessment |
+| Azm/Setup `onboarding.html` | Meet Azm, exactly six one-at-a-time questions, save/resume, then HeroReels story | SQL-backed personal preferences and self-reported context |
+| Starting Point `src/pages/member/onboarding/starting-point.html` | Preliminary Week 1 preview, goal/schedule/commitment, explicit Activate | Creates one personal Plan visible in Home and Recovery |
 | Home `index.html` / `src/pages/member/dashboard/dashboard.html` | Next action, personal goal, plan/week, four-tree Garden preview, offline ideas, relevant Explore opportunities, Initiative status, Community and how-it-works, final CTA | Links to actual owned records; no invented testimonial, metrics or partner-only listing |
 | Recovery `recovery-plan.html`, Weekly Review `weekly-review.html` | Overview/This Week/Adjust/History, 28-day personal-cycle direction, due practices, evidence, future-only revisions, review choice | Plan and evidence private; missing days neutral; links to assigned/personal Activities without merging work scopes |
 | Activities `training.html`, Offline Routine within it | Four practice families, approved definitions/difficulty, due/Assigned filters, attempt instructions/evidence, Coach review state, user-chosen routine add/edit/pause/check | Personal Attempt/Assignment/Submission records; one qualifying source effect, no arbitrary to-do farming |
 | Digital Shield `shield.html` | Manual Website Protection and shared Website Usage Reminder, supported browser/site scope, threshold/prompt Continue Anyway/Back, disconnected/unsupported states | Real extension eventually required for blocking/telemetry; current local preview must not claim to block or measure phone apps |
 | Personal Garden `garden.html` | Four practice-type trees, bounded flower/rabbit/birdhouse, source history, neutral no-data, authorized Group Garden link | Versioned Reward projections; no central fifth tree, no Group region inside scene |
-| Insights `insights.html` | Digital Usage, Plan Adherence, Meaningful Practice, Lab, Offline & Experiences; timeframe/source/denominator and contextual next step | Only valid source-backed comparisons; Initiative Completed badge in history, no inferred recovery gain |
+| Insights `insights.html` | Digital Usage, Plan Adherence, Meaningful Practice, Offline & Experiences; timeframe/source/denominator and contextual next step | Only valid source-backed comparisons; Initiative Completed badge in history, no inferred recovery gain |
 | Explore `explore.html` | Search, kind/mode/date/availability/location filters, published Initiative/Session/Competition/Institution Outdoor Activity detail, `Organized by <Institution Name>`, separate Apply/Book/Waitlist CTAs, no-results/full/cancelled states | Same original published resource IDs as Institution; drafts hidden; applicant/booking status in My Initiatives/My Registrations |
 | Community `community.html` | Finite post/feed filters, create/reply/react/save/report, moderated states, optional opt-in achievement share | Moderation affects live feed; no reward for posts/likes or private disclosure without choice |
 | Profile `profile.html`, Pricing `pricing.html` | Identity/workspace grants, private settings, registration/program history, notifications, reset/demo labels; proposed plan catalog and price disclosure | Profile cannot issue own partner role; prices illustrative until approved, payment simulated |
@@ -852,7 +835,7 @@ The operational journeys below complement the page tables. A read always require
 | **H. Group Garden** | Reward evaluator writes unique eligible source effect and collective milestone | One Initiative-wide Garden; Initiative membership checked | Source correction is attributed; duplicate effect refused; no Activity scene |
 | **I. Institution Activity queue** | Representative writes Activity; Individual writes Booking/Queue response; system/Institution issues Offer; Supervisor writes attendance/completion | Regular Explore/My Registrations, Institution inventory/report; eligibility, held+confirmed cap, offer deadline and appointment checked | Cancel/Decline/Expire releases/reoffers; history and notices remain; camp reward only after qualified completion |
 | **J. Admin governance** | Admin writes entity/resource status, versioned catalog/CMS/moderation and audit | Explicit public/member/partner recipients; Admin grant and target allowlist checked | Unpublish/suspend/rollback changes future visibility, retains valid records and alerts affected people |
-| **K. Personal journey** | Individual writes six-answer Setup, a preliminary plan, explicit activation and Practice/Review; optional versioned Lab attempts remain separate | Own Home at Level 1, Recovery/Lab/Insights/Garden; identity and source rules checked without an assessment gate | Partial first run resumes; historical attempts remain; invalid comparison stays unavailable; plan changes future only |
+| **K. Personal journey** | Individual writes six-answer Setup, a preliminary plan, explicit activation and Practice/Review | Own Home at Level 1, Recovery/Insights/Garden; identity and source rules checked at activation | Partial first run resumes; historical data stays private; comparisons need valid evidence; plan changes future only |
 | **L. Cross-workspace identity** | Verified existing person accepts Coach/Supervisor/Student grant; Student upgrade adds Individual capability | Authorized switcher and same person's history; email/token/consent and active grant checked | Duplicate identity prevented; revoke scope leaves retained original records, no unrelated private access |
 
 ---
@@ -879,7 +862,7 @@ The operational journeys below complement the page tables. A read always require
 | Form Definition/Response, Competition Entry | Pinned published version, identified responses in Phase 1, restricted files/answers | Respondent and authorized owner/reviewer |
 | Institution Outdoor Activity/Camp | Institution owns activity, booking, safety and completion; optional Initiative link uses one source identity | Representative, assigned Supervisor, participant |
 | Practice Evidence, Reward Ledger, Garden Projection | One qualifying source event/policy effect, four Personal trees and approved decorations, correct Group owner | Person/group member, authorized operator summary |
-| Assessment Attempt, Plan/Review, Shield telemetry | Personal private sources with versions, supported-browser limits and comparable protocols | Individual, narrow explicit grant only |
+| Plan/Review, Shield telemetry | Personal private sources with versions, supported-browser limits and comparable protocols | Individual, narrow explicit grant only |
 | Notification and Audit Event | Recipient, resource, event ID, actor/time/reason, delivery/status | Recipient, authorized owner/Admin |
 
 Relational uniqueness, foreign keys, status constraints and transaction boundaries must enforce these invariants in the final backend. Model cancellations and corrections as attributed transitions, not silent deletion. Data migration from multiple current browser keys needs a documented ID map and reset/seed strategy; do not create another unsynchronized listing copy.
@@ -903,7 +886,7 @@ The maintained [v4.1 resource permission matrix](docs/architecture/permissions-m
 - In-person check-in uses Supervisor-validated booking QR primarily; typed/pasted booking code or reasoned manual exception is a valid fallback. Online uses `online-verified`; Hybrid follows selected mode. QR confirms check-in, not completion, learning or cognitive improvement.
 - Waitlist has `Queued → Offered → Accepted | Declined | Expired`, plus cancellation/reoffer and capacity validation. Phase-1 demo offers a controllable clock; final backend enforces transactions and scheduled expiry.
 - A suspension retains a student's seat under the **interim configurable default**; historical submissions, attendance and reviews persist. Resource closure or staff revocation removes future authority but preserves attributed history.
-- A published form, catalog activity, Initiative rule or assessment cannot silently rewrite records made under its earlier version. Corrections are new events with reason and authorized actor.
+- A published form, catalog activity or Initiative rule cannot silently rewrite records made under its earlier version. Corrections are new events with reason and authorized actor.
 - Rewards have unique source and policy references. One review/attendance/completion cannot be awarded twice through two linked workspaces. Missing data is neutral; no false `0 minutes`, decline, or medical improvement claim.
 
 ## 23.3 Notifications, errors and audit
@@ -918,7 +901,7 @@ Failures must leave original records unchanged or produce a traceable compensati
 
 ## 24.1 Privacy and young people
 
-- Individual assessment answers and private Results, Recovery, extension usage and personal routine are **private by default**.
+- Recovery, extension usage and personal routine are **private by default**. Retired Lab data has no active product access path.
 - Coach sees **assigned Initiative** participation and review material only. Institution sees its authorized enrollment/attendance and privacy-aware aggregates; an appointed Activity Supervisor sees the minimum information needed for assigned duties. Do not grant staff a universal `UserDetails` endpoint.
 - Ages 16–17 require age-appropriate consent/notice and stronger safeguards under applicable local law. Do not collect location, behavior, health and guardianship information merely because it is convenient.
 - If an offline event has legally/policy required parent/guardian consent, publish this before booking and handle the consent documentation securely; do not infer laws for all events.
@@ -944,7 +927,7 @@ Failures must leave original records unchanged or produce a traceable compensati
 ## 24.4 Accessibility and internationalization
 
 - Keyboard navigation, semantic headings/forms, visible focus, ARIA-compliant modal/dialog controls, accessible tabs, RTL-ready Arabic and English LTR direction.
-- For visual assessments, support adequate contrast, understandable instructions, alternatives when feasible and clear limitations of tasks.
+- For visual practices, support adequate contrast, understandable instructions, alternatives when feasible and clear limitations of tasks.
 - For Listening & Recall, content needs original/licensed audio; transcripts/captions should be available for accessibility, while noting altered test mode for comparability.
 - Motion-rich welcome transitions require `prefers-reduced-motion` and no essential information embedded only in animation.
 - Garden should provide a text equivalent for tree growth, decorations, collective milestones and neutral no-data status; charts need descriptions, accessible legends and non-color status labels.
@@ -956,7 +939,7 @@ Failures must leave original records unchanged or produce a traceable compensati
 - Report task-specific metrics, source coverage and valid comparison periods; account for practice effects.
 - Browser extension is scoped to **selected supported sites in the browser**; domain usage is not necessarily Reels consumption and is not phone-app total usage.
 - Show `Unavailable`, `No data`, `Self-reported`, `System-observed`, `Supervisor-confirmed` clearly where useful.
-- Informational awareness campaigns may be broad, but may not alter a user's personal recovery assessment except under a legitimate applicable goal/evidence design.
+- Informational awareness campaigns may be broad, but may not alter a user's personal Recovery evidence except under a legitimate applicable goal/evidence design.
 
 ## 24.6 Operational requirements
 
@@ -977,7 +960,7 @@ For every script record fixture, exact route/control, action, expected and actua
 
 | Demo | Steps and precise acceptance |
 |---|---|
-| **A. Personal Individual** | Register → Azm → six setup questions → HeroReels story (watch or skip) → Home at Level 1 with a preliminary Week 1 proposal → explicit plan preview/activation → valid practice and offline routine → Garden/Insights. Lab tasks remain optional and no weekly official reassessment is scheduled. No false score/usage or quiet-day decay; one event gives at most one authorized reward. |
+| **A. Personal Individual** | Register → Azm → six setup questions → HeroReels story (watch or skip) → Home at Level 1 with a preliminary Week 1 proposal → explicit plan preview/activation → valid practice and offline routine → Garden/Insights. No false score/usage or quiet-day decay; one event gives at most one authorized reward. |
 | **B. Institution to Individual** | Admin approves entity/Representative → Rep completes six builder stages and publishes unique structured Initiative → it appears in **regular** `explore.html` (draft hidden) → Individual applies → Rep and Supervisor see same application → Supervisor approves once → group/Coach allocated → separate session booking → in-person QR or typed code/manual exception, or online roster verification → factual attendance/report/rabbit if eligible → another student submits excuse → Supervisor recommends → Rep decides → `Absent + accepted excuse` visible, no rabbit. Test 135th/136th and 3rd/4th active Supervisor per Initiative. |
 | **C. Coach to collective Garden** | Rep invites Coach without central reapproval → active group assignment → Coach creates approved practice assignment/due/review → limited Student My Tasks and full Individual Activities → Assigned show same task semantics → submit → Needs Revision → resubmit → Approve → one corresponding type-tree effect when eligible and one Initiative-level Group Garden contribution → Coach periodic report → source-derived Supervisor Insights → Rep report and original drilldown. Other Coach roster/private Lab denied. |
 | **D. Institution Activity, queue and camp** | Verified Institution publishes a small-capacity standalone or Initiative-linked Camp → regular Explore shows the actual Institution organizer → bookings fill seats → next person Queued → cancellation creates Offered hold → Accept confirms one seat, or Decline/clock-driven Expire reoffers → appointed Supervisor validates check-in → separate completion criteria → Institution report and bounded birdhouse. No duplicate booking/reward or payment claim. |
@@ -996,7 +979,7 @@ For every script record fixture, exact route/control, action, expected and actua
 | ATT-11 / EXP-12 / REG-13 | QR replay idempotent; manual fallback reasoned; online-verified method; draft hidden and new publication on regular Explore; application/registration/withdrawal same IDs in owner and person views |
 | WAIT-14 | Queued→Offered→Accepted/Declined/Expired→reoffer, with demo clock, no expired acceptance or overbooking |
 | GARD-15 / GRP-16 | Eligible sources only, no extra completion tree, neutral inactivity; one Initiative Group Garden, no Coach-only/Provider/standalone camp scene; limited Student sees authorized Initiative Garden only. The separately scoped one-main-plant Personal Garden direction remains pending. |
-| LAB-17 / PRIV-18 | Plan activates without Lab results; optional attempts and historical versions remain private; partner staff cannot read unrelated personal data |
+| LAB-17 / PRIV-18 | Plan activates without Lab results; retired routes reject reads and writes and preserve private historical versions and attempts; partner staff cannot read unrelated personal data |
 | ADMIN-19 / ADMN-20 | Ordinary Initiative publish bypasses per-item Admin approval; unique legacy/workspace Admin features mapped to working destination; no dead Reports route |
 | STATE-21 / NOFAKE-22 | Cancel/close/revoke preserves history and notifies; seeded metrics labeled; no fake sent email, completed payment, production auth or concurrency guarantee |
 
@@ -1006,7 +989,7 @@ Final server test family additionally requires authenticated MVC action authoriz
 
 # 26. Decision register: authoritative, interim and open
 
-This ledger records **D01–D48** from 15 October. The 4 November v4.1 decisions supersede conflicting entries, including D10, D13, D15, D18, D19, D22, D24, D40 and D44. Onboarding 2.0 supersedes D04, D05 and D43: six answers, HeroReels, Home at Level 1, optional Lab and no automatic weekly reassessment are current. The [v4.1 target map](docs/architecture/p0-target-v4.1.md) is the current authority for role scope. `Interim` remains a configurable demonstration default, not immutable commercial policy.
+This ledger records **D01–D48** from 15 October. The 4 November v4.1 decisions supersede conflicting entries, including D10, D13, D15, D18, D19, D22, D24, D40 and D44. Onboarding 2.0 supersedes D04, D05 and D43: six answers, HeroReels and Home at Level 1 were adopted. The December 1, 2026 owner decision supersedes the optional Lab policy and retires all four assessments. The [v4.1 target map](docs/architecture/p0-target-v4.1.md) is the current authority for role scope. `Interim` remains a configurable demonstration default, not immutable commercial policy.
 
 | ID | Final status and enforceable decision |
 |---|---|
@@ -1051,8 +1034,8 @@ This ledger records **D01–D48** from 15 October. The 4 November v4.1 decisions
 | D39 | **Approved:** Initiative join, session registration, attendance, completion and reward separate; geography/mode explicit. |
 | D40 | **v4.1:** Institution owns Outdoor Activity bookings and safety; optional Initiative link is an implementation design choice. |
 | D41 | **Approved:** no anonymous Phase-1 surveys; versioned identified responses with consent/access restrictions. |
-| D42 | **Approved direction:** Lab history/eligibility findable from navigation; exact UI treatment is design detail. |
-| D43 | **Superseded by Onboarding 2.0:** historical four-baseline and weekly rotating-task direction. Results and versions are retained; future reassessment needs separate approval. |
+| D42 | **Superseded by the December 1, 2026 decision.** Previously approved direction: Lab history/eligibility findable from navigation; exact UI treatment is design detail. |
+| D43 | **Superseded by Onboarding 2.0:** historical four-baseline and weekly rotating-task direction. The 1 December 2026 decision retires all four instruments and any reassessment. Results and versions are retained privately. |
 | D44 | **v4.1:** full personal product, two Shield functions, four practices, Recovery, Community and one Admin remain; Institution operates outdoor activities, with no independent Provider cycle. |
 | D45 | **Approved:** one person identity, multiple scoped workspaces and memberships. |
 | D46 | **Approved:** Initiative/camp participation never fabricates Lab, Shield or Recovery improvement. |
@@ -1067,9 +1050,8 @@ One central journey tree, one tree per earned event, per-internal-Coach Institut
 
 ## 26.2 Genuinely open product/policy choices
 
-1. Exact Lab weekly window length, instrument variants, scoring/comparability and missed-window handling; preserve the observed Digital Habits + rotating task direction for now, but its every-third-cycle four-test behavior is not owner-approved.
 2. Exact Garden tree species, type-growth thresholds, decorative repeat ceilings and collective milestone thresholds/visual arrangement; no punitive no-data rule.
-3. Recovery continuation rules, practice daily load, and medically responsible measurement protocol.
+3. Recovery continuation rules and practice daily load.
 4. Typed Institution/Representative verification fields and evidence, Representative replacement, age/guardian consent, retention, appeal and Institution Activity incident policies for production.
 5. Waiting-list order/priority exceptions, cancellation cutoff and external delivery method; the 24-hour expiry is an **interim configurable** default.
 6. Whether an accepted excuse waives a mandatory session, triggers a makeup or affects final completion; publish per Initiative before enrollment.
@@ -1117,7 +1099,7 @@ These questions do **not** reopen D10/D13/D19/D28/D37/D38 or justify reducing th
 > Your answers and results are private by default. DeepSprout will use them to help build a plan around your goals.
 > There are no perfect answers. Just be yourself!
 
-**Current first run:** Meet Azm → six questions → HeroReels (watch or skip) → Home at Level 1. The Week 1 preview and explicit activation follow from Home; the following historical results copy applies only to optional Lab results.
+**Current first run:** Meet Azm → six questions → HeroReels (watch or skip) → Home at Level 1. The Week 1 preview and explicit activation follow from Home; the following results copy is retained as historical design evidence.
 
 **Suggested results and plan scenes:** `Your Starting Point` → `Building Your Plan` → `Activate My Plan`.
 
@@ -1160,9 +1142,8 @@ This specification is the **upstream product contract**. Before intensive implem
 | **Information Architecture / Sitemap** | Every page, destination, route and its navigation relationship |
 | **User Flow / Journey Diagrams** | What happens screen-by-screen for first-time/returning/partner users? |
 | **Activity Catalog Specification** | For each practice: content, duration, attempts, evidence, progression, reward and error cases |
-| **Recovery Engine Rule Book** | How goals/tests/time availability affect weekly schedule and revision? |
+| **Recovery Engine Rule Book** | How goals and available time affect weekly schedule and revision? |
 | **Garden Reward & Data-status Rule Book** | Which eligible sources progress the four practice-type trees and bounded flower/rabbit/birdhouse; how does no-data stay neutral; how are Group milestones capped? |
-| **Assessment Protocols** | Four instruments: task mechanics, validation, scoring, comparability and privacy notices |
 | **Extension Feasibility Contract** | Technically verified Chrome blocking/supported-site tracking behavior, failure states and installation |
 | **Use Case UML** | Primary actors, authorized use cases, include/extend relationships where justified |
 | **Activity / State UML** | Approval, Initiative, Experience Booking, Seat Offer, Program, Submission, Plan and Reward state machines |
@@ -1178,7 +1159,7 @@ This specification is the **upstream product contract**. Before intensive implem
 ## 28.1 Engineering implementation dependency order — not feature removal
 
 1. Identity, scopes, authorization, audit foundation, versioning conventions.
-2. Individual first-run, Lab, Recovery, Activities, Shield interface contract, simple Garden and Insights.
+2. Individual first-run, Recovery, Activities, Shield interface contract, simple Garden and Insights.
 3. Institution-scoped Coach/Supervisor invitations, secure Initiative Student admission and group rewards.
 4. Institution applications, Initiative Builder, sessions, forms/surveys and participation reports.
 5. Institution Outdoor Activity publication, booking/capacity, Waiting List, safety, attendance and camp completion.
@@ -1211,8 +1192,8 @@ This documentation pass inspected current `src/DeepSprout.Web/wwwroot/src/js/dat
 | Technology | Static HTML/CSS/JS in `Client/`, local browser data; `Server/` README only, no Angular project. `Client/serve.py` serves the site. | **SIMULATED** phase-1 base; final Angular/ASP.NET Core/EF Core/SQL Server **NOT IMPLEMENTED** |
 | Partner local command workflows | The dated cycle audit (15 October; removed 8 November 2026, in Git history) reports ten passing `partner-store.test.mjs` cases for local group/invite/review, Initiative/session/form, booking/offer, appointment/attendance, approval and ownership commands. | **IMPLEMENTED AND VERIFIED in that local audit only**; browser end-to-end and regular Individual effects remain unverified or broken as noted below |
 | Identity | `storage.js` uses `deepsprout-user-v1`; `account.js` uses `deepsprout-account-changes-v1:<choice>` and JSON seeds; partner `store.js` uses `deepsprout-ecosystem-demo-v1`; legacy Admin has another store. Partner invitation/role flows operate locally. | **BROKEN CROSS-WORKSPACE** one-person identity and permissions; real auth/OTP **NOT IMPLEMENTED** |
-| First run (historical audit) | Four assessment tasks, onboarding and Starting Point pages existed when this audit was written. | **SUPERSEDED:** current first run uses six questions, HeroReels and Home at Level 1; Lab is optional. |
-| Lab (historical audit) | The older client used cycle-end or later weekly windows. | **SUPERSEDED:** no automatic official window is scheduled; historical attempts and windows remain. |
+| First run (historical audit) | Four assessment tasks, onboarding and Starting Point pages existed when this audit was written. | **SUPERSEDED:** current first run uses six questions, HeroReels and Home at Level 1; Lab is retired by the December 1, 2026 decision. |
+| Lab (historical audit) | The older client used cycle-end or later weekly windows. | **SUPERSEDED:** Lab is retired. Historical attempts and windows remain private. |
 | Recovery/Activities/Shield | Personal plan, weekly review, four practice-card timers and routine exist locally. Shield page has local preferences/timer, no extension blocking or shared usage threshold; legacy Admin activity guides reach regular Activities but do not become scored practices. | **SIMULATED/PARTIAL** personal product; two Shield capabilities and full practice content **TARGET REQUIREMENT** |
 | Personal Garden | `garden.js` constructs a journey tree plus trees per earned achievement; `account.js:garden()` computes quiet-day dimming, generic steps from practice/routine/review/attendance and a companion from weekly review. Home preview uses older art. | **IMPLEMENTED BUT CONFLICTING:** exact four type trees, three decorations, source rules, neutral no-data and matching preview **TARGET REQUIREMENT** |
 | Institution/Coach/Student/Provider/Supervisor | `workspaces.html` has substantial hash-route pages, local commands, builder drafts, reports, partner Participant view and shared partner store. Ten partner-domain cases passed in prior audit, but not all visible controls were clicked. Existing Initiative builder lacks the approved Free/Paid and Supervisor gate and uses a broader capacity field; staff and admission authority differ. | **WORKS INSIDE PARTNER ECOSYSTEM ONLY / IMPLEMENTED BUT NOT FULLY VERIFIED**; new approved role and state rules **TARGET REQUIREMENT** |

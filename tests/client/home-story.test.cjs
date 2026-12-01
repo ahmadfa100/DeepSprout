@@ -71,9 +71,8 @@ const url = `${process.env.BASE_URL || 'http://127.0.0.1:8765'}/src/pages/public
     await page.locator('#timer-reset').click();
     for (const button of await page.locator('[data-habit]').all()) await button.click();
     assert.equal(await page.locator('#garden-count').textContent(), '3 / 3');
-    await page.locator('#start [data-open-check]').click();
-    assert.equal(await page.locator('#focus-dialog').evaluate(el => el.open), true);
-    await page.keyboard.press('Escape');
+    assert.match(await page.locator('#start a.button').getAttribute('href'), /register.html#individual$/);
+    assert.equal(await page.locator('#focus-dialog').count(),0);
     await page.emulateMedia({ reducedMotion:'no-preference' }); await page.waitForTimeout(200);
     assert.equal(await page.locator('.feed-fragment').count(), 12);
     assert.deepEqual(errors, []);

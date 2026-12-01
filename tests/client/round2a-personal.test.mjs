@@ -1,59 +1,133 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fixture,page,result,baselines} from './helpers/personal-fixture.mjs';
-import {dispatch} from '../../src/DeepSprout.Web/wwwroot/src/workspaces/store.js';
-test('2A-1 questionnaire progression belongs to one original run/person, resumes after reload and only a complete valid result counts',async()=>{
- const f=fixture(),pid=f.register(),a=await page(f.storage).DeepSproutAccount.load(),run=a.beginAssessment('digital-habits');a.saveAssessmentProgress(run.id,{q1:2,q2:0});const rehearsal=a.beginAssessment('digital-habits',{practice:true});assert.equal(rehearsal.mode,'practice');assert.equal(a.assessmentDraft('digital-habits').id,run.id,'explicit practice preserves the separate official questionnaire draft');const b=await page(f.storage).DeepSproutAccount.load();assert.equal(b.assessmentDraft('digital-habits').id,run.id);assert.equal(b.assessmentDraft('digital-habits').answers.q2,0);assert.equal(b.baselineComplete(),false);
- const invalid=b.mutate({type:'assessment.add',attempt:{id:run.id,definitionId:'digital-habits',version:run.version,official:true,valid:true,score:2,raw:{answers:{q1:2,q2:0}}}}).attempt;assert.equal(invalid.valid,false);assert.equal(b.checkInMode('digital-habits').mode,'official');const valid=result(b,'digital-habits');assert.notEqual(valid.id,invalid.id);assert.equal(valid.personId,pid);assert.equal(valid.status,'Completed');assert.ok(valid.protocolVersion&&valid.scoringVersion&&valid.startedAt&&valid.completedAt);assert.equal(b.baselineResults()[0].attempt.id,valid.id);assert.equal(b.checkInMode('digital-habits').mode,'practice');assert.throws(()=>b.mutate({type:'assessment.add',attempt:valid}),/already recorded/);
-});
-test('2A-1 interrupted timed attempts cannot finish or combine runs; invalid attempts leave an official retry',async()=>{
- const f=fixture();f.register();const a=await page(f.storage).DeepSproutAccount.load(),first=a.beginAssessment('sustained-attention');a.interruptAssessment(first.id,'Browser hidden');const second=a.beginAssessment('sustained-attention');assert.notEqual(first.id,second.id);assert.throws(()=>a.mutate({type:'assessment.add',attempt:{id:first.id,official:true,definitionId:first.definitionId,version:first.version,valid:true,score:80}}),/interrupted/);const invalid=result(a,'sustained-attention',{raw:{hits:[300],goTotal:1,noGoTotal:0,falseAlarms:0}});assert.equal(invalid.status,'Invalid');assert.equal(a.checkInMode('sustained-attention').mode,'official');const valid=result(a,'sustained-attention');assert.equal(valid.status,'Completed');assert.equal(a.exportRecord().assessmentRuns.find(r=>r.id===first.id).status,'Interrupted');assert.equal(a.exportRecord().assessmentAttempts.length,2);
-});
-test('2A-1 each first official result must match its current contract; incompatible historical results remain visible without a comparison',async()=>{
- const f=fixture();f.register();const p=page(f.storage),a=await p.DeepSproutAccount.load();baselines(a);assert.equal(a.baselineComplete(),true);const all=a.exportRecord().assessmentAttempts;assert.equal(p.DeepSproutAccount.compatibleAssessments(all[0],{...all[0],version:'DH-99.0'}).includes('version'),true);assert.match(p.DeepSproutAccount.compatibleAssessments(all[1],{...all[1],valid:false}),/valid/);assert.match(p.DeepSproutAccount.compatibleAssessments(all[3],{...all[3],variant:'other-passage'}),/variant/);assert.match(p.DeepSproutAccount.compatibleAssessments(all[1],{...all[1],measurementContext:{response:'other-input',presentation:'narrow'}}),/conditions/);assert.match(p.DeepSproutAccount.compatibleAssessments({...all[1],measurementContext:{response:'unrecorded',presentation:'unrecorded'}},{...all[1],measurementContext:{response:'unrecorded',presentation:'unrecorded'}}),/conditions/);assert.equal(a.checkIns().some(x=>x.comparison),false);
-});
-test('2A-1 save failures are atomic and stale/other canonical people cannot reuse questionnaire drafts or completion',async()=>{
- const f=fixture(),pid=f.register(),a=await page(f.storage).DeepSproutAccount.load();const run=a.beginAssessment('digital-habits');a.saveAssessmentProgress(run.id,{q1:1});f.fail('*');assert.throws(()=>a.saveAssessmentProgress(run.id,{q1:2}),/could not be saved/);assert.equal(a.assessmentDraft('digital-habits').answers.q1,1);f.fail('');const bpid=f.register('Personal B'),b=await page(f.storage).DeepSproutAccount.load();assert.equal(b.assessmentDraft('digital-habits'),null);assert.equal(b.baselineComplete(),false);assert.throws(()=>a.saveAssessmentProgress(run.id,{q2:2}),/identity changed/);dispatch('demo.signin',{personId:pid});assert.equal((await page(f.storage).DeepSproutAccount.load()).assessmentDraft('digital-habits').answers.q1,1);assert.notEqual(pid,bpid);
+import { fixture, page, setupJournal } from './helpers/personal-fixture.mjs';
+import { dispatch } from '../../src/DeepSprout.Web/wwwroot/src/workspaces/store.js';
+
+const journalKey = person => `deepsprout-account-changes-v1:person:${person}`;
+const date = '2026-10-01';
+const at = date + 'T09:00:00Z';
+
+function seedHistory(f, person) {
+ const run = {id:'historic-run',personId:person,definitionId:'digital-habits',status:'In progress',startedAt:at};
+ const attempt = {id:run.id,personId:person,definitionId:run.definitionId,kind:'baseline',status:'Completed',
+   version:'DH-1.0',protocolVersion:'DH-protocol-1',scoringVersion:'DH-sum-1',official:true,valid:true,
+   score:17,on:date,startedAt:at,completedAt:at,raw:{answers:{q1:3}}};
+ const events=JSON.parse(f.values.get(journalKey(person)) || '[]');
+ events.push({type:'assessment.start',at,run},{type:'assessment.progress',at,id:run.id,answers:{q1:3}},
+   {type:'assessment.add',at,attempt});
+ f.values.set(journalKey(person),JSON.stringify(events));
+ return attempt;
+}
+
+test('Retired browser assessment writes cannot append or modify journal events', async()=>{
+ const f=fixture(), person=f.register();
+ const a=await page(f.storage).DeepSproutAccount.load();
+ setupJournal(a);
+ const original=f.values.get(journalKey(person));
+ for(const type of ['assessment.start','assessment.progress','assessment.interrupt','assessment.add'])
+  assert.throws(()=>a.mutate({type}),/Lab has been retired/);
+ assert.equal(f.values.get(journalKey(person)),original);
+ for(const method of ['beginAssessment','assessmentDraft','saveAssessmentProgress','checkIns','checkInWindow'])
+  assert.equal(typeof a[method],'undefined');
 });
 
-test('2A-2 Onboarding 2.0 activation needs the person\'s goal and one commitment but no Lab result; it creates one original Person plan and versioned introductory levels',async()=>{
- const f=fixture(),pid=f.register(),a=await page(f.storage).DeepSproutAccount.load();
- assert.throws(()=>a.mutate({type:'plan.activate',commitment:{title:'Walk'}}),/goal/,'a goal from Quick Setup or the preview is required');
- assert.throws(()=>a.mutate({type:'plan.activate',goal:'reduce-scrolling'}),/commitment/);
+test('Legacy assessment journal entries survive replay without a visible result or comparison',async()=>{
+ const f=fixture(), person=f.register(), expected=seedHistory(f,person);
+ const original=f.values.get(journalKey(person));
+ const a=await page(f.storage).DeepSproutAccount.load();
+ const record=a.exportRecord();
+ const actual=record.assessmentAttempts.find(item=>item.id===expected.id);
+ assert.equal(actual.scoringVersion,expected.scoringVersion);
+ assert.equal(actual.score,expected.score);
+ assert.equal(actual.raw.answers.q1,3);
+ assert.equal(record.assessmentRuns[0].answers.q1,3);
+ assert.equal(record.assessmentRuns[0].status,'Completed');
+ assert.equal(f.values.get(journalKey(person)),original);
+ assert.ok(a.history().every(event=>event.kind!=='baseline'));
+ assert.ok(a.nextSteps().every(step=>!step.href.includes('/lab/')));
+});
+
+test('Another local person cannot read or change the prior person’s historical journal',async()=>{
+ const f=fixture(), person=f.register(), expected=seedHistory(f,person);
+ const a=await page(f.storage).DeepSproutAccount.load();
+ f.register('Personal B');
+ const b=await page(f.storage).DeepSproutAccount.load();
+ assert.equal(b.exportRecord().assessmentAttempts.length,0);
+ assert.throws(()=>a.mutate({type:'assessment.add',attempt:expected}),/identity changed/);
+ dispatch('demo.signin',{personId:person});
+ assert.equal((await page(f.storage).DeepSproutAccount.load()).exportRecord().assessmentAttempts[0].id,expected.id);
+});
+
+test('Setup save failures are atomic and a fresh page resumes the same personal inputs',async()=>{
+ const f=fixture(), person=f.register(), a=await page(f.storage).DeepSproutAccount.load();
+ setupJournal(a);
+ const original=f.values.get(journalKey(person));
+ f.fail('*');
+ assert.throws(()=>a.mutate({type:'setup.save',setup:{availableDays:'5'}}),/could not be saved/);
+ assert.equal(f.values.get(journalKey(person)),original);
+ f.fail('');
+ const b=await page(f.storage).DeepSproutAccount.load();
+ assert.equal(b.profile().setup.availableDays,'3');
+ f.register('Personal B');
+ assert.equal((await page(f.storage).DeepSproutAccount.load()).profile().setup,null);
+});
+
+test('Activation needs a goal and commitment and creates one original 28-day plan at Level 1',async()=>{
+ const f=fixture(), person=f.register(), a=await page(f.storage).DeepSproutAccount.load();
+ assert.throws(()=>a.mutate({type:'plan.activate',commitment:{title:'Walk'}}),/Choose your own goal/);
+ setupJournal(a);
+ assert.throws(()=>a.mutate({type:'plan.activate'}),/offline commitment/);
+ a.mutate({type:'plan.activate',commitment:{title:'A five-minute walk'}});
+ const record=a.exportRecord();
+ assert.equal(record.plan.personId,person);
+ assert.equal(a.plan().lengthDays,28);
+ assert.equal(record.plan.baselineIds,undefined);
+ assert.equal(record.levelEvents.length,4);
+ assert.ok(record.levelEvents.every(row=>row.level===1&&row.sourcePlanId===record.plan.id));
+ assert.throws(()=>a.mutate({type:'plan.activate',commitment:{title:'Walk'}}),/already active/);
+});
+
+test('Older assessment results and demo clock changes never affect the plan or weekly review',async()=>{
+ const f=fixture(), person=f.register(), expected=seedHistory(f,person);
+ const a=await page(f.storage).DeepSproutAccount.load();
+ a.setDemoClock('2026-09-30T12:00:00+03:00');
+ setupJournal(a);
+ a.mutate({type:'plan.activate',commitment:{title:'Walk'}});
+ assert.equal(a.exportRecord().plan.baselineIds,undefined);
+ a.setDemoClock('2026-10-06T12:00:00+03:00');
+ assert.equal(a.reviews().history.length,0);
+ assert.ok(a.weeklyProposal(1).evidence);
+ assert.equal(a.exportRecord().assessmentAttempts[0].id,expected.id);
+ assert.ok(a.nextSteps().every(step=>!step.href.includes('/lab/')));
+});
+
+test('Preview and tour state persist for the current person through save errors and reload',async()=>{
+ const f=fixture(), person=f.register(), a=await page(f.storage).DeepSproutAccount.load();
+ setupJournal(a);
+ a.mutate({type:'onboarding.preview',preview:{goal:'reduce-scrolling',days:2,minutes:10,commitment:{title:'Walk'}}});
+ a.mutate({type:'plan.activate',commitment:{title:'Walk'}});
+ f.fail('*');
+ assert.throws(()=>a.mutate({type:'tour.record',status:'Completed'}),/could not be saved/);
+ assert.equal(a.tour(),null);
+ f.fail('');
+ a.mutate({type:'tour.record',status:'Skipped'});
+ const b=await page(f.storage).DeepSproutAccount.load();
+ assert.equal(b.tour().personId,person);
+ assert.equal(b.tour().status,'Skipped');
+ assert.equal(b.preview().minutes,10);
+ f.register('Tour B');
+ assert.equal((await page(f.storage).DeepSproutAccount.load()).tour(),null);
+});
+
+test('An upgraded Student keeps the same identity and existing work on starting Quick Setup',async()=>{
+ const f=fixture();
+ dispatch('demo.signin',{personId:'p-noor'});
+ const before=JSON.stringify(JSON.parse(f.values.get('deepsprout-ecosystem-demo-v1')).submissions);
+ dispatch('account.upgrade',{consent:true});
+ const a=await page(f.storage).DeepSproutAccount.load();
+ assert.equal(a.id,'person:p-noor');
+ assert.equal(a.plan(),null);
  assert.equal(a.exportRecord().assessmentAttempts.length,0);
- a.mutate({type:'plan.activate',goal:'reduce-scrolling',goalLabel:'Less scrolling',commitment:{title:'A five-minute walk'}});
- const d=a.exportRecord();assert.equal(d.plan.personId,pid);assert.ok(d.plan.id);assert.deepEqual(Array.from(d.plan.baselineIds),[],'no Lab result is required or invented');assert.equal(d.levelEvents.length,4);assert.ok(d.levelEvents.every(e=>e.level===1&&e.policyVersion===1&&e.sourcePlanId===d.plan.id));
- assert.throws(()=>a.mutate({type:'plan.activate',goal:'reduce-scrolling',commitment:{title:'Duplicate'}}),/already active/);assert.equal(a.exportRecord().routine.length,1);
- // Optional first Lab results that already exist are linked, never required.
- f.register('Personal with Lab');const b=await page(f.storage).DeepSproutAccount.load();baselines(b);b.mutate({type:'plan.activate',goal:'offline-time',commitment:{title:'Read on paper'}});assert.equal(b.exportRecord().plan.baselineIds.length,4);
-});
-test('2A-2 preview and tour status persist for the canonical Person; failed tour save does not signal completion',async()=>{
- const f=fixture(),pid=f.register(),a=await page(f.storage).DeepSproutAccount.load();baselines(a);a.mutate({type:'onboarding.preview',preview:{goal:'reduce-scrolling',days:2,minutes:10,commitment:{title:'Walk'}}});a.mutate({type:'plan.activate',commitment:{title:'Walk'}});f.fail('*');assert.throws(()=>a.mutate({type:'tour.record',status:'Completed'}),/could not be saved/);assert.equal(a.tour(),null);f.fail('');a.mutate({type:'tour.record',status:'Skipped'});const b=await page(f.storage).DeepSproutAccount.load();assert.equal(b.tour().personId,pid);assert.equal(b.tour().status,'Skipped');assert.equal(b.preview().minutes,10);f.register('Tour B');const c=await page(f.storage).DeepSproutAccount.load();assert.equal(c.preview(),null);assert.equal(c.tour(),null);
-});
-
-test('2A-3 Onboarding 2.0 schedules no weekly Lab window; after a first official result the Lab offers practice only',async()=>{
- const f=fixture();f.register();const a=await page(f.storage).DeepSproutAccount.load();a.setDemoClock('2026-10-01T12:00:00+03:00');baselines(a);a.mutate({type:'plan.activate',goal:'reduce-scrolling',commitment:{title:'Walk'}});const operational=f.values.get('deepsprout-ecosystem-demo-v1');
- for(const day of ['2026-10-08','2026-10-15','2026-10-29','2026-12-10']){a.setDemoClock(day+'T12:00:00+03:00');const due=a.checkInWindow();assert.equal(due.state,'optional');assert.equal(due.tasks.length,0);assert.equal(a.checkInMode('sustained-attention').mode,'practice');}
- assert.throws(()=>a.beginAssessment('digital-habits'),/already completed/);assert.equal(a.beginAssessment('digital-habits',{practice:true}).mode,'practice');
- assert.equal(typeof a.configureLab,'undefined','the retired weekly window policy has no control');assert.equal(a.exportRecord().assessmentAttempts.length,4);
- assert.equal(f.values.get('deepsprout-ecosystem-demo-v1'),operational);assert.equal(a.exportRecord().plan.startDate,'2026-10-01');
-});
-test('2A-3 historical repeat results stay comparable only under the same version, protocol, variant, difficulty and conditions; history is retained',async()=>{
- const f=fixture(),pid=f.register();let p=page(f.storage),a=await p.DeepSproutAccount.load();a.setDemoClock('2026-10-01T12:00:00+03:00');const baseline=baselines(a)[0];
- // A weekly result recorded under the retired policy is imported as history; no new weekly window creates one.
- const storageKey=`deepsprout-account-changes-v1:person:${pid}`,events=JSON.parse(f.values.get(storageKey));
- const repeat={...baseline,id:'historical-dh-week1',kind:'weekly',week:1,windowId:'historical-week-1',on:'2026-10-08',startedAt:'2026-10-08T08:00:00Z',completedAt:'2026-10-08T08:05:00Z'};
- events.push({type:'assessment.add',at:repeat.completedAt,on:repeat.on,attempt:repeat});f.values.set(storageKey,JSON.stringify(events));
- a=await page(f.storage).DeepSproutAccount.load();a.setDemoClock('2026-10-08T12:00:00+03:00');a=await page(f.storage).DeepSproutAccount.load();assert.equal(a.checkIns().find(e=>e.id==='digital-habits').comparison.to.id,repeat.id);
- for(const [key,value]of [['version','DH-99.0'],['protocolVersion','unknown'],['scoringVersion','changed'],['variant','other'],['difficulty','other'],['conditions','other']])assert.match(p.DeepSproutAccount.compatibleAssessments(baseline,{...repeat,[key]:value}),/Comparison unavailable/);
- const more=JSON.parse(f.values.get(storageKey));more.push({type:'assessment.add',at:'2026-10-09T08:00:00Z',on:'2026-10-09',attempt:{...repeat,id:'historical-dh99',on:'2026-10-09',startedAt:'2026-10-09T07:55:00Z',completedAt:'2026-10-09T08:00:00Z',version:'DH-99.0'}});f.values.set(storageKey,JSON.stringify(more));a=await page(f.storage).DeepSproutAccount.load();assert.ok(a.checkIns().find(e=>e.id==='digital-habits').comparison,'future-dated imported result is not compared before its date');a.setDemoClock('2026-10-09T12:00:00+03:00');a=await page(f.storage).DeepSproutAccount.load();const item=a.checkIns().find(e=>e.id==='digital-habits');assert.equal(item.comparison,null);assert.match(item.comparisonReason,/version/);assert.equal(item.history.length,3);
-});
-test('2A-3 same-ID upgraded Student starts an empty personal journey and Person clocks never rewrite seed story evidence',async()=>{
- const f=fixture(),pid=f.register();const a=await page(f.storage).DeepSproutAccount.load();a.setDemoClock('2026-10-01T12:00:00+03:00');baselines(a);dispatch('demo.signin',{personId:'p-noor'});const before=JSON.stringify(JSON.parse(f.values.get('deepsprout-ecosystem-demo-v1')).submissions);dispatch('account.upgrade',{consent:true});const student=await page(f.storage).DeepSproutAccount.load();assert.equal(student.id,'person:p-noor');assert.equal(student.baselineComplete(),false);student.setDemoClock('2026-11-02T12:00:00+03:00');assert.equal(JSON.stringify(JSON.parse(f.values.get('deepsprout-ecosystem-demo-v1')).submissions),before);dispatch('demo.signin',{personId:pid});assert.equal((await page(f.storage).DeepSproutAccount.load()).todayKey,'2026-10-01');dispatch('demo.signin',{personId:'p-ahmad'});const seeded=await page(f.storage).DeepSproutAccount.load(),dates=seeded.exportRecord().assessmentAttempts.map(a=>a.on),asOf=seeded.exportRecord().account.asOf;seeded.setDemoClock('2026-11-20T12:00:00+03:00');assert.deepEqual(Array.from(seeded.exportRecord().assessmentAttempts,a=>a.on),Array.from(dates));seeded.setDemoClock(null);assert.equal(seeded.todayKey,asOf);
-});
-
-test('2A-3 moving the personal clock before recorded first results does not permit a duplicate official attempt, and activation never waits for Lab results',async()=>{
- const f=fixture();f.register();const a=await page(f.storage).DeepSproutAccount.load();a.setDemoClock('2026-10-16T12:00:00+03:00');const originals=baselines(a);a.setDemoClock('2026-10-15T12:00:00+03:00');assert.equal(a.baselineComplete(),false);assert.throws(()=>a.beginAssessment('digital-habits'),/already completed/);
- a.mutate({type:'plan.activate',goal:'reduce-scrolling',commitment:{title:'Walk'}});assert.ok(a.exportRecord().plan,'activation does not depend on Lab results');
- assert.equal(a.exportRecord().assessmentAttempts.length,4);a.setDemoClock('2026-10-17T12:00:00+03:00');assert.equal(a.baselineComplete(),true);assert.equal(a.exportRecord().assessmentAttempts[0].id,originals[0].id);
+ setupJournal(a);
+ assert.equal(JSON.stringify(JSON.parse(f.values.get('deepsprout-ecosystem-demo-v1')).submissions),before);
 });

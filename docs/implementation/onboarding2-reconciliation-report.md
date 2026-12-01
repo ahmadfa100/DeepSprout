@@ -1,5 +1,7 @@
 # Onboarding 2.0 reconciliation: implementation and verification
 
+> **1 December 2026:** The [final owner decision](../architecture/p0-target-v4.1.md#final-owner-decision--1-december-2026) supersedes this report’s optional-Lab policy. This report remains historical evidence of the November implementation.
+
 > **8 November 2026:** this report covers the historical 129-table M1 database (`DeepSprout_Validation`). The approved target is the [58-table design](../architecture/database/README.md); its Onboarding 2.0 contract (Journey Level 1, versioned setup answers, stages, explicit activation) is in the [persistence contract](../architecture/database/persistence-contract.md#3-onboarding-20-contract). The M1 migration record moved to the [historical M1 note](../architecture/database/historical-m1-validation-database.md).
 
 7 November 2026. This report records the current checkout and the isolated local `DeepSprout_Validation` SQL Server database.

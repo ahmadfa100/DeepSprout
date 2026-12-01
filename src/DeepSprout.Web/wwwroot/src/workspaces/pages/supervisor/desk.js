@@ -106,7 +106,7 @@ export function team(ctx, i) {
   return head({eyebrow:'TEAM', title:'Coaches & students', lead:'Every Coach of the initiative, the students they follow, and how each student is doing.', actions:u.link('Groups & placement', `supervisor/students?initiative=${i.id}`, 'button quiet')})
     + stats([stat(w.coaches.length, 'Coaches'), stat(w.groups.length, 'Groups', {hint:`${w.groups.filter(g => g.coachId).length} with a Coach`}), stat(w.students.length, 'Students'), stat(w.students.filter(x => x.overdue).length, 'Behind on tasks', {tone:w.students.some(x => x.overdue) ? 'attention' : ''})])
     + tabs([['By coach', 'supervisor/coaches', 'coaches', w.groups.length], ['All students', 'supervisor/coaches?tab=students', 'students', w.students.length]], tab)
-    + body + `<p class="iw-footnote">${u.icon('shield')}You see the initiative’s work and attendance. Personal Lab, Shield and Recovery data stay private.</p>`;
+    + body + `<p class="iw-footnote">${u.icon('shield')}You see the initiative’s work and attendance. Personal Shield and Recovery data stay private.</p>`;
 }
 
 /* ------------------------------------------------------------ coach reports */

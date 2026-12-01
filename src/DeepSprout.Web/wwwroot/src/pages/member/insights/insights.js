@@ -2,14 +2,13 @@
  * Insights.
  *
  * Personal plan, practice, and routine figures use the saved Insights endpoint.
- * Browser usage and optional Lab keep their own evidence sources.
+ * Browser usage keeps its own evidence source.
  */
 (() => {
   if (window.DeepSproutPersonal?.denied()) { try { window.DeepSproutPersonal.requireAccess(); } catch {} return; }
   const Account = window.DeepSproutAccount;
   const root = document.body.dataset.root || '../../../../';
   const fmt = Account.format;
-  const NAMES = Account.NAMES;
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
@@ -55,8 +54,7 @@
   const scoredEvidence = {id:'source-labelled',label:'System-scored'};
   const selfReported = {id:'self-reported',label:'Self-reported'};
 
-  const Lab = window.DeepSproutLab;
-  let account, insights, labCatalog, labError;
+  let account, insights;
   let period = 14;
 
   /* ------------------------------------------------------------ periods */
@@ -88,17 +86,13 @@
     const plan = insights ? insights.current : account.plan();
     const adherence = insights ? plan?.week.adherence : plan ? account.adherence() : null;
     const usage = account.browserUsage(14);
-    const checks = Lab.isLive(account) ? labCatalog?.assessments || [] : account.checkIns();
     const routine = routineMetrics();
     const date = insights ? Account.parse(insights.today) : account.today;
     const week = plan?.cycle && ['Ended','Reviewed'].includes(plan.cycle.status) ? 'in the final week' : 'this week';
-    const anyResult = checks.some(item => item.latest);
-    const comparison = checks.some(item => item.comparison);
     const tile = (target, iconName, title, value, detail, tone = '') => `<a class="ins-glance-card ${tone}" href="#${target}"><span class="ins-glance-icon">${icon(iconName)}</span><span class="ins-glance-label">${title}</span><strong class="ins-glance-value">${value}</strong><span class="ins-glance-sub">${detail}</span></a>`;
     $('glance-grid').innerHTML = [
       tile('adherence','i-calendar','Plan adherence',adherence?.due ? `${adherence.completed} of ${adherence.due}` : insights?'No data':'No plan',adherence?.due ? `due practices completed ${week}` : adherence?.unavailable ? 'No reliable completion records' : plan ? `No eligible practices due ${week}` : 'Start your Recovery Plan','is-plan'),
       tile('usage','i-chart','Digital usage',usage.available ? minutes(usage.totalSeconds) : 'No data',usage.available ? `${usage.periods.length} observed ${plural(usage.periods.length,'day')} in the last 14 days` : 'Browser tracking not set up yet','is-usage'),
-      tile('checkins','i-flask','Assessments',labError ? 'Unavailable' : comparison ? 'Comparison ready' : anyResult ? 'Saved results' : 'No results',comparison ? 'Comparable task results' : anyResult ? 'Open Lab results' : 'Optional first Lab check','is-checks'),
       tile('beyond','i-walk','Offline routine',insights&&!routine.monthDays&&!routine.skippedDays?'No data':`${routine.monthDays} ${plural(routine.monthDays,'day')}`,routine.monthDays ? `self-reported in ${date.toLocaleDateString('en-GB',{month:'long'})}` : routine.skippedDays ? `${routine.skippedDays} self-reported skipped` : routine.primary ? 'No days reported this month' : 'Add a routine in Activities','is-routine')
     ].join('');
   };
@@ -257,7 +251,7 @@
       <details class="ds-disclosure ins-usage-details"><summary>How this was measured</summary><div class="ds-disclosure-body">
         <p>${esc(usage.coverage)}</p>
         <p>Current connection: ${esc(live?.state||'Unverified')} · last successful journal sync ${esc(usage.lastSync||'unknown')} · last observation ${esc(new Date(usage.lastObservation).toLocaleString())}. Historical observations remain available when disconnected. Threshold changes keep their attributed history.</p>
-        <p>${esc(usage.comparisonReason)} Domain activity is not Reels consumption, attention, phone Screen Time, Lab improvement or a recovery percentage. Records are local and not server-verified.</p>
+        <p>${esc(usage.comparisonReason)} Domain activity is not Reels consumption, attention, phone Screen Time or a recovery percentage. Records are local and not server-verified.</p>
         <div class="ins-table-wrap"><table class="ins-usage-table"><caption>Selected-domain browser observations · device calendar</caption><thead><tr><th scope="col">Period</th><th scope="col">Observed</th><th scope="col">Sites</th><th scope="col">Coverage / reminder</th></tr></thead><tbody>${rows}</tbody></table></div>
       </div></details>`;
     usageCells=[...document.querySelectorAll('#usage-grid .ins-cell')];
@@ -384,107 +378,6 @@
     $('training-note').textContent = 'Each practice type has its own level. Progress in one never moves another.';
   };
 
-  /* ------------------------------------------------------------ check-ins */
-
-  const position = (value, scale) => ((value - scale.min) / (scale.max - scale.min)) * 100;
-  const scaleValue = (value, scale) => `${value}${scale.unit}`;
-
-  /** Tick spacing chosen per instrument, so the four axes visibly differ. */
-  const tickStep = scale => {
-    const span = scale.max - scale.min;
-    if (scale.unit === '%') return 10;
-    // The finest friendly step that divides the range exactly, with at most 12 ticks.
-    return [1, 2, 4, 5, 10].find(step => span % step === 0 && span / step <= 12) || 1;
-  };
-
-  const axis = instrument => {
-    if(!instrument.scaleCompatible)return `<div class="ins-axis-legacy"><b class="ins-num">${esc(instrument.latest.score)}</b><span>Earlier version${help(`${instrument.title} result`,`Historical raw result ${instrument.latest.score} · ${instrument.latest.version||'version not recorded'}. The current measurement scale does not apply to this protocol, so no position is drawn.`)}</span></div>`;
-    const { scale } = instrument;
-    const step = tickStep(scale);
-    const ticks = [];
-    for (let value = scale.min; value <= scale.max; value += step) {
-      const major = scale.unit === '%' ? value % 50 === 0 : true;
-      ticks.push(`<i style="left:${position(value, scale)}%"${major ? ' class="is-major"' : ''}></i>`);
-    }
-    const lower = scale.direction === 'lower';
-    const marks = [];
-    if (instrument.comparison) {
-      const from = instrument.comparison.from;
-      const to = instrument.comparison.to;
-      const a = position(from.score, scale);
-      const b = position(to.score, scale);
-      if (from.score === to.score) {
-        // Same value twice: one mark, both dates, so labels never collide.
-        marks.push(`<span class="ins-axis-mark is-latest" style="left:${b}%"><b class="ins-num">${esc(scaleValue(to.score, scale))}</b><small>${fmt.date(from.on)} &amp; ${fmt.date(to.on)} · same</small></span>`);
-        return axisMarkup(instrument, scale, ticks, marks, lower);
-      }
-      marks.push(`<span class="ins-axis-bar" style="left:${Math.min(a, b)}%;width:${Math.abs(b - a)}%"></span>`);
-      // Labels open away from each other so close values never collide.
-      const baseSide = a <= b ? 'is-left' : 'is-right';
-      const latestSide = a <= b ? 'is-right' : 'is-left';
-      marks.push(`<span class="ins-axis-mark is-base ${baseSide}" style="left:${a}%"><b class="ins-num">${esc(scaleValue(from.score, scale))}</b><small>${fmt.date(from.on)}</small></span>`);
-      marks.push(`<span class="ins-axis-mark is-latest ${latestSide}" style="left:${b}%"><b class="ins-num">${esc(scaleValue(to.score, scale))}</b><small>${fmt.date(to.on)}</small></span>`);
-    } else if (instrument.latest) {
-      marks.push(`<span class="ins-axis-mark is-latest" style="left:${position(instrument.latest.score, scale)}%"><b class="ins-num">${esc(scaleValue(instrument.latest.score, scale))}</b></span>`);
-    }
-    return axisMarkup(instrument, scale, ticks, marks, lower);
-  };
-  const axisMarkup = (instrument, scale, ticks, marks, lower) => {
-    const label = instrument.comparison
-      ? `${instrument.title}: ${NAMES.baseline} ${scaleValue(instrument.comparison.from.score, scale)} on ${fmt.date(instrument.comparison.from.on, { year: true })}, latest ${scaleValue(instrument.comparison.to.score, scale)} on ${fmt.date(instrument.comparison.to.on, { year: true })}, on a scale from ${scaleValue(scale.min, scale)} to ${scaleValue(scale.max, scale)}, ${scale.direction} is better.`
-      : `${instrument.title}: ${scaleValue(instrument.latest.score, scale)} on a scale from ${scaleValue(scale.min, scale)} to ${scaleValue(scale.max, scale)}, ${scale.direction} is better.`;
-    const self = instrument.provenance.id === 'self-reported';
-    return `<div class="ins-axis${lower ? ' is-lower' : ''}${self ? ' is-self' : ''}" role="img" aria-label="${esc(label)}">
-      <div class="ins-axis-track">${ticks.join('')}${marks.join('')}</div>
-      <div class="ins-axis-ends"><span class="${lower ? 'is-better' : ''}">${esc(scaleValue(scale.min, scale))}</span><span class="${lower ? '' : 'is-better'}">${esc(scaleValue(scale.max, scale))}</span></div>
-      <p class="ins-axis-better">${lower ? '← lower is better' : 'higher is better →'}</p>
-    </div>`;
-  };
-
-  /** Results produced by the presenter's scenario builder are visibly labelled as demo data. */
-  const synthetic = attempt => Boolean(attempt && (attempt.measurementContext?.presentation === 'demo-scenario' || attempt.details?.some(d => d.value === 'Synthetic presentation scenario')));
-  const demoChip = '<span class="ds-chip ins-demo-chip" data-tone="warning">Demo scenario</span>';
-
-  const renderCheckIns = () => {
-    if (Lab.isLive(account)) {
-      $('checkins-eyebrow').textContent = 'Private saved Lab records';
-      $('checkins-window').innerHTML = `<div class="ins-upcoming-heading">${icon('i-calendar')}<h3>Optional Lab</h3></div><p>No reassessment is scheduled.</p>${button('Explore the Lab', href('src/pages/member/lab/lab.html'), { quiet:true })}`;
-      if (labError) {
-        $('checkins-body').textContent = labError;
-        return;
-      }
-      const rows = labCatalog.assessments.map(({assessment, latest}) => {
-        const instrument = window.DeepSproutAssessments[assessment];
-        const detail = latest && Lab.summary(latest).map(row => `${esc(row.label)} · ${esc(row.value)}`).join('<br>');
-        return `<tr><th scope="row"><span class="ins-assessment-name">${esc(instrument.title)}</span><span class="ins-assessment-source">${latest ? esc(Lab.evidence(latest)) : ''}</span></th><td data-label="Latest saved result">${detail || (latest ? 'Details unavailable' : 'Unknown')}</td><td data-label="Attempt">${latest ? `${esc(Lab.kind(latest))} · ${esc(new Date(latest.finishedAtUtc||latest.startedAtUtc).toLocaleDateString())}<br>${esc(Lab.version(latest))}` : '—'}</td></tr>`;
-      }).join('');
-      $('checkins-body').innerHTML = `<div class="ins-assessment-table-wrap"><table class="ins-assessment-table"><thead><tr><th scope="col">Measure</th><th scope="col">Latest saved result</th><th scope="col">Attempt</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-      return;
-    }
-    const instruments = account.checkIns();
-    const baselineDate = instruments.find(item => item.baseline)?.baseline.on;
-    const anySynthetic = instruments.some(item => item.history.some(synthetic));
-    $('checkins-eyebrow').textContent = baselineDate ? `Browser demo · ${fmt.date(baselineDate, { year: true })}` : 'Browser demo Lab records';
-    $('checkins-meta').innerHTML = anySynthetic ? `${demoChip}${help('demo scenario results', 'These results were created by the presentation scenario builder. They are synthetic demonstration data, not measurements of a real person or evidence of improvement.')}` : '';
-
-    if (!instruments.some(item => item.latest)) {
-      $('checkins-window').innerHTML = '';
-      $('checkins-body').innerHTML = empty('You haven’t taken an optional Lab assessment yet. Nothing is estimated or required for your plan.', button('Explore the Lab', href('src/pages/member/lab/lab.html')));
-      return;
-    }
-
-    $('checkins-window').innerHTML = `<div class="ins-upcoming-heading">${icon('i-calendar')}<h3>Optional Lab</h3></div><p>No reassessment is scheduled. You can explore the Lab whenever you choose.</p>${button('Explore the Lab', href('src/pages/member/lab/lab.html'), { quiet:true })}`;
-
-    const rows = instruments.map(item => {
-      const result = item.baseline || item.latest;
-      const comparison = item.comparison;
-      const comparisonText = comparison ? `${esc(comparison.from.score)} → ${esc(comparison.to.score)}` : 'Not yet available';
-      return `<tr><th scope="row"><span class="ins-assessment-name">${esc(item.title)}</span><span class="ins-assessment-source">${badge(item.provenance)}</span></th><td data-label="What it measures">${esc(item.kind)}</td><td data-label="First result"><strong class="ins-assessment-score">${result ? esc(result.score) : '—'}</strong></td><td data-label="Comparison"><span class="${comparison ? 'ins-assessment-comparison' : 'ins-assessment-pending'}">${comparisonText}</span>${!comparison && item.comparisonReason ? help(`${item.title} comparison`, item.comparisonReason) : ''}</td></tr>`;
-    }).join('');
-    const evidence = instruments.filter(item => item.latest).map(item => `<article class="ins-range"><div class="ins-range-meta"><h3>${esc(item.title)}</h3><small>${esc(item.kind)}</small><div>${badge(item.provenance)}</div></div><div class="ins-range-axis">${axis(item)}<p class="ins-range-status">Recorded ${fmt.date(item.latest.on, { year: true })}${item.comparison ? ` · compared with ${fmt.date(item.comparison.from.on, { year: true })}` : item.comparisonReason ? ` · ${esc(item.comparisonReason)}` : ' · no valid comparison yet'}</p></div></article>`).join('');
-    $('checkins-body').innerHTML = `<div class="ins-assessment-table-wrap"><table class="ins-assessment-table"><thead><tr><th scope="col">Measure</th><th scope="col">What it measures</th><th scope="col">First result</th><th scope="col">Comparison</th></tr></thead><tbody>${rows}</tbody></table></div>${evidence ? `<details class="ins-detail-disclosure ins-assessment-details"><summary>See measurement details</summary><div class="ins-detail-content">${evidence}</div></details>` : ''}`;
-  };
-
   /* ---------------------------------------------------- beyond the screen */
 
   const routineMetrics = () => insights ? {
@@ -555,7 +448,7 @@
           <div class="ins-count">${num(live.filter(entry => entry.admission.status === 'Completed').length)}<small>completed</small></div>
         </div>
         <ul class="ins-facts">${live.map(entry => `<li>${esc(entry.initiative.title)} · ${esc(entry.initiative.organizer)} · ${esc(entry.admission.status)}</li>`).join('')}</ul>
-        <p class="ins-card-note">${absent ? `${absent} recorded ${plural(absent, 'absence')}${excused ? ` · ${excused} excused` : ''}` : 'Attendance by the initiative’s Supervisor'}${help('initiative attendance','Attendance is recorded by the initiative’s Supervisor. An excused absence is a separate decision and never counts as attendance. Completion adds history, not a Garden object, and never changes your Lab or Recovery results.')}</p>
+        <p class="ins-card-note">${absent ? `${absent} recorded ${plural(absent, 'absence')}${excused ? ` · ${excused} excused` : ''}` : 'Attendance by the initiative’s Supervisor'}${help('initiative attendance','Attendance is recorded by the initiative’s Supervisor. An excused absence is a separate decision and never counts as attendance. Completion adds history, not a Garden object, and never changes your Recovery results.')}</p>
       </article>`);
     }
 
@@ -570,7 +463,7 @@
           <div class="ins-count">${num(programs.filter(entry => entry.completion?.status === 'Completed').length)}<small>completed</small></div>
         </div>
         <ul class="ins-facts">${programs.map(entry => `<li>${esc(entry.program.title)} · ${esc(entry.program.coach)} · ${esc(entry.completion ? entry.completion.status : entry.program.status)}</li>`).join('')}</ul>
-        <p class="ins-card-note">From your Coach’s reviews${help('Coach programs','Approved tasks come from your Coach’s reviews. Completing a Program adds history, never a Garden object, and never changes your Lab or Recovery results.')}</p>
+        <p class="ins-card-note">From your Coach’s reviews${help('Coach programs','Approved tasks come from your Coach’s reviews. Completing a Program adds history, never a Garden object, and never changes your Recovery results.')}</p>
       </article>`);
     }
 
@@ -645,10 +538,6 @@
 
   Account.load().then(async loaded => {
     account = loaded;
-    if (Lab.isLive(account)) {
-      try { labCatalog = await Lab.request(); }
-      catch (error) { labError = error.message; }
-    }
     if (account.serverAuthenticated()) {
       const response = await fetch('/api/insights',{cache:'no-store'});
       if (!response.ok) throw new Error('Insights data could not be loaded.');
@@ -660,7 +549,6 @@
     renderAdherence();
     renderUsage();
     renderTraining();
-    renderCheckIns();
     renderBeyond();
     renderNext();
     setPeriod(period);

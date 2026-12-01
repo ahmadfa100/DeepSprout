@@ -2,15 +2,13 @@
  * DeepSprout presentation scenarios.
  *
  * Builds a ready-to-present personal journal by driving the REAL journal
- * engines (six-answer setup, optional first Lab instruments, plan activation,
+ * engines (six-answer setup, plan activation,
  * versioned practice players, routine logs and weekly reviews) on
  * the Person-bound demo clock. Nothing here writes a record directly: every
  * attempt, review, level decision and Garden source is produced and validated
  * by DeepSproutAccount exactly as it is for a person using the pages.
  *
- * The results are SYNTHETIC demonstration evidence. They are marked so in three
- * places: assessment details, the measurement context ("demo-scenario"), and
- * the scenario register below, which the member layout reads to label pages.
+ * The member layout labels these synthetic demonstration records from the scenario register.
  * Browser telemetry is never generated: Digital Shield stays "No data" until a
  * real extension observes usage.
  *
@@ -20,11 +18,10 @@
   if (window.DeepSproutDemoScenarios) return;
   const REGISTER_KEY = 'deepsprout-demo-scenarios-v1';
   const VERSION = 2;
-  const SOURCE = {label: 'Source', value: 'Synthetic presentation scenario'};
 
   // Day-by-day story. Every practice the engine scheduled that day is completed
   // unless "skip" leaves it to be recorded as missed; "extra" is an optional
-  // practice the person chose. No weekly Lab result is generated.
+  // practice the person chose.
   const RANIA_DAYS = [
     ['2026-09-28', {walk: true}],
     ['2026-09-29', {walk: true}],
@@ -51,7 +48,7 @@
       id: 'rania-active-journey',
       personId: 'p-rania',
       title: 'Active personal journey',
-      summary: 'Week 3 of an activated Recovery Plan: six setup answers, four optional Lab results, two weekly reviews, a Depth level-up, a missed day, an offline routine and Garden growth — plus her original Start Today admission and Weekend Nature Reset waiting-list place.',
+      summary: 'Week 3 of an activated Recovery Plan: six setup answers, two weekly reviews, a Depth level-up, a missed day, an offline routine and Garden growth — plus her original Start Today admission and Weekend Nature Reset waiting-list place.',
       clock: '2026-10-16T10:00:00+03:00',
       start: '2026-09-28',
       goal: {id: 'reduce-scrolling', label: 'Spend less time on short-video feeds'},
@@ -66,27 +63,6 @@
     catch { return {}; }
   };
   const writeRegister = value => localStorage.setItem(REGISTER_KEY, JSON.stringify(value));
-
-  // Instrument responses inside each protocol's valid range. Scores follow the
-  // instrument scale; they are illustrative synthetic values, not norms.
-  const BASELINE = {
-    'digital-habits': {score: 18, raw: {answers: {q1: 3, q2: 2, q3: 3, q4: 2, q5: 3, q6: 2, q7: 1, q8: 2}}},
-    'sustained-attention': {score: 83, raw: {hits: Array.from({length: 20}, (_, i) => 386 + (i % 5) * 21), goTotal: 24, noGoTotal: 0, omissions: 4, commissions: 0, falseAlarms: 1, inputMethods: ['keyboard']}},
-    'inhibitory-control': {score: 70, raw: {hits: Array.from({length: 27}, (_, i) => 352 + (i % 4) * 24), goTotal: 30, noGoTotal: 10, omissions: 3, commissions: 3, falseAlarms: 3, inputMethods: ['keyboard']}},
-    'depth-challenge': {score: 4, raw: {answers: [0, 1, 2, 2, 0], readingSeconds: 142}}
-  };
-  const PRACTICAL = {
-    artifact: '1. Cleared the desk surface. 2. Sorted the papers into keep, scan and recycle. 3. Moved the phone charger to the hallway shelf.',
-    outcome: 'The desk is clear and my phone now charges outside the bedroom overnight.',
-    confirmed: true
-  };
-
-  function recordAssessment(account, id, entry) {
-    const run = account.beginAssessment(id, {context: {presentation: 'demo-scenario'}});
-    const attempt = account.mutate({type: 'assessment.add', attempt: {id: run.id, definitionId: id, official: true, version: run.version, valid: true, score: entry.score, details: [SOURCE], raw: entry.raw}}).attempt;
-    if (!attempt.valid) throw new Error(`${id}: ${attempt.validity?.reason || 'invalid result'}`);
-    return attempt;
-  }
 
   function practise(account, type, used) {
     const options = account.practiceDefinitions(type).filter(d => d.access.allowed);
@@ -120,9 +96,8 @@
     const used = new Set();
 
     at(s.start, 9);
-    onStep('Six-answer setup and optional Lab instruments');
+    onStep('Six-answer Quick Setup');
     account.mutate({type: 'setup.save', goal: s.goal, setup: {version: 2, answers: {change: s.goal.id, apps: ['instagram'], dailyScroll: '60-120', moments: 'before-bed', makeTimeFor: ['walking-sports', 'reading-learning'], dailyMinutes: '10'}, distracting: ['instagram'], baselineMinutes: '60-120', baselineSource: 'self-reported estimate', peakTime: 'before-bed', makeTimeFor: ['walking-sports', 'reading-learning'], dailyMinutes: 10, availableDays: '4', offlineInterests: ['walking', 'reading']}});
-    for (const id of Object.keys(BASELINE)) recordAssessment(account, id, BASELINE[id]);
     onStep('Recovery Plan activation');
     account.mutate({type: 'plan.activate', goal: s.goal.id, commitment: {title: s.commitment}, firstRunPlan: {availableDays: 4, minutes: 5}, schedule: s.firstWeek.map(([date, activityType]) => ({date, activityType, minutes: 5}))});
     // She has already been through the five-step product guide, so Home opens directly.

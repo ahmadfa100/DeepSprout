@@ -26,11 +26,11 @@
   $('ledger').innerHTML=`<div class="wr-week-summary"><span class="wr-summary-art">${icon('i-clipboard')}</span><h3>${e.due?`${e.completed} of ${e.due} due practices completed`:'Scheduled practice progress'}</h3><p>${esc(summary)}</p>${percent===null?'':`<div class="wr-progress" role="progressbar" aria-label="Scheduled practice completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="--wr-progress:${percent}%"></span></div><div class="wr-progress-label"><span>${e.completed} / ${e.due} completed</span><strong>${percent}%</strong></div>`}${e.missed?`<p class="wr-missed-count">${e.missed} scheduled ${e.missed===1?'practice':'practices'} missed</p>`:''}${e.unavailable?`<p>${e.unavailable} with unavailable evidence</p>`:''}</div><div class="wr-history"><div class="wr-history-head"><span>${icon('i-calendar')}</span><div><h3>This week’s activity history</h3><p>Scheduled practices and their recorded outcomes.</p></div></div>${rows.length?`<ul class="wr-activity-list">${rows.map(row=>`<li class="wr-activity"><time datetime="${esc(row.date)}">${esc(dateLabel(row.date))}</time><span class="wr-activity-icon">${icon(row.icon)}</span><div class="wr-activity-copy"><strong>${esc(row.title)}</strong>${row.detail?`<p>${esc(row.detail)}</p>`:''}</div><span class="wr-activity-status" data-status="${esc(row.status)}">${esc(row.status)}</span></li>`).join('')}</ul>`:'<p class="wr-empty-history">No eligible scheduled practice records are available for this week.</p>'}</div>`;
   if(e.practices){
    const browser=e.browser?`${(e.browser.observedSeconds/60).toFixed(1)} minutes observed on ${dateLabel(e.browser.date)} with ${(e.browser.coverageSeconds/60).toFixed(1)} minutes of supported browser coverage.`:'Unknown for this week. No supported browser observation was saved.';
-   $('supporting-evidence').innerHTML=`<p><strong>Offline routine:</strong> ${e.routine.doneDays} of ${e.routine.scheduledDays} scheduled days self-reported done${e.routine.skippedDays?` · ${e.routine.skippedDays} skipped`:''}.</p><p><strong>Lab:</strong> Optional and separate from Weekly Review.</p><p><strong>Browser usage:</strong> ${esc(browser)}</p><p>Only linked, valid attempts count as completed practices. Missing evidence stays unknown.</p>`;
+   $('supporting-evidence').innerHTML=`<p><strong>Offline routine:</strong> ${e.routine.doneDays} of ${e.routine.scheduledDays} scheduled days self-reported done${e.routine.skippedDays?` · ${e.routine.skippedDays} skipped`:''}.</p><p><strong>Browser usage:</strong> ${esc(browser)}</p><p>Only linked, valid attempts count as completed practices. Missing evidence stays unknown.</p>`;
    return;
   }
   const browser=e.shield.periods?.length?`${(e.shield.totalSeconds/60).toFixed(1)} eligible browser minutes observed with partial coverage.`:'No supported browser observation for this week.';
-  $('supporting-evidence').innerHTML=`<p><strong>Offline routine:</strong> ${e.routine.done} of ${e.routine.scheduled} scheduled days self-reported.</p><p><strong>Lab:</strong> ${esc(e.lab.state)}. ${esc(e.lab.note)}</p><p><strong>Browser usage:</strong> ${esc(browser)} ${esc(e.shield.note)}</p><p>${esc(e.coverage)}</p>${e.invalid.length?`<p>${e.invalid.length} invalid ${e.invalid.length===1?'attempt was':'attempts were'} excluded from the completion count.</p>`:''}`;
+  $('supporting-evidence').innerHTML=`<p><strong>Offline routine:</strong> ${e.routine.done} of ${e.routine.scheduled} scheduled days self-reported.</p><p><strong>Browser usage:</strong> ${esc(browser)} ${esc(e.shield.note)}</p><p>${esc(e.coverage)}</p>${e.invalid.length?`<p>${e.invalid.length} invalid ${e.invalid.length===1?'attempt was':'attempts were'} excluded from the completion count.</p>`:''}`;
  }
  function renderTimeline(actions){
   previewActions=actions||[];
@@ -101,7 +101,7 @@
  $('outcome-options')?.setAttribute('role','radiogroup');
  $('outcome-options')?.setAttribute('aria-label','Choose how to set next week');
  Account.load().then(a=>{
-  account=a;if(!a.plan()){$('none-text').textContent='Review and activate your Week 1 plan to begin weekly reviews. Lab assessments are optional.';show('none');return;}
+  account=a;if(!a.plan()){$('none-text').textContent='Review and activate your Week 1 plan to begin weekly reviews.';show('none');return;}
   a.visitRecovery();const s=a.recovery();week=Number(new URLSearchParams(location.search).get('week')||s.nextReview||a.plan().week);
   if(!a.serverPlan()&&s.status==='Cycle Review Due'&&!new URLSearchParams(location.search).has('week')){$('none-text').textContent='This cycle has ended. Review its actual outcomes and choose Next Cycle or Maintenance in your Recovery Plan.';show('none');return;}
   if(a.reviews().history.some(r=>r.week===week&&r.decision!=='auto')){$('none-text').textContent=`Week ${week} is already reviewed. Its decision and source evidence remain in History.`;show('none');return;}
@@ -110,7 +110,7 @@
    if(!reviewWindow||reviewWindow.status==='Unavailable'){$('none-text').textContent='This week does not have an open review. Check your Roadmap for the next scheduled review.';show('none');return;}
    proposal=reviewWindow;
   }else proposal=a.weeklyProposal(week);
-  if(a.todayKey<proposal.opensOn){$('none-text').textContent=`Week ${week} review opens ${proposal.opensOn} and is due ${proposal.dueOn}. Lab remains independently available.`;show('none');return;}
+  if(a.todayKey<proposal.opensOn){$('none-text').textContent=`Week ${week} review opens ${proposal.opensOn} and is due ${proposal.dueOn}.`;show('none');return;}
   $('review-eyebrow').textContent=`Week ${week} · ${a.todayKey>proposal.dueOn?'late review':a.todayKey===proposal.dueOn?'due today':'opens before the weekly boundary'}`;
   const e=proposal.evidence;
   renderEvidence(e);

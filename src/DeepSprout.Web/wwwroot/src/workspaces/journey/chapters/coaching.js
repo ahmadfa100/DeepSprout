@@ -1,7 +1,7 @@
 /* Chapter 7 · Independent Coach and Invited Student (§13, §14, §9.1, §21.4 E/L, D12, D19, D24). */
 export default f => ({
   id: 'coaching', n: 7, title: 'Independent Coach and Invited Student', short: 'Coach & student',
-  layout: { coach: [200, 270], program: [500, 270], group: [500, 270], student: [800, 270], assignment: [500, 270], groupGarden: [800, 270], identity: [500, 270], individual: [800, 270], partnership: [500, 270], initiative: [800, 270], garden: [600, 420], lab: [800, 420], explore: [800, 140] },
+  layout: { coach: [200, 270], program: [500, 270], group: [500, 270], student: [800, 270], assignment: [500, 270], groupGarden: [800, 270], identity: [500, 270], individual: [800, 270], partnership: [500, 270], initiative: [800, 270], garden: [600, 420], explore: [800, 140] },
   labels: { coach: 'Independent Coach', student: 'Invited Student' },
   shorts: { coach: 'Coach', student: 'Student' },
   steps: [
@@ -67,21 +67,21 @@ export default f => ({
     {
       id: 'ic-limited', overview: true,
       title: 'A deliberately limited workspace',
-      summary: 'An Invited Student sees their tasks, group and the authorized Group Garden. There is no Personal Garden, personal Lab, Shield or Recovery Plan until they choose to upgrade.',
+      summary: 'An Invited Student sees their tasks, group and the authorized Group Garden. There is no Personal Garden, Shield or Recovery Plan until they choose to upgrade.',
       brief: 'An Invited Student has tasks and the Group Garden only, with no personal tools until they upgrade.',
-      show: ['student', 'assignment', 'groupGarden', 'garden', 'lab'],
-      at: { student: [500, 120], assignment: [200, 420], groupGarden: [400, 420], garden: [600, 420], lab: [800, 420] },
+      show: ['student', 'assignment', 'groupGarden', 'garden'],
+      at: { student: [500, 120], assignment: [200, 420], groupGarden: [400, 420], garden: [600, 420] },
       labels: { assignment: 'My Tasks' },
       edges: ['student>assignment', 'student>groupGarden'], flows: ['student>assignment', 'student>groupGarden'], token: 'lock',
-      status: { garden: '!Not yet', lab: '!Not yet' },
-      dim: ['garden', 'lab'],
+      status: { garden: '!Not yet' },
+      dim: ['garden'],
       note: { kind: 'info', title: 'Group Garden only', text: 'Before upgrading, the student sees only the authorized Group Garden. Personal tools are offered on upgrade, never forced.' },
       details: {
         what: 'The scope of the limited Student workspace.',
         who: 'Invited Student.',
         changed: 'Nothing.',
         visible: 'My Dashboard, My Tasks, My Group, Group Garden, assigned Protected Work, My Progress and account/upgrade.',
-        rules: ['Invited Student sees only the authorized Group Garden before upgrade (D12).', 'No Personal Garden, personal Lab, Shield or Recovery Plan before upgrade (§14).', 'Students invited by a paying Coach do not need to pay to do assigned work (§20.3).'],
+        rules: ['Invited Student sees only the authorized Group Garden before upgrade (D12).', 'No Personal Garden, Shield or Recovery Plan before upgrade (§14).', 'Students invited by a paying Coach do not need to pay to do assigned work (§20.3).'],
         where: ['student/dashboard', 'student/tasks', 'student/garden']
       },
       spec: ['§9.1', '§14', 'D12'], scenarios: ['E']
@@ -114,7 +114,7 @@ export default f => ({
       labels: { individual: 'Full Individual' }, shorts: { individual: 'Individual' },
       edges: ['student>identity', 'identity>individual'], flows: ['student>identity', 'identity>individual'], sequence: true, token: 'key',
       status: { individual: 'Upgraded' },
-      note: { kind: 'event', title: 'Upgraded, same identity', text: 'Nothing is copied or lost. The four-assessment personal journey is now offered, and the Group Garden stays a separate destination.' },
+      note: { kind: 'event', title: 'Upgraded, same identity', text: 'Nothing is copied or lost. The six-question Quick Setup is now offered, and the Group Garden stays a separate destination.' },
       details: {
         what: 'Individual capability was added to an existing Student identity.',
         who: 'The student.',

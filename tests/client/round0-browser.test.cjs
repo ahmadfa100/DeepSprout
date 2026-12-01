@@ -29,13 +29,13 @@ const base=process.env.BASE_URL||'http://127.0.0.1:8896';
   assert.notEqual(a,b);
   await page.goto(base+'/workspaces.html');
   const limited=await page.evaluate(async()=>{const m=await import('/src/workspaces/store.js'),s=m.read(),p=s.people.find(p=>p.workspaces.includes('student'));p.individual=false;delete p.journal;s.session.personId=p.id;m.snapshotForTests(s);return p.id;});
-  for(const route of ['lab/lab.html','shield/shield.html','recovery-plan/recovery-plan.html','garden/garden.html']){
+  for(const route of ['shield/shield.html','recovery-plan/recovery-plan.html','garden/garden.html']){
    await page.goto(base+'/src/pages/member/'+route);await page.getByRole('heading',{name:/Upgrade to an Individual/}).waitFor();
    assert.match(await page.evaluate(async()=>{try{await DeepSproutAccount.load();return 'BAD';}catch(e){return e.message;}}),/Individual/);
    assert.equal(await page.locator('#personal-access-notice a').getAttribute('href'),base+'/workspaces.html#/student');
   }
   await page.goto(base+'/workspaces.html');await command('account.upgrade',{consent:true});
-  await page.goto(base+'/src/pages/member/lab/lab.html');
+  await page.goto(base+'/src/pages/member/onboarding/onboarding.html');
   assert.equal(await page.evaluate(async()=>(await DeepSproutAccount.load()).id),`person:${limited}`);
   await page.goto(base+'/workspaces.html');await command('demo.reset');await command('demo.clock',{at:'2026-10-15T09:00:00+03:00'});await command('demo.signin',{personId:'p-maya'});
   const aid=await command('mentor.assignment.create',{groupId:'g-fresh',title:'Round 0 history task',activity:'Depth Practice',instructions:'Own earlier work',due:'2026-10-20'});

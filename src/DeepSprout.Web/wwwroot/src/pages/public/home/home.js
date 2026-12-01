@@ -4,8 +4,6 @@
  */
 (() => {
   const Account = window.DeepSproutAccount;
-  const Lab = window.DeepSproutLab;
-  let savedLab;
   const Art = window.GardenArt;
   const $ = id => document.getElementById(id);
   const reducedMotion = typeof window.matchMedia === 'function'
@@ -154,9 +152,6 @@
     const host = $('week-empty');
     host.hidden = false;
     host.classList.add('is-level-zero');
-    const liveLab = Lab?.isLive(account);
-    const assessmentStatus = liveLab ? 'Checking saved Lab results…' :
-      account.checkIns().some(item => item.latest) ? 'Optional Lab results available' : 'Not established yet';
     host.innerHTML = `<div class="level0">
       <div class="level0-main">
         <div class="level0-head"><span class="level0-badge" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 34V21"/><path d="M20 23c-8 0-12-5-12-12 8 0 12 5 12 12Z"/><path d="M20 20c0-7 5-11 12-11 0 7-5 11-12 11Z"/></svg></span>
@@ -165,17 +160,11 @@
         <div class="level0-actions"><a class="week-cta" href="src/pages/member/onboarding/starting-point.html">Review &amp; activate Week 1 <span aria-hidden="true">→</span></a><a class="level0-link" href="src/pages/member/onboarding/onboarding.html?step=setup">Change my answers</a></div>
       </div>
       <aside class="level0-side" aria-label="Your starting point">
-        <dl class="level0-status"><div><dt>Journey level</dt><dd>Level 1 · New Beginning</dd></div><div><dt>Assessment status</dt><dd data-lab-status>${assessmentStatus}</dd></div><div><dt>Plan</dt><dd>Not active — you choose when it starts</dd></div></dl>
+        <dl class="level0-status"><div><dt>Journey level</dt><dd>Level 1 · New Beginning</dd></div><div><dt>Plan</dt><dd>Not active — you choose when it starts</dd></div></dl>
         <ul class="level0-why">${reasons}</ul>
-        <p class="level0-note">Level 1 marks the beginning of your journey; it is not a measure of attention, ability or wellbeing. Optional check-ins live in the <a href="src/pages/member/lab/lab.html">Lab</a>.</p>
+        <p class="level0-note">Level 1 marks the beginning of your journey; it is not a measure of attention, ability or wellbeing.</p>
       </aside>
     </div>`;
-    if (liveLab) {
-      const label = host.querySelector('[data-lab-status]');
-      savedLab ??= Lab.request().then(data => data.assessments.some(item => item.latest)
-        ? 'Optional Lab results available' : 'Not established yet').catch(() => 'Saved Lab results unavailable');
-      savedLab.then(status => { label.textContent = status; });
-    }
   }
 
   function renderWeek(account) {
@@ -197,7 +186,7 @@
       const steps = [
         ['setup', 'Answer six quick questions', 'Your goal, the apps that pull you in, the time you have.', 'src/pages/member/onboarding/onboarding.html'],
         ['story', 'Watch a short story', 'How attention drifts, and the way back.', 'hero-reels-lab.html?flow=onboarding'],
-        ['plan', 'Review your Week 1 proposal', 'You choose when it starts. No assessment needed.', 'src/pages/member/onboarding/starting-point.html']
+        ['plan', 'Review your Week 1 proposal', 'You choose when it starts.', 'src/pages/member/onboarding/starting-point.html']
       ];
       done.story = false;
       const current = steps.find(([id]) => !done[id]);

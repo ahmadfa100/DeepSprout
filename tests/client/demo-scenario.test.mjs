@@ -22,19 +22,11 @@ test('Demo · Rania scenario is built only through validated engine events and p
  const p=a.plan();assert.equal(p.status,'Active');assert.equal(p.week,3);assert.equal(p.day,19);assert.equal(p.personId,'p-rania');
 });
 
-test('Demo · optional Lab results satisfy instrument contracts and are labelled synthetic',async()=>{
- const {a}=await built();const record=a.exportRecord();
- const baselines=record.assessmentAttempts.filter(x=>x.kind==='baseline');
- assert.deepEqual(baselines.map(x=>x.definitionId).sort(),['depth-challenge','digital-habits','inhibitory-control','sustained-attention']);
- for(const x of record.assessmentAttempts){
-  assert.equal(x.valid,true);assert.equal(x.validity.status,'Valid');assert.equal(x.personId,'p-rania');
-  const contract=a.exportRecord&&x;for(const key of ['version','protocolVersion','scoringVersion','variant','difficulty','conditions'])assert.ok(contract[key],key);
-  assert.ok(x.details.some(d=>d.value==='Synthetic presentation scenario'));
-  if(x.definitionId!=='digital-habits')assert.equal(x.measurementContext.presentation,'demo-scenario');
- }
- const weekly=record.assessmentAttempts.filter(x=>x.kind==='weekly');assert.equal(weekly.length,0);
- assert.equal(a.checkInWindow().state,'optional');
- assert.deepEqual(record.plan.baselineIds.sort(),baselines.map(x=>x.id).sort());
+test('Demo · six setup answers shape the existing plan without assessment records', async()=>{
+ const {a}=await built(), record=a.exportRecord();
+ assert.equal(Object.keys(a.profile().setup.answers).length,6);
+ assert.equal(record.assessmentAttempts.length,0);
+ assert.equal(record.plan.baselineIds,undefined);
 });
 
 test('Demo · completed scheduled practices reference valid original attempts of the right Person, type and day',async()=>{
@@ -75,16 +67,16 @@ test('Demo · another Person cannot read the scenario journal and the scenario c
  const yara=await page(f.storage).DeepSproutAccount.load();assert.equal(yara.plan(),null);assert.equal(yara.exportRecord().activityAttempts.length,0);
 });
 
-test('Demo · history labels the self-reported questionnaire and optional tasks honestly',async()=>{
- const {a}=await built();const checks=a.history().filter(e=>e.kind==='baseline');
- const dh=checks.filter(e=>e.title.startsWith('Digital Habits'));assert.equal(dh.length,1);
- for(const e of dh)assert.match(e.note,/self-reported/);
- for(const e of checks.filter(e=>!e.title.startsWith('Digital Habits')))assert.match(e.note,/measured/);
- assert.ok(!checks.some(e=>/Weekly Lab/.test(e.note)));assert.ok(checks.some(e=>/^Starting point/.test(e.note)));
+test('Demo · Insights and history use practices and self-reported routines',async()=>{
+ const {a}=await built(), history=a.history();
+ assert.ok(history.some(event=>event.kind==='practice'));
+ assert.ok(history.some(event=>event.kind==='routine' && /self-reported/.test(event.note)));
+ assert.ok(history.every(event=>event.kind!=='baseline'));
 });
 
-test('Demo · no reassessment is fabricated by the retired weekly policy',async()=>{
- const {a}=await built();const rows=a.exportRecord().assessmentAttempts;
- assert.equal(rows.length,4);
- assert.ok(a.checkIns().every(item=>!item.nextMeasured));
+test('Demo · reviewing later weeks schedules practice and routine records only',async()=>{
+ const {a}=await built(), record=a.exportRecord();
+ assert.equal(record.assessmentAttempts.length,0);
+ assert.ok(record.scheduledActions.every(action=>['practice','routine','rest','review'].includes(action.kind)));
+ assert.ok(a.nextSteps().every(step=>!step.href.includes('/lab/')));
 });

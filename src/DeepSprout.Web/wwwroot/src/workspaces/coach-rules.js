@@ -45,7 +45,7 @@ export const PROGRAM_BUILDABLE = ['Draft', 'Published', 'Paused'];
 export const PROGRAM_ENDED = ['Completed', 'Cancelled', 'Archived'];
 export const DEFAULT_COMPLETION = {rule:'all-required', percent:100};
 export const COMPLETION_RULES = [['all-required', 'Every required task approved'], ['percent-required', 'A share of required tasks approved']];
-export const DEFAULT_CONSENT = 'I accept this private invitation and agree that my Coach can see the work I submit for this Program. My personal Lab, Shield and Recovery data stay private.';
+export const DEFAULT_CONSENT = 'I accept this private invitation and agree that my Coach can see the work I submit for this Program. My personal Shield and Recovery data stay private.';
 
 export const isProgramGroup = g => Boolean(g) && g.parentType !== 'initiative';
 export const programOf = (s, g) => isProgramGroup(g) && g.programId ? s.programs.find(p => p.id === g.programId) || null : null;

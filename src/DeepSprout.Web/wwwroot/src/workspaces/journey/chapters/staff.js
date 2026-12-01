@@ -98,7 +98,7 @@ export default f => ({
           who: 'Coach and Initiative Supervisor, each acting under their own grant.',
           changed: 'Nothing changes; this step explains what each active grant allows.',
           visible: 'Coach: assigned groups, students, tasks and reviews. Supervisor: all Initiative groups and students, applications, sessions, attendance, excuses and Insights.',
-          rules: ['Supervisor may approve a pending application, create or rename groups, allocate accepted students and allocate already-active Coaches (D29).', 'Supervisor cannot Reject, Remove, Suspend, Restore or Block (D26).', 'Coach authors and reviews assigned tasks and writes reports (D31).', 'Neither role can see a student’s private Lab, Shield or Recovery records (§23.1).'],
+          rules: ['Supervisor may approve a pending application, create or rename groups, allocate accepted students and allocate already-active Coaches (D29).', 'Supervisor cannot Reject, Remove, Suspend, Restore or Block (D26).', 'Coach authors and reviews assigned tasks and writes reports (D31).', 'Neither role can see a student’s private Shield or Recovery records (§23.1).'],
           fails: ['A Coach opening another group’s roster is denied.', 'A Supervisor attempting a rejection is refused; the action belongs to the Representative.'],
           where: ['mentor/students', 'supervisor/students', 'supervisor/applications']
         },

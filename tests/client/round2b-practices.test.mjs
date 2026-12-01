@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {fixture,page,baselines} from './helpers/personal-fixture.mjs';
+import {fixture,page,setupJournal} from './helpers/personal-fixture.mjs';
 import {dispatch,read,snapshotForTests} from '../../src/DeepSprout.Web/wwwroot/src/workspaces/store.js';
 import {assignmentDefinition,deprecatedPractice} from '../../src/DeepSprout.Web/wwwroot/src/workspaces/activity-contract.js';
 const catalog=JSON.parse(fs.readFileSync(new URL('../../src/DeepSprout.Web/wwwroot/src/data/practices.json',import.meta.url)));
-async function activated(){const f=fixture(),pid=f.register('Round Two B'),a=await page(f.storage).DeepSproutAccount.load();a.setDemoClock('2026-10-16T12:00:00+03:00');baselines(a);a.mutate({type:'plan.activate',commitment:{title:'Walk outside'},schedule:[{date:'2026-10-19',activityType:'depth',minutes:3},{date:'2026-10-20',activityType:'listening',minutes:3}]});return {f,pid,a};}
+async function activated(){const f=fixture(),pid=f.register('Round Two B'),a=await page(f.storage).DeepSproutAccount.load();a.setDemoClock('2026-10-16T12:00:00+03:00');setupJournal(a);a.mutate({type:'plan.activate',commitment:{title:'Walk outside'},schedule:[{date:'2026-10-19',activityType:'depth',minutes:3},{date:'2026-10-20',activityType:'listening',minutes:3}]});return {f,pid,a};}
 const content=(a,type='depth')=>a.practiceDefinitions(type).find(d=>d.access.allowed);
 const answer=d=>({answers:d.questions.map(q=>q.answer)});
 function complete(a,d){const r=a.beginPractice(d.id);return a.submitPractice(r.id,answer(d));}

@@ -200,7 +200,7 @@ export function groupDetail(ctx, g) {
   let body = '';
   if (tab === 'overview') {
     const roster = `<ul class="cw-roster is-wide">${rows.map(x => `<li><a href="${u.href(`mentor/students/${x.pid}`)}">${u.avatar(nameOf(s, x.pid))}<span><b>${esc(nameOf(s, x.pid))}</b><small>${x.approved} of ${x.tasks.length} tasks done · ${esc(attendanceText(x))}</small></span></a>${standingPill(x)}</li>`).join('') || '<li class="iw-muted">No students yet. The Representative adds them.</li>'}</ul>`;
-    const facts = `<dl class="iw-facts cw-facts"><div><dt>Initiative</dt><dd>${esc(i?.title || '')}<small>${esc(fmtDate(i?.start))} – ${esc(fmtDate(i?.end))}</small></dd></div><div><dt>Institution</dt><dd>${esc(a.org?.name || '')}</dd></div><div><dt>Your role</dt><dd>Coach${a.since ? `<small>since ${esc(fmtDate(a.since))}</small>` : ''}</dd></div>${a.inviter ? `<div><dt>Representative</dt><dd>${esc(nameOf(s, a.inviter))}</dd></div>` : ''}<div><dt>${a.supervisors.length === 1 ? 'Supervisor' : 'Supervisors'}</dt><dd>${esc(a.supervisors.map(pid => nameOf(s, pid)).join(', ') || 'None yet')}</dd></div></dl><p class="cw-fine">${u.icon('shield')}The institution decides who is in this group. You see only this group’s work — never anyone’s personal Lab, Shield or Recovery data.</p>`;
+    const facts = `<dl class="iw-facts cw-facts"><div><dt>Initiative</dt><dd>${esc(i?.title || '')}<small>${esc(fmtDate(i?.start))} – ${esc(fmtDate(i?.end))}</small></dd></div><div><dt>Institution</dt><dd>${esc(a.org?.name || '')}</dd></div><div><dt>Your role</dt><dd>Coach${a.since ? `<small>since ${esc(fmtDate(a.since))}</small>` : ''}</dd></div>${a.inviter ? `<div><dt>Representative</dt><dd>${esc(nameOf(s, a.inviter))}</dd></div>` : ''}<div><dt>${a.supervisors.length === 1 ? 'Supervisor' : 'Supervisors'}</dt><dd>${esc(a.supervisors.map(pid => nameOf(s, pid)).join(', ') || 'None yet')}</dd></div></dl><p class="cw-fine">${u.icon('shield')}The institution decides who is in this group. You see only this group’s work — never anyone’s personal Shield or Recovery data.</p>`;
     const current = tasks.filter(x => x.status === 'Active').sort((x, y) => String(y.due).localeCompare(String(x.due)))[0];
     body = stats([stat(rows.length, 'Students'), stat(tasks.filter(x => x.status === 'Active').length, 'Active tasks'), stat(waiting, 'Waiting for your review', {tone:waiting ? 'attention' : '', href:'mentor/reviews'}), stat(overdue, 'Overdue', {tone:overdue ? 'critical' : ''})])
       + (current ? card('Latest task', taskCard(s, current, g, {showGroup:false}), {extra:u.link('All tasks', `mentor/groups/${g.id}?tab=activity`, 'text-link')}) : '')
@@ -240,7 +240,7 @@ export function studentDetail(ctx, pid) {
   return `<p class="breadcrumbs">${u.link('Students', 'mentor/students', 'text-link')} / ${esc(person.name)}</p>`
     + `<header class="cw-person-head iw-reveal">${u.avatar(person.name)}<div><p class="eyebrow">${esc(g.name)} · ${esc(i?.title || '')}</p><h1>${esc(person.name)}</h1><p class="iw-lead">${x.approved} of ${x.tasks.length} tasks done · ${esc(attendanceText(x))}</p></div>${standingPill(x)}</header>`
     + `<div class="iw-split is-wide">${card('Tasks', tasks, {eyebrow:'WORK IN THIS GROUP'})}${card('Sessions', sessions, {eyebrow:'ATTENDANCE', extra:'<small class="iw-muted">Recorded by the institution</small>'})}</div>`
-    + `<p class="iw-footnote">${u.icon('shield')}You see only this student’s work and attendance in ${esc(i?.title || 'this initiative')}. Their personal Lab, Shield and Recovery data stay private.</p>`;
+    + `<p class="iw-footnote">${u.icon('shield')}You see only this student’s work and attendance in ${esc(i?.title || 'this initiative')}. Their personal Shield and Recovery data stay private.</p>`;
 }
 
 /* ------------------------------------------------------------ tasks */
@@ -361,7 +361,7 @@ export function reportPage(ctx) {
         <section class="panel coach-report-data iw-reveal" aria-labelledby="cr-records"><p class="eyebrow">STEP 1 · FILLED IN FOR YOU</p><h2 id="cr-records">What the records show</h2><p class="cw-sub">${esc(fmtDate(from))} – ${esc(fmtDate(to))}</p>
           <div class="coach-report-metrics">${numbers}</div>
           <h3 class="cw-h3">Student by student</h3>${studentTable}
-          <div class="coach-report-source-note">${u.icon('shield')}<p>No personal Lab, Shield or Recovery data is included. These numbers come from tasks, reviews and attendance, so you never type them.</p></div>
+          <div class="coach-report-source-note">${u.icon('shield')}<p>No personal Shield or Recovery data is included. These numbers come from tasks, reviews and attendance, so you never type them.</p></div>
         </section>
         <section class="panel coach-report-notes iw-reveal" aria-labelledby="cr-words"><p class="eyebrow">STEP 2 · IN YOUR WORDS</p><h2 id="cr-words">Your update</h2><p class="cw-sub">Goes to ${esc(supervisors.join(', ') || 'the initiative’s Supervisors')}, then the Representative.</p>
           <form data-form="coach-report" data-group="${esc(g.id)}" data-from="${esc(from)}" data-to="${esc(to)}" data-id="${esc(draft?.id || '')}" class="coach-report-writing">

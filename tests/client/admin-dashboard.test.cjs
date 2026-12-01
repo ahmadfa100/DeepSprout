@@ -29,7 +29,7 @@ const base=process.env.BASE_URL||'http://127.0.0.1:8765';
   await page.locator('.sidebar-toggle').click();
   await page.locator('#admin-notifications summary').click();assert(await page.locator('.popover-body').first().isVisible());await page.keyboard.press('Escape');assert.equal(await page.locator('#admin-notifications').getAttribute('open'),null);
   await page.locator('#admin-profile summary').click();await page.locator('#admin-profile a').click();await page.locator('h1').filter({hasText:'Settings'}).waitFor();
-  for(const route of ['users','activities','plans','assessments','shield','content','subscriptions','reports','settings','groups','garden','community','audit']){
+  for(const route of ['users','activities','plans','shield','content','subscriptions','reports','settings','groups','garden','community','audit']){
    await page.goto(base+'/admin.html?legacy=1#/'+route);await page.locator('h1').waitFor();assert(!/undefined/.test(await page.locator('h1').innerText()),route);
   }
   await page.goto(base+'/admin.html?legacy=1#/dashboard');await page.locator('[data-action="activity-create"]').first().click();await page.locator('#editor-dialog[open]').waitFor();await page.locator('#editor-dialog [data-close]').first().click();
@@ -46,7 +46,7 @@ const base=process.env.BASE_URL||'http://127.0.0.1:8765';
   }
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:'/tmp/deepsprout-admin-mobile.png',fullPage:true});
   // Empty-data states remain honest and do not invent queues or division-by-zero rates.
-  await page.evaluate(async()=>{const {read,write}=await import('/src/admin/store.js');const data=read();for(const key of ['users','plans','activities','assessments','events','activityCompletions'])data[key]=[];data.content.draft=null;data.community.reports=[];write(data);window.dispatchEvent(new Event('admin-refresh'));});
+  await page.evaluate(async()=>{const {read,write}=await import('/src/admin/store.js');const data=read();for(const key of ['users','plans','activities','events','activityCompletions'])data[key]=[];data.content.draft=null;data.community.reports=[];write(data);window.dispatchEvent(new Event('admin-refresh'));});
   assert(await page.getByText("You're all caught up",{exact:true}).isVisible());assert.equal(await page.locator('.dashboard-kpi strong').first().innerText(),'0');
   await page.locator('#admin-notifications summary').click();assert(await page.getByText('No administrative notifications. You’re all caught up.').isVisible());
   assert.equal(errors.length,0,errors.join('\n'));

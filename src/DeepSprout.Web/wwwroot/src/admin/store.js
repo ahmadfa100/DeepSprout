@@ -10,17 +10,17 @@ const seed = () => ({
   subscriptions: [],
   payments: [],
   users: [
-    ['u1','Lina Haddad','lina@example.test','Student','active','2026-07-03','Complete','Active','Connected'],
-    ['u2','Omar Saad','omar@example.test','Student','active','2026-07-11','In progress','Active','Not connected'],
-    ['u3','Sara Nasser','sara@example.test','Student','active','2026-08-01','Complete','Active','Connected'],
-    ['u4','Yousef Karim','yousef@example.test','Student','active','2026-08-18','Not started','None','Not connected'],
-    ['u5','Maya Salem','maya@example.test','Student','active','2026-08-26','Complete','Active','Connected'],
-    ['u6','Rami Faris','rami@example.test','Student','paused','2026-09-05','In progress','Paused','Not connected'],
-    ['u7','Noor Darwish','noor@example.test','Member','active','2026-09-12','Complete','Active','Connected'],
-    ['u8','Hadi Mansour','hadi@example.test','Member','active','2026-09-22','Not started','None','Not connected'],
-    ['u9','Dina Khoury','dina@example.test','Trainer','active','2026-06-21','—','None','Not connected'],
-    ['u10','Kareem Musa','kareem@example.test','Trainer','active','2026-07-02','—','None','Not connected']
-  ].map(([id,name,email,role,status,joined,assessment,plan,shield])=>({id,name,email,role,status,joined,assessment,plan,shield})),
+    ['u1','Lina Haddad','lina@example.test','Student','active','2026-07-03','Active','Connected'],
+    ['u2','Omar Saad','omar@example.test','Student','active','2026-07-11','Active','Not connected'],
+    ['u3','Sara Nasser','sara@example.test','Student','active','2026-08-01','Active','Connected'],
+    ['u4','Yousef Karim','yousef@example.test','Student','active','2026-08-18','None','Not connected'],
+    ['u5','Maya Salem','maya@example.test','Student','active','2026-08-26','Active','Connected'],
+    ['u6','Rami Faris','rami@example.test','Student','paused','2026-09-05','Paused','Not connected'],
+    ['u7','Noor Darwish','noor@example.test','Member','active','2026-09-12','Active','Connected'],
+    ['u8','Hadi Mansour','hadi@example.test','Member','active','2026-09-22','None','Not connected'],
+    ['u9','Dina Khoury','dina@example.test','Trainer','active','2026-06-21','None','Not connected'],
+    ['u10','Kareem Musa','kareem@example.test','Trainer','active','2026-07-02','None','Not connected']
+  ].map(([id,name,email,role,status,joined,plan,shield])=>({id,name,email,role,status,joined,plan,shield})),
   groups: [
     {id:'g1',name:'Green Horizons',code:'GH-101',trainerId:'u9',members:['u1','u2','u3'],created:'2026-08-03',status:'active'},
     {id:'g2',name:'Focus Circle',code:'FC-204',trainerId:'u10',members:['u4','u5'],created:'2026-09-01',status:'active'},
@@ -46,12 +46,6 @@ const seed = () => ({
     {id:'pt2',name:'Depth Practice',goal:'Deeper focus',dailyLimit:2,reviewDay:'Sunday',ruleVersion:'1.0',status:'active'},
     {id:'pt3',name:'Offline Rhythm',goal:'More offline time',dailyLimit:1,reviewDay:'Saturday',ruleVersion:'1.0',status:'active'},
     {id:'pt4',name:'Calm Evening',goal:'Calmer routine',dailyLimit:1,reviewDay:'Sunday',ruleVersion:'1.0',status:'active'}
-  ],
-  assessments: [
-    {id:'as1',name:'Digital Habits',minutes:8,version:'1.2',status:'active',completions:6,instructions:'Reflect on current screen routines.',questions:['When do you reach for your phone most often?','Which apps feel hardest to leave?']},
-    {id:'as2',name:'Sustained Attention',minutes:12,version:'1.0',status:'active',completions:5,instructions:'Complete one focused task in a quiet setting.',questions:['Follow the timed focus task.']},
-    {id:'as3',name:'Inhibitory Control',minutes:10,version:'1.0',status:'active',completions:4,instructions:'Follow the response task instructions carefully.',questions:['Respond only to the indicated prompt.']},
-    {id:'as4',name:'Depth Challenge',minutes:15,version:'1.1',status:'active',completions:3,instructions:'Read a short passage, then answer the reflection prompts.',questions:['What was the main idea of the passage?']}
   ],
   shield: {categories:['Social feeds','Short video','News loops'],presets:[{id:'sp1',name:'Evening wind-down',start:'19:00',message:'Take a breath. Is this where you want your attention right now?'},{id:'sp2',name:'Study focus',start:'09:00',message:'Your focus time matters. Choose your next step intentionally.'}],warning:'Extension telemetry is unavailable in this frontend demo.'},
   gardenRules: [

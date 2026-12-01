@@ -20,12 +20,10 @@
   <script src="../../../../src/js/data/account.js" defer></script>
   <script src="../../../../src/layouts/member-layout/member-layout.js" defer></script>
   <script src="../../../../src/js/ui/individual-ui.js" defer></script>
-  <script src="../lab/assessment-data.js" defer></script>
-  <script src="../lab/lab-api.js" defer></script>
   <script src="insights.js" defer></script>
   <script src="../../../js/data/shield-bridge.js" defer></script>
 </head>
-<body data-page="insights" data-root="../../../../" data-lab-source="@(User.Identity?.IsAuthenticated == true ? "server" : "demo")">
+<body data-page="insights" data-root="../../../../">
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-shapes" viewBox="0 0 32 32"><circle cx="9" cy="9" r="5"/><path d="m23 4 5 10H18z"/><rect x="4" y="18" width="10" height="10" rx="1.5"/><path d="m23 18 5 5-5 5-5-5z"/></symbol>
     <symbol id="i-evidence" viewBox="0 0 32 32"><rect x="3" y="4" width="11" height="9" rx="2"/><rect x="18" y="19" width="11" height="9" rx="2"/><path d="M8.5 13v9a2 2 0 0 0 2 2H18M18 8h10M18 12h7"/></symbol>
@@ -61,7 +59,7 @@
       <div class="ins-hero-copy">
         <p class="ins-eyebrow">Insights</p>
         <h1 id="ins-title">See what’s changing.</h1>
-        <p class="ins-hero-description">A clear view of your digital habits, practice progress, and assessment results — with the evidence behind them.</p>
+        <p class="ins-hero-description">A clear view of your digital habits, practice progress, and participation — with the evidence behind them.</p>
       </div>
       <p class="ins-snapshot" id="ins-snapshot"><svg aria-hidden="true"><use href="#i-calendar"/></svg><span>Loading snapshot…</span></p>
     </header>
@@ -72,7 +70,6 @@
       <a href="#glance" aria-current="location"><svg aria-hidden="true"><use href="#i-grid"/></svg>Overview</a>
       <a href="#usage"><svg aria-hidden="true"><use href="#i-monitor"/></svg>Digital Habits</a>
       <a href="#adherence"><svg aria-hidden="true"><use href="#i-layers"/></svg>Plan &amp; Practice</a>
-      <a href="#checkins"><svg aria-hidden="true"><use href="#i-chart"/></svg>Assessments</a>
       <a href="#beyond"><svg aria-hidden="true"><use href="#i-sprout"/></svg>Offline Life</a>
     </nav>
 
@@ -101,14 +98,6 @@
         <div class="ins-practice-divider"></div>
         <div class="ins-inline-heading"><h3 id="training-title">Practice progress by type</h3><span class="ins-head-meta" id="training-meta"></span></div>
         <div id="training"><div class="ins-training-grid" id="training-body"></div><p class="ins-footnote" id="training-note"></p></div>
-      </div>
-    </section>
-
-    <section class="ins-section ins-story" id="checkins" aria-labelledby="checkins-title">
-      <div class="ins-story-rail"><span class="ins-story-icon"><svg aria-hidden="true"><use href="#i-chart"/></svg></span><div><h2 id="checkins-title">Assessments</h2><p>Cognitive and habit measures completed in the Lab.</p></div></div>
-      <div class="ins-story-content ins-assessment-layout">
-        <div class="ins-assessment-results"><div class="ins-inline-heading"><div><h3>Your results</h3><p id="checkins-eyebrow"></p></div><span class="ins-head-meta" id="checkins-meta"></span></div><div class="ins-ranges" id="checkins-body"></div><p class="ins-caveat"><svg aria-hidden="true"><use href="#i-info"/></svg><span>These are task results, not a diagnosis. An earlier test version may not support a reliable comparison.</span></p></div>
-        <aside class="ins-assessment-window" id="checkins-window"></aside>
       </div>
     </section>
 

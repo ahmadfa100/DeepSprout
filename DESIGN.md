@@ -17,4 +17,4 @@ Read [DeepSprout-DESIGN.md](DeepSprout-DESIGN.md) for visual direction and the [
 
 ## Scope and status
 
-The MVC app serves Razor views and assets under `src/DeepSprout.Web`. For signed-in Individual and Community views, distinguish SQL data from local Lab, Shield and demo-partner data when designing results, error and empty states. The [current product guide](docs/current-product-guide.md) records the scope of browser verification. A full accessibility audit remains pending.
+The MVC app serves Razor views and assets under `src/DeepSprout.Web`. For signed-in Individual and Community views, distinguish SQL data from local Shield and demo-partner data when designing results, error and empty states. The [current product guide](docs/current-product-guide.md) records the scope of browser verification. A full accessibility audit remains pending.

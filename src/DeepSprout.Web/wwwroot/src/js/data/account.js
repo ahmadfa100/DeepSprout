@@ -37,41 +37,12 @@
     empty: 'empty-account.json'
   };
 
-  /**
-   * Display names. UI wording only — data entities and file names keep their
-   * own names (assessments, lab/). Change a label here and every page follows.
-   */
-  const NAMES = {
-    checkIn: 'Check-in',
-    checkInPage: 'Your Check-in',
-    baseline: 'your starting point',
-    latest: 'your latest valid check-in'
-  };
-
   /** Evidence provenance. Every figure on a page carries exactly one of these. */
   const PROVENANCE = {
     measured: { id: 'measured', label: 'Measured' },
     'self-reported': { id: 'self-reported', label: 'Self-reported' },
     'organiser-confirmed': { id: 'organiser-confirmed', label: 'Organiser-confirmed' },
     'supervisor-confirmed': { id: 'supervisor-confirmed', label: 'Supervisor-confirmed' }
-  };
-
-  // Phase-1 measurement contracts. These identify demo protocols, not calibrated tests.
-  const ASSESSMENT_CONTRACTS = {
-    'digital-habits': {version:'DH-1.0',protocolVersion:'DH-protocol-1',scoringVersion:'DH-sum-1',variant:'eight-statements-1',difficulty:'self-report',conditions:'untimed-five-point-1'},
-    'sustained-attention': {version:'SA-1.0',protocolVersion:'SA-uninterrupted-2',scoringVersion:'SA-hits-1',variant:'24-random-targets-1',difficulty:'standard',conditions:'visual-space-or-tap-1'},
-    'inhibitory-control': {version:'IC-1.0',protocolVersion:'IC-uninterrupted-2',scoringVersion:'IC-withhold-1',variant:'40-random-go-nogo-1',difficulty:'standard',conditions:'visual-space-or-tap-1'},
-    'depth-challenge': {version:'DC-1.0-a',protocolVersion:'DC-continuous-1',scoringVersion:'DC-five-questions-1',variant:'cost-of-switching-a',difficulty:'Tier 1',conditions:'single-reading-no-return-1'}
-  };
-  const contractFor = id => ({definitionId:id,...ASSESSMENT_CONTRACTS[id]});
-  const validResult = attempt => Boolean(attempt?.official && attempt.valid === true && (attempt.status === 'Completed' || attempt.legacy === true) && /^\d{4}-\d{2}-\d{2}$/.test(attempt.on||'') && Number.isFinite(attempt.score) && (attempt.legacy===true||attempt.validity?.status==='Valid'&&Number.isFinite(Date.parse(attempt.startedAt))&&Number.isFinite(Date.parse(attempt.completedAt))&&Date.parse(attempt.completedAt)>=Date.parse(attempt.startedAt)));
-  const matchesContract = (attempt, id) => validResult(attempt) && Object.entries(contractFor(id)).every(([k,v]) => attempt[k] === v);
-  const compatible = (a,b) => {
-    if(!validResult(a)||!validResult(b))return 'Both results must be valid, completed official attempts.';
-    for(const key of ['definitionId','version','protocolVersion','scoringVersion','variant','difficulty','conditions'])if(!a[key]||a[key]!==b[key])return `Comparison unavailable: ${key} differs or was not recorded. Both historical results are retained.`;
-    if(a.definitionId!=='digital-habits'&&['presentation','response'].some(key=>!a.measurementContext?.[key]||a.measurementContext[key]==='unrecorded'||a.measurementContext[key]!==b.measurementContext?.[key]))return 'Comparison unavailable: response method or presentation conditions differ or were not recorded.';
-    if(a.on>b.on||a.completedAt&&b.completedAt&&Date.parse(a.completedAt)>Date.parse(b.completedAt))return 'Comparison unavailable: result dates are out of order.';
-    return null;
   };
 
   /* ---------------------------------------------------------------- dates */
@@ -249,6 +220,7 @@
       case 'review.add':
         if (!event.recoveryTransaction&&!data.weeklyReviews.some(review => review.week === event.review.week)) data.weeklyReviews.push(event.review);
         break;
+      // Replay old journal events to preserve their stored history. New events are rejected.
       case 'assessment.start':
         (data.assessmentRuns ||= []).push(JSON.parse(JSON.stringify(event.run))); break;
       case 'assessment.progress': {
@@ -258,7 +230,7 @@
         const run=(data.assessmentRuns||[]).find(r=>r.id===event.id);if(run){run.status='Interrupted';run.reason=event.reason;run.endedAt=event.at;}break;
       }
       case 'assessment.add': {
-        data.assessmentAttempts.push(event.attempt);
+        (data.assessmentAttempts ||= []).push(event.attempt);
         const run=(data.assessmentRuns||[]).find(r=>r.id===event.attempt.id);if(run){run.status=event.attempt.valid?'Completed':'Invalid';run.endedAt=event.attempt.completedAt;}break;
       }
       case 'setup.save':
@@ -415,6 +387,7 @@
     const data = JSON.parse(JSON.stringify(seed));
     data.planAdjustments ||= [];
     data.assessmentRuns ||= [];
+    data.assessmentAttempts ||= [];
     // Seeded legacy measurements stay historical; missing protocols are never invented.
     data.assessmentAttempts=data.assessmentAttempts.map(a=>({...a,legacy:!a.status,status:a.status||(a.valid===true?'Completed':'Invalid')}));
     const changes = readChanges(choice);
@@ -449,7 +422,6 @@
     const byId = (list, id) => list.find(item => item.id === id) || null;
     const activityType = id => byId(practices.families, id) || byId(data.catalog.activityTypes, id);
     const activeTypes = data.catalog.activityTypes.map(type => activityType(currentPractice(type.id)));
-    const definition = id => byId(data.catalog.assessmentDefinitions, id);
 
     // Recovery state is journal-owned. Snapshots preserve every cycle/week/revision;
     // scheduled actions are never deleted, only attributed future replacements.
@@ -531,7 +503,7 @@
       const completed=complete.filter(x=>x.attempt||x.a.server&&x.a.status==='Completed').length;
       const missed=complete.filter(x=>!x.attempt&&x.a.date<personalDay()&&
         (!x.a.server||x.a.status==='Missed'||x.a.activityType==='depth'&&x.a.status==='Due'&&!x.a.draftStatus)).length;
-      return {personId:subject,cycleId:c.id,week:n,scheduled:actions.filter(a=>a.kind==='practice').length,due:practicesDue.length,completed,missed,invalid:data.activityAttempts.filter(a=>!a.valid&&a.on<=personalDay()&&practicesDue.some(d=>d.id===a.scheduledActionId)).map(a=>a.id),attempts:complete.flatMap(x=>x.attempt?[{id:x.attempt.id,scheduledActionId:x.a.id,activityType:x.attempt.activityType,level:x.attempt.level,on:x.attempt.on,score:x.attempt.score??null,evidenceTier:x.attempt.evidenceTier||'Legacy recorded evidence',contentVersion:x.attempt.contentVersion||null}]:[]),attemptIds:complete.flatMap(x=>x.attempt?[x.attempt.id]:[]),actionIds:practicesDue.map(a=>a.id),routine:{done:from>parse(personalDay())?0:routineDays(from,to>parse(personalDay())?parse(personalDay()):to).length,scheduled:routineScheduledDays(from,to).length,evidenceTier:'Self-reported'},lab:{state:checkInWindow().state,note:'Optional Lab; Weekly Review does not require an assessment'},shield:shieldEvidence(from,to),levels:training().map(t=>({type:t.id,level:t.level})),coverage:'Only original scheduled actions and linked eligible attempts count; other days have no reliable scheduled evidence.'};
+      return {personId:subject,cycleId:c.id,week:n,scheduled:actions.filter(a=>a.kind==='practice').length,due:practicesDue.length,completed,missed,invalid:data.activityAttempts.filter(a=>!a.valid&&a.on<=personalDay()&&practicesDue.some(d=>d.id===a.scheduledActionId)).map(a=>a.id),attempts:complete.flatMap(x=>x.attempt?[{id:x.attempt.id,scheduledActionId:x.a.id,activityType:x.attempt.activityType,level:x.attempt.level,on:x.attempt.on,score:x.attempt.score??null,evidenceTier:x.attempt.evidenceTier||'Legacy recorded evidence',contentVersion:x.attempt.contentVersion||null}]:[]),attemptIds:complete.flatMap(x=>x.attempt?[x.attempt.id]:[]),actionIds:practicesDue.map(a=>a.id),routine:{done:from>parse(personalDay())?0:routineDays(from,to>parse(personalDay())?parse(personalDay()):to).length,scheduled:routineScheduledDays(from,to).length,evidenceTier:'Self-reported'},shield:shieldEvidence(from,to),levels:training().map(t=>({type:t.id,level:t.level})),coverage:'Only original scheduled actions and linked eligible attempts count; other days have no reliable scheduled evidence.'};
     };
     const weeklyProposal=(number,answers={},adjustments=null)=>{
       if(serverPlan){
@@ -983,49 +955,6 @@
       return clone(rows.map(row=>({...row,eligibilityCorrection:(data.practiceCorrections||[])
         .find(entry=>entry.attemptId===row.id)||null}))).sort((a,b)=>(b.startedAt||b.on).localeCompare(a.startedAt||a.on));
     };
-    /* ---- check-ins (assessments) */
-
-    const officialAttempts = (id,includeFuture=false) => data.assessmentAttempts
-      .filter(entry => entry.definitionId === id && validResult(entry) && (includeFuture||entry.on<=personalDay()&&(!entry.completedAt||Date.parse(entry.completedAt)<=personalInstant().getTime())) && (entry.personId===subject||entry.legacy&&data.account.seeded))
-      .sort((a, b) => (a.completedAt||a.on).localeCompare(b.completedAt||b.on));
-
-    const baselineResults = () => data.catalog.assessmentDefinitions.map(meta=>({id:meta.id,attempt:officialAttempts(meta.id,true).find(a=>a.personId===subject&&a.kind==='baseline'&&matchesContract(a,meta.id))||null}));
-    const baselineComplete = () => baselineResults().every(row=>row.attempt&&Date.parse(row.attempt.completedAt)<=personalInstant().getTime());
-
-    const checkInWindow = () => {
-      today=parse(personalDay());todayKey=keyOf(today);
-      // Weekly windows were part of the retired policy. Historical attempts
-      // remain available, but no new reassessment is scheduled automatically.
-      return {state:'optional',baselineDone:baselineComplete(),tasks:[],minutes:0,opens:null,closes:null,daysUntilOpen:null};
-    };
-    const checkInMode = id => {
-      if(!baselineResults().find(r=>r.id===id)?.attempt&&!(data.account.seeded&&data.plan&&officialAttempts(id).some(a=>a.legacy)))return {mode:'official',kind:'baseline',cycle:1,windowId:'baseline',late:false};
-      return {mode:'practice',kind:'practice',cycle:null,late:false,opens:null};
-    };
-    const nextMeasured = id => {
-      // A future official reassessment needs its own reviewed policy.
-      return null;
-    };
-
-    const checkIns = () => data.catalog.assessmentDefinitions.map(entry => {
-      const attempts = officialAttempts(entry.id);
-      const baseline = attempts[0] || null;
-      const latest = attempts[attempts.length - 1] || null;
-      const shape = attempt => attempt && { ...attempt, on: parse(attempt.on) };
-      return {
-        ...entry,
-        provenance: PROVENANCE[entry.provenance],
-        baseline: shape(baseline),
-        latest: shape(latest),
-        scaleCompatible:Boolean(latest&&matchesContract(latest,entry.id)),
-        lastMeasuredCycle: latest?.cycle || null,
-        nextMeasured: nextMeasured(entry.id),
-        history: data.assessmentAttempts.filter(a=>a.definitionId===entry.id).map(shape),
-        comparisonReason:attempts.length>1?compatible(baseline,latest):'No compatible repeat yet. Practice effects can affect task results.',
-        comparison: attempts.length > 1 && !compatible(baseline,latest) ? { from: shape(baseline), to: shape(latest) } : null
-      };
-    });
-
     /* ---- beyond the screen */
 
     const initiatives = () => {
@@ -1058,7 +987,6 @@
       const steps = [];
       const href = path => `${root}${path}`;
       const current = plan();
-      const due = checkInWindow();
       const review = reviews();
       const shieldUsage = browserUsage(7);
       if (serverPlan && ['Ended','Reviewed'].includes(server.status)) {
@@ -1084,22 +1012,7 @@
           action: 'Review my Week 1 plan',
           href: href('src/pages/member/onboarding/starting-point.html')
         });
-      } else if (due.state === 'baseline-needed') {
-        steps.push({
-          id: 'baseline',
-          title: `Optional: a starting ${NAMES.checkIn.toLowerCase()}`,
-          reason: `No starting ${NAMES.checkIn.toLowerCase()} is recorded, and none is required. If you take one, later check-ins have something to compare against.`,
-          action: `Open the Lab`,
-          href: href('src/pages/member/lab/lab.html')
-        });
-      } else if (due.state === 'open') {
-        steps.push({
-          id: 'check-in',
-          title: `Your free weekly ${NAMES.checkIn.toLowerCase()} window is open`,
-          reason: `Your ${NAMES.checkIn.toLowerCase()} window is open until ${format.date(due.closes)}: ${due.tasks.map(task => task.title).join(' and ')}, about ${due.minutes} minutes.`,
-          action: `Start ${NAMES.checkIn.toLowerCase()}`,
-          href: href('src/pages/member/lab/lab.html')
-        });
+
       }
 
       if (current && review.nextDue) {
@@ -1325,11 +1238,6 @@
         }));
         if (item.removedOn) events.push({ on: item.removedOn, kind: 'removed', title: item.title, note: 'Removed from your routine. Past check-ins are kept.' });
       });
-      data.assessmentAttempts.filter(attempt => attempt.official).forEach(attempt => events.push({
-        on: attempt.on, kind: 'baseline', title: `${definition(attempt.definitionId)?.title} check`,
-        // Weekly Lab results name their week; the questionnaire is a self-report, never "measured".
-        note: `${attempt.kind === 'weekly' && attempt.week ? `Weekly Lab · week ${attempt.week}` : attempt.cycle === 1 ? 'Starting point' : `Cycle ${attempt.cycle}`} · ${definition(attempt.definitionId)?.provenance === 'self-reported' ? 'self-reported' : 'measured'}${attempt.late ? ' · late' : ''}`
-      }));
       return events.sort((a, b) => b.on.localeCompare(a.on));
     };
 
@@ -1339,6 +1247,7 @@
      */
     const mutate = event => {
       access.assert(subject);
+      if (event.type.startsWith('assessment.')) throw new Error('DeepSprout Lab has been retired.');
       if (authenticated && event.type === 'recovery.visit') return {type:event.type,unchanged:true};
       if (authenticated && serverOwned(event.type)) throw new Error('Use the saved plan, practice, or routine controls.');
       if (event.type === 'profile.update' && access.person()) throw new Error('Update your canonical identity through Profile.');
@@ -1374,46 +1283,13 @@
       }
       if(full.type==='plan.activate'){
         if(data.plan)throw new Error('This original plan is already active.');
-        // Onboarding 2.0: the four baselines are optional. Activation is the person's explicit choice from
-        // the plan preview; any baselines already recorded are linked, none are required or invented.
         full.goal ||= data.user.goal?.id;
         if(!['reduce-scrolling','intentional-phone','offline-time','focus-objective'].includes(full.goal))throw new Error('Choose your own goal in Quick Setup or the plan preview before activation.');
         if(!full.commitment?.title?.trim())throw new Error('Choose one personal offline commitment before activation.');
-        full.planId=`plan-${subject}-${Date.now().toString(36)}`;full.personId=subject;full.policyVersion=1;full.baselineIds=baselineResults().filter(row=>row.attempt).map(row=>row.attempt.id);
+        full.planId=`plan-${subject}-${Date.now().toString(36)}`;full.personId=subject;full.policyVersion=1;
       }
       if(full.type==='tour.record'){
         if(!data.plan||!['Completed','Skipped'].includes(full.status))throw new Error('Activate your plan before recording this orientation.');full.personId=subject;
-      }
-      if(full.type==='assessment.start'){
-        const r=full.run,allowed=checkInMode(r.definitionId);
-        if(!ASSESSMENT_CONTRACTS[r.definitionId])throw new Error('Unknown assessment.');
-        if(r.mode==='official'&&allowed.mode!=='official')throw new Error('This official assessment is already completed or unavailable.');
-      }
-      if(['assessment.progress','assessment.interrupt'].includes(full.type)){
-        const r=data.assessmentRuns.find(r=>r.id===full.id);if(!r||r.personId!==subject||r.status!=='In progress')throw new Error('This attempt cannot be changed. Reload to continue safely.');
-      }
-      if(full.type==='assessment.add'){
-        const a=full.attempt,run=data.assessmentRuns.find(r=>r.id===a.id),allowed=checkInMode(a.definitionId);
-        if(data.assessmentAttempts.some(x=>x.id===a.id))throw new Error('This original attempt is already recorded.');
-        if(run&&run.status!=='In progress')throw new Error('This timed run was interrupted. Start a new attempt.');
-        if(a.official&&run&&run.windowId!==(allowed.windowId||'baseline'))throw new Error('The original official window closed or changed. Restart in the current eligible window; no result was recorded.');
-        if(a.official&&allowed.mode!=='official')throw new Error('This official assessment is already completed or its window is unavailable.');
-        const contract=contractFor(a.definitionId);
-        if(!ASSESSMENT_CONTRACTS[a.definitionId]||a.version!==contract.version)throw new Error('The instrument version is not current. Reload before retrying.');
-        const kind=a.official?'baseline':'practice';
-        for(const key of ['protocolVersion','scoringVersion','variant','difficulty','conditions'])if(a[key]!==undefined&&a[key]!==contract[key])throw new Error('The assessment protocol changed. Reload before retrying.');
-        const raw=a.raw||{};let reason=a.valid===false?(a.validityReason||'Task validity checks were not met.'):'';
-        if(Date.parse(full.at)<Date.parse(run?.startedAt||a.startedAt||full.at))reason='The personal clock moved backwards during this attempt. Restart the measurement.';
-        if(!Number.isFinite(a.score)||a.score<0||a.score>(a.definitionId==='digital-habits'?32:a.definitionId==='depth-challenge'?5:100))reason='A complete result inside this instrument’s scale is required.';
-        if(a.definitionId==='digital-habits'&&(!raw.answers||Array.from({length:8},(_,i)=>raw.answers['q'+(i+1)]).some(v=>!Number.isInteger(v)||v<0||v>4)))reason='Complete all eight questionnaire answers.';
-        if(a.definitionId==='depth-challenge'&&(!Array.isArray(raw.answers)||raw.answers.length!==5||raw.answers.some(v=>!Number.isInteger(v)||v<0||v>3)))reason='Complete the five comprehension questions in one uninterrupted attempt.';
-        if(['sustained-attention','inhibitory-control'].includes(a.definitionId)){
-          const expected=a.definitionId==='sustained-attention'?24:40;
-          if(raw.goTotal+raw.noGoTotal!==expected||!Array.isArray(raw.hits)||!raw.hits.length||raw.hits.some(v=>!Number.isFinite(v)||v<0)||raw.falseAlarms>Math.max(3,expected*.2)||a.definitionId==='inhibitory-control'&&!raw.noGoTotal)reason='The complete timed protocol and usable responses are required; retry this attempt.';
-        }
-        const methods=[...new Set(raw.inputMethods||[])].sort();const measurementContext=a.definitionId==='digital-habits'?{kind:'untimed-questionnaire'}:{presentation:run?.measurementContext?.presentation||'unrecorded',response:a.definitionId==='depth-challenge'?'untimed-answer-controls':methods.join('+')||'unrecorded'};
-        if(a.definitionId!=='digital-habits'&&Object.values(measurementContext).includes('unrecorded'))reason='Measurement presentation and response conditions were not recorded; retry the official interface.';
-        full.attempt={...a,...contract,measurementContext,personId:subject,kind,cycle:a.official?1:null,windowId:a.official?'baseline':null,week:null,startedAt:run?.startedAt||a.startedAt||full.at,completedAt:full.at,on:todayKey,status:reason?'Invalid':'Completed',valid:!reason,validity:{status:reason?'Invalid':'Valid',reason:reason||'Completed current Phase-1 demo protocol',policyVersion:1}};
       }
       if (full.type === 'routine.add') {
         if (typeof full.title !== 'string' || !full.title.trim() || full.title.trim().length > 60) throw new Error('Give this offline activity a name of up to 60 characters.');
@@ -1539,19 +1415,6 @@
       return full;
     };
 
-    const assessmentDraft = id => data.assessmentRuns.filter(r=>r.definitionId===id&&r.personId===subject&&r.status==='In progress'&&Object.entries(contractFor(id)).every(([k,v])=>r[k]===v)).at(-1)||null;
-    const beginAssessment = (id,{practice=false,context=null}={}) => {
-      const allowed=practice?{mode:'practice',kind:'practice'}:checkInMode(id);
-      if(!practice&&allowed.mode!=='official')throw new Error('This official assessment is already completed or unavailable. Choose an explicit practice round from Lab.');
-      if(practice)return {...contractFor(id),id:'practice',mode:'practice',answers:{},startedAt:new Date().toISOString()};
-      const draft=assessmentDraft(id);
-      if(draft&&id==='digital-habits'&&draft.mode===allowed.mode&&(draft.windowId||'baseline')===(allowed.windowId||'baseline'))return structuredCloneSafe(draft);
-      if(draft)mutate({type:'assessment.interrupt',id:draft.id,reason:'A new attempt replaces an interrupted run; no timed scores are combined.'});
-      const run={...contractFor(id),id:`aa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,personId:subject,mode:allowed.mode,kind:allowed.kind,cycle:allowed.cycle||1,windowId:allowed.windowId||'baseline',measurementContext:context,status:'In progress',startedAt:personalInstant().toISOString(),answers:{}};
-      mutate({type:'assessment.start',run});return structuredCloneSafe(run);
-    };
-    function structuredCloneSafe(value){return JSON.parse(JSON.stringify(value));}
-
     return {
       id: choice,
       changeCount: () => changes.length,
@@ -1583,7 +1446,6 @@
         goal: data.recovery?{id:cyclePrefs(activeCycle()).goal,label:cyclePrefs(activeCycle()).goalLabel,setOn:parse(data.user.goal?.setOn||personalDay())}:data.user.goal ? { ...data.user.goal, setOn: parse(data.user.goal.setOn) } : null
       }),
       activityType,
-      definition,
       plan,
       recovery:recoverySnapshot,
       recoveryPolicy,
@@ -1677,16 +1539,6 @@
           'Your Weekly Review could not be saved. Try again.');
       },
       serverAuthenticated:()=>authenticated,
-      baselineResults,
-      baselineComplete,
-      assessmentDraft: id=>structuredCloneSafe(assessmentDraft(id)),
-      beginAssessment,
-      saveAssessmentProgress:(id,answers)=>mutate({type:'assessment.progress',id,answers}),
-      interruptAssessment:(id,reason)=>mutate({type:'assessment.interrupt',id,reason}),
-      checkIns,
-      checkInWindow,
-      checkInMode,
-      assessmentHistory:id=>JSON.parse(JSON.stringify([...data.assessmentAttempts.filter(a=>a.definitionId===id),...data.assessmentRuns.filter(r=>r.definitionId===id&&!data.assessmentAttempts.some(a=>a.id===r.id))])),
       garden,
       practiceGarden,
       readPersonalGarden,
@@ -1905,20 +1757,8 @@
     return ['localhost', '127.0.0.1', '', '[::1]'].includes(location.hostname);
   };
 
-  // Display names live in ONE constant. Any element marked data-name="checkIn"
-  // (etc.) shows the current wording, so a rename is a one-line change.
-  const applyNames = (scope = document) => scope.querySelectorAll('[data-name]').forEach(node => {
-    if (NAMES[node.dataset.name]) node.textContent = NAMES[node.dataset.name];
-  });
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => applyNames());
-  else applyNames();
-
   window.DeepSproutAccount = {
-    applyNames,
     ACCOUNTS: Object.keys(ACCOUNTS),
-    NAMES,
-    assessmentContract:contractFor,
-    compatibleAssessments:compatible,
     PROVENANCE,
     format,
     keyOf,

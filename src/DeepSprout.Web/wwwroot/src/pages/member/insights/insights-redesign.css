@@ -57,7 +57,7 @@
 .ins-glance-intro p { position: relative; z-index: 1; margin: 9px 0 0; color: #51665d; font-size: 13px; line-height: 1.45; }
 .ins-botanical { position: absolute; left: -23px; bottom: -47px; color: #9ccba1; opacity: .48; transform: rotate(-19deg); }
 .ins-botanical svg { width: 160px; height: 160px; stroke-width: .8; }
-.ins-glance-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; padding: 17px; }
+.ins-glance-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; padding: 17px; }
 .ins-glance-card {
   min-height: 151px; gap: 4px; padding: 16px 17px;
   border: 1px solid transparent; border-radius: 15px;
@@ -65,7 +65,6 @@
   color: #123a33; text-decoration: none;
   transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
 }
-.ins-glance-card.is-usage, .ins-glance-card.is-checks { background: #f6f6f2; }
 .ins-glance-card.is-routine { background: #edf6e9; }
 .ins-glance-card:hover { transform: translateY(-3px); border-color: #c7dfca; box-shadow: 0 8px 18px #24533812; }
 .ins-glance-card::after { display: none; }
@@ -159,33 +158,6 @@
 .ins-note { grid-column: 1 / -1; font-size: 11px; }
 .ins-footnote { margin-top: 6px; font-size: 11px; }
 
-.ins-assessment-layout { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 18px; }
-.ins-assessment-results { min-width: 0; }
-.ins-assessment-table-wrap { overflow-x: auto; }
-.ins-assessment-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.ins-assessment-table th, .ins-assessment-table td { padding: 9px 7px; border-bottom: 1px solid #e7ece6; text-align: left; vertical-align: middle; }
-.ins-assessment-table thead th { padding-top: 2px; color: #435d51; font-size: 11px; font-weight: 700; white-space: nowrap; }
-.ins-assessment-table tbody th { width: 26%; font-weight: 700; }
-.ins-assessment-table tbody td:nth-child(2) { color: #536a5e; }
-.ins-assessment-name { display: block; }
-.ins-assessment-source { display: block; margin-top: 3px; }
-.ins-assessment-source .ins-badge { padding: 1px 5px; border: 0; background: none; font-size: 10px; }
-.ins-assessment-source .ins-badge svg { width: 11px; height: 11px; }
-.ins-assessment-score { display: inline-flex; align-items: center; justify-content: center; min-width: 39px; padding: 4px 7px; border-radius: 999px; background: #e7f2df; font-size: 12px; }
-.ins-assessment-pending { color: #52675d; }
-.ins-assessment-comparison { color: #126f48; font-weight: 700; }
-.ins-caveat { align-items: center; margin: 12px 0 0; padding: 9px 10px; border-radius: 10px; font-size: 11px; line-height: 1.4; }
-.ins-caveat svg { width: 15px; height: 15px; margin: 0; }
-.ins-assessment-window { align-self: start; padding: 13px; border: 1px solid #ebeee9; border-radius: 14px; background: #f6f7f3; }
-.ins-upcoming-heading { display: flex; align-items: center; gap: 8px; }
-.ins-upcoming-heading svg { width: 19px; height: 19px; color: #137a4d; }
-.ins-upcoming-heading h3 { font-size: 13px; }
-.ins-upcoming-list { margin: 11px 0 0; padding: 0; list-style: none; }
-.ins-upcoming-list li { display: grid; gap: 2px; padding: 9px 0; border-top: 1px solid #e1e7df; font-size: 11px; }
-.ins-upcoming-list li strong { font-size: 12px; }
-.ins-upcoming-list li span { color: #53675d; }
-.ins-assessment-window .ins-button { margin-top: 8px; padding: 7px 9px; font-size: 10px; }
-
 .ins-beyond-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .ins-beyond-card { min-width: 0; gap: 8px; padding: 14px; border-color: #e4eae1; border-radius: 14px; background: #fafbf7; }
 .ins-beyond-card header { align-items: start; }
@@ -220,7 +192,7 @@
   .ins-glance-intro { padding-bottom: 6px; }
   .ins-botanical { left: auto; right: 10px; bottom: -95px; }
   .ins-story { grid-template-columns: 210px minmax(0,1fr); }
-  .ins-digital-layout, .ins-assessment-layout { grid-template-columns: 1fr; }
+  .ins-digital-layout { grid-template-columns: 1fr; }
   .ins-phone { padding: 14px 0 0; border-left: 0; border-top: 1px solid #dce5dc; }
   .ins-beyond-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
@@ -232,7 +204,7 @@
   .ins-story { display: block; padding: 18px !important; }
   .ins-story-rail { align-items: center; margin-bottom: 16px; padding: 0 0 14px; border-right: 0; border-bottom: 1px solid #dce5dc; }
   .ins-story-content { padding: 0; }
-  .ins-digital-layout, .ins-assessment-layout { grid-template-columns: minmax(0,1fr) minmax(200px,.8fr); }
+  .ins-digital-layout { grid-template-columns: minmax(0,1fr) minmax(200px,.8fr); }
   .ins-phone { padding: 0 0 0 16px; border-top: 0; border-left: 1px solid #dce5dc; }
   .ins-beyond-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
 }
@@ -244,7 +216,7 @@
   .ins-glance-card { min-height: 143px; padding: 12px; }
   .ins-glance-value { font-size: 19px; }
   .ins-story { padding: 16px !important; }
-  .ins-digital-layout, .ins-assessment-layout { grid-template-columns: 1fr; }
+  .ins-digital-layout { grid-template-columns: 1fr; }
   .ins-phone { padding: 14px 0 0; border-left: 0; border-top: 1px solid #dce5dc; }
   .ins-week-summary { flex-wrap: wrap; }
   .ins-week-progress { flex-basis: calc(100% - 70px); }
@@ -255,15 +227,6 @@
   .ins-level-line { grid-column: 2; grid-row: 1; }
   .ins-attempts { grid-column: 1 / -1; grid-row: 3; margin-left: 43px; }
   .ins-notches { grid-column: 1 / -1; grid-row: 4; margin-left: 43px; }
-  .ins-assessment-table-wrap { overflow: visible; }
-  .ins-assessment-table, .ins-assessment-table tbody, .ins-assessment-table tr { display: block; width: 100%; }
-  .ins-assessment-table thead { display: none; }
-  .ins-assessment-table tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 12px; padding: 11px 0; border-bottom: 1px solid #e7ece6; }
-  .ins-assessment-table tbody th, .ins-assessment-table tbody td { display: block; width: auto; padding: 0; border: 0; }
-  .ins-assessment-table tbody th, .ins-assessment-table tbody td:first-of-type { grid-column: 1 / -1; }
-  .ins-assessment-table tbody td::before { display: block; margin-bottom: 3px; color: #66796e; content: attr(data-label); font-size: 10px; font-weight: 600; }
-  .ins-assessment-source { display: inline; margin-left: 5px; }
-  .ins-assessment-source .ins-badge { display: inline-flex; }
   .ins-beyond-grid, .ins-steps { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {

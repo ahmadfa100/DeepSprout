@@ -4,7 +4,7 @@ Start here. Each question has exactly one current answer; anything not listed as
 
 ## Authority order
 
-1. Latest explicit product-owner decisions: the [4 November v4.1 decision record](architecture/p0-target-v4.1.md) and its 8 November addendum (approved 58-table database).
+1. Latest explicit product-owner decisions: the [4 November v4.1 decision record](architecture/p0-target-v4.1.md) and its 8 November (approved 58-table database) and 1 December (Lab retirement and six-question onboarding) addenda.
 2. The approved database: [58-table design](architecture/database/README.md).
 3. The product specification: [DeepSprout.md](../DeepSprout.md) v4.1, including Onboarding 2.0 (§4).
 4. Implemented workflows that agree with 1–3: [current product guide](current-product-guide.md).

@@ -295,7 +295,7 @@ export default f => ({
         who: 'Coach (report), Supervisor (summary), Representative (reports).',
         changed: 'Coach Report and Supervisor Summary versions; counts are computed, interpretation is authored.',
         visible: 'Supervisor Insights tabs; Representative Reports with permitted drilldown and export.',
-        rules: ['Counts come from actual records with stated window, denominator and source (§15.4).', 'Coach Reports → Supervisor Insights/Summary → Representative Reports (D34).', 'No private Lab, Shield or Recovery data appears (§23.1).', 'Initiative participation never changes personal Lab scores or Recovery metrics (D46).'],
+        rules: ['Counts come from actual records with stated window, denominator and source (§15.4).', 'Coach Reports → Supervisor Insights/Summary → Representative Reports (D34).', 'No private Shield or Recovery data appears (§23.1).', 'Initiative participation never changes personal Lab scores or Recovery metrics (D46).'],
         where: ['mentor/reports', 'supervisor/reports', 'organization/reports', 'admin/reports']
       },
       spec: ['§15.4', '§17', 'D33', 'D34', 'D46'], scenarios: ['B', 'C']

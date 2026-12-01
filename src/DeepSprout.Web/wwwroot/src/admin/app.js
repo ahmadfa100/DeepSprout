@@ -10,7 +10,7 @@ import {renderPlatform,platformAction,platformChange} from './platform.js';
 if(!isDemo())location.replace('login.html');
 const nav=[
   ['Overview',[['dashboard','dashboard','Dashboard']]],
-  ['Management',[['users','user','Users'],['activities','activities','Activities'],['plans','plans','Roadmaps'],['assessments','assessments','Assessments'],['shield','shield','Digital Shield']]],
+  ['Management',[['users','user','Users'],['activities','activities','Activities'],['plans','plans','Roadmaps'],['shield','shield','Digital Shield']]],
   ['Publishing',[['content','content','Content'],['community','users','Community']]],
   ['Business',[['subscriptions','billing','Subscriptions & Revenue']]],
   ['System',[['settings','settings','Settings']]]
@@ -60,7 +60,7 @@ document.addEventListener('click',event=>{
   if(action==='drawer-close'){closeDrawer();return;}
   if(action==='sidebar-toggle'){toggleSidebar();return;}
   if(action.startsWith('group-')||action.startsWith('user-')||action.startsWith('activity-')){coreAction(action,id,read());return;}
-  if(action.startsWith('plan-')||action.startsWith('assessment-')||action.startsWith('shield-')||action.startsWith('garden-')){operationsAction(action,id,read());return;}
+  if(action.startsWith('plan-')||action.startsWith('shield-')||action.startsWith('garden-')){operationsAction(action,id,read());return;}
   platformAction(action,id,read());
 });
 document.addEventListener('input',event=>{if(event.target.matches('[data-table-search]')){event.target.closest('.panel').dataset.page='0';renderTable(app);}});

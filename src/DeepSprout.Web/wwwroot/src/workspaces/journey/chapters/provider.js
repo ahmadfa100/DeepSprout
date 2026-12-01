@@ -245,13 +245,13 @@ export default f => {
         subs: { birdhouse: 'Personal Garden' },
         edges: ['completion>birdhouse', 'completion>report'], flows: ['completion>birdhouse', 'completion>report'], token: 'flag',
         status: { completion: 'Verified' },
-        note: { kind: 'info', title: 'No Provider Group Garden', text: 'Camps and cohorts have no Group Garden. A camp birdhouse does not imply less scrolling or a better Lab score.' },
+        note: { kind: 'info', title: 'No Provider Group Garden', text: 'Camps and cohorts have no Group Garden. A camp birdhouse does not imply less scrolling or improved practice performance.' },
         details: {
           what: 'A participant met the camp’s declared completion criteria.',
           who: 'Assigned Provider Supervisor or Provider, under the completion policy.',
           changed: 'Completion record with evidence; one bounded birdhouse effect when eligible.',
           visible: 'Participant’s history and Insights; Provider Evaluations and Reports; an Institution link receives only agreed data.',
-          rules: ['Verified eligible camp completion → bounded birdhouse (D09).', 'No Provider camp or cohort Group Garden (D13).', 'Completion is not Lab or cognitive improvement (§16.2, D46).'],
+          rules: ['Verified eligible camp completion → bounded birdhouse (D09).', 'No Provider camp or cohort Group Garden (D13).', 'Completion records participation (§16.2, D46).'],
           where: ['provider/evaluations', 'provider/reports', 'garden.html', 'insights.html']
         },
         spec: ['§9.1', '§16.2', '§21.4 I', 'D09', 'D13', 'D46'], scenarios: ['D']

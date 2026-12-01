@@ -133,15 +133,15 @@ components:
 
 ## Components
 
-- **Navigation:** Individual uses a top-level navigation system with Home, Recovery Plan, Activities, Digital Shield, Garden, Lab, Insights, Explore and Community. Admin uses a functional sidebar instead; other workspaces have their own role-appropriate navigation. Authorized workspace switching is not a grant of permissions.
+- **Navigation:** Individual uses a top-level navigation system with Home, Recovery Plan, Activities, Digital Shield, Garden, Insights, Explore and Community. Admin uses a functional sidebar instead; other workspaces have their own role-appropriate navigation. Authorized workspace switching is not a grant of permissions.
 - **Buttons:** One state-aware primary action per section/screen; secondary actions visible but not competing. Disabled, loading, success and failure states must be accurate.
 - **Cards:** content-first, succinct; avoid repeated card-within-card patterns. Use real data, not pretend live user counts, testimonials or fake scores.
 - **Forms:** clear persistent labels, compact helpful validation, keyboard states, appropriate multi-step progress and save/resume where needed.
 - **Register:** top-level exactly two entry cards: Join as Individual and Join as Partner. Botanical personal scene for Individual; more interconnected people/organizations motifs for Partner, with gentle transitions. Partner goes directly to Institution Representative registration. Coach and Supervisor enter through scoped invitations.
 - **Azm:** only approved original mascot assets; use sparingly in onboarding and meaningful contextual moments. Do not regenerate a lookalike.
-- **Onboarding 2.0:** one warm ivory canvas from Meet Azm through exactly six one-at-a-time questions (slim top progress bar, completed-questions fill, Back/Continue, save/resume) to “You’re ready to begin”, whose hand-drawn sun becomes the story’s opening. Kalam 700 for the voice of onboarding and the story, DM Sans/Inter for supporting text.
+- **Onboarding:** one warm ivory canvas from Meet Azm through exactly six one-at-a-time questions (slim top progress bar, completed-questions fill, Back/Continue, save/resume) to “You’re ready to begin”, whose hand-drawn sun becomes the story’s opening. Kalam 700 for the voice of onboarding and the story, DM Sans/Inter for supporting text.
 - **HeroReels opening:** simple hand-drawn illustration (organic dark outlines, flat pastel fills, light paper grain) with an original faceless character in a sage sweater; the story’s own character is not Azm. Everything from “You’re not alone” onward is protected and unchanged.
-- **Journey Level 1 (Home):** a motivational starting point with “Assessment status: Not established yet” when no optional result exists and a preliminary Week 1 proposal from the six answers — never invented scores, usage figures or percentages.
+- **Journey Level 1 (Home):** a motivational starting point with a preliminary Week 1 proposal from the six answers. Show real evidence when it is available.
 - **Home:** dedicated Hero, Your Goal, Your Garden, Offline Ideas, Outdoor Experiences, Join an Initiative, Community preview, How It Works, final CTA, Footer. One state-aware next-action CTA.
 - **Recovery Plan:** calm four-week roadmap with Overview, This Week, Adjust, History. Show four seven-day weeks, with Week 1 detailed at activation and later weeks after review. Label progress by its evidence source.
 - **Digital Shield:** visually distinguish only two main capabilities: Manual Website Protection and Shared Website Usage Reminder. Show extension coverage/connection honestly.

@@ -4,12 +4,12 @@
 
 ## 1. What runs today
 
-V5 SQL Server is authoritative for Individual identity and credentials, Quick Setup, Recovery preview and activation, weekly and final reviews, subsequent cycles, the four personal practice families, Offline Routine, private Lab records, and Community posts, interactions and moderation. Insights and Personal Garden/Home read SQL projections. The host requires `ConnectionStrings:DeepSprout` and uses `DeepSproutV5DbContext`. Shield and labeled demos retain separate browser-local sources. Browser records and seeds are not imported automatically.
+V5 SQL Server is authoritative for Individual identity and credentials, Quick Setup, Recovery preview and activation, weekly and final reviews, subsequent cycles, the four personal practice families, Offline Routine, and Community posts, interactions and moderation. Insights and Personal Garden/Home read SQL projections. The host requires `ConnectionStrings:DeepSprout` and uses `DeepSproutV5DbContext`. Shield and labeled demos retain separate browser-local sources. Browser records and seeds are not imported automatically.
 
 | Browser store | Holds | Code |
 |---|---|---|
 | `deepsprout-ecosystem-demo-v1` | Demo people and local session, plus partner-workspace records (institutions, initiatives, applications, groups, staff, sessions, attendance, forms, outdoor activities, bookings, reports, notifications, audit) | `wwwroot/src/workspaces/store.js` |
-| `deepsprout-account-changes-v1:person:<id>` | The Individual's event journal (setup, preview, activation, practice, routine, Lab, weekly review, Shield, registrations). Replayed over a JSON seed for demo workflows and features still stored locally | `wwwroot/src/js/data/account.js` |
+| `deepsprout-account-changes-v1:person:<id>` | The Individual's event journal (setup, preview, activation, practice, routine, weekly review, Shield, registrations). Replayed over a JSON seed for demo workflows and features still stored locally | `wwwroot/src/js/data/account.js` |
 | `deepsprout-user-v1:person:<id>` | First-run mirror: onboarding flags, Quick Setup draft, Journey Level. Re-derives `setupDone`, activation and tour from the journal on read | `wwwroot/src/js/utils/storage.js` |
 | `deepsprout-admin-demo-v1` | Legacy Admin console data (`admin.html?legacy`); its published content is still read by Training and published-content | `wwwroot/src/admin/store.js` |
 | `deepsprout-community-demo-v1`, `deepsprout-community-quiz-rooms-v2` | Demo posts and moderation; two-person scheduled quiz rooms, answers and local results | `pages/member/community/` |
@@ -33,8 +33,8 @@ A listed table is the approved mapping. “Fits” identifies a browser-local wo
 | Cycle completion, final review, and continuation | Browser journal for demo | `recovery.RecoveryCycle`, `PlanRevision`, `ops.AuditEvent` | On access the cycle ends at the stored time zone's boundary after day 28. The final review saves the reflection and evidence snapshot. Next Cycle and one-practice-day Maintenance create inactive previews. Explicit activation starts a new 28-day cycle with Week 1 only and retains prior attempts, difficulty, and history. |
 | Meaningful Practice and difficulty | Browser journal for demo accounts and historical browser attempts | `activity.PracticeDefinition`, `PracticeVersion`, `PracticeAttempt`, `ops.AuditEvent` | Scheduled and optional attempts use pinned content and server scoring. Scheduled completions link to the original action. Answers and explicit difficulty choices are recorded in `AuditEvent.DetailJson`. The two replacement practices use unique catalog codes and content snapshots inside the existing V5 type constraints. |
 | Offline routine | Browser journal for demo accounts | `activity.OfflineRoutine`, `activity.RoutineCheckIn`, `recovery.ScheduledAction`, `ops.AuditEvent` | SQL stores routines, date-effective edits, and self-reported check-ins. A check-in updates the related routine action without creating a scored practice attempt. |
-| Optional Lab | Private SQL attempts for signed-in Individuals. The browser journal remains available to demos. | `lab.InstrumentVersion`, `lab.AssessmentAttempt` (Kind `Baseline` = first official attempt, `Practice`; historical `Official` weekly rows kept) | SQL lifecycle and history. New attempts require a supported published version. |
-| Individual Insights | SQL-backed plan, practice, review, cycle and routine metrics for signed-in Individuals | No table: derived from Recovery, Activity and audit records | The adherence denominator is eligible required practices due through the cycle-local date. A completion requires the original linked, valid scored attempt. Routine counts use distinct dates and are self-reported. Cycle comparisons require two complete, comparable periods. Browser usage and Lab keep their own sources. |
+| Retired Lab history | Private records preserved without product reads or writes | `lab.InstrumentVersion`, `lab.AssessmentAttempt` and existing relationships | Original rows and metadata remain intact. Former HTTP routes return 410. |
+| Individual Insights | SQL-backed plan, practice, review, cycle and routine metrics for signed-in Individuals | No table: derived from Recovery, Activity and audit records | The adherence denominator is eligible required practices due through the cycle-local date. A completion requires the original linked, valid scored attempt. Routine counts use distinct dates and are self-reported. Cycle comparisons require two complete, comparable periods. Browser usage keeps its own source. |
 | Personal Garden and Home preview | SQL-backed for signed-in Individuals | No reward table. Reads scored practice, eligible Coach review, routine check-in, verified attendance and Institution camp completion rows. | The existing four-tree stage thresholds and decoration caps are retained. New Phase 5D Camp decisions record birdhouse policy pending and grant no decoration. Weekly reviews and the legacy points-based `garden.rules` payload grant no effects. Browser-only partner records do not qualify for the signed-in SQL Garden. |
 | Digital Shield | journal `browserShield` from the extension bridge | `shield.ExtensionInstallation`, `shield.BrowserUsagePeriod`, `shield.ProtectionSession`; reminder settings in `IndividualProfile.ShieldSettingsJson` | Fits |
 | Preferences | per-person keys | `IndividualProfile.PreferencesJson` | Fits |
@@ -67,7 +67,7 @@ A listed table is the approved mapping. “Fits” identifies a browser-local wo
 
 ## 3. Onboarding 2.0 contract
 
-**Flow:** Register → Meet Azm → six Quick Setup questions → HeroReels story (watch or skip) → Home at Journey Level 1 with a preliminary Week 1 plan → the person reviews it and chooses **Activate my plan**. No Lab assessment is required at any step.
+**Flow:** Register or sign in → Meet Azm → six Quick Setup questions → HeroReels story (watch or skip) → Home at Journey Level 1 with a preliminary Week 1 plan → the person reviews it and chooses **Activate my plan**.
 
 **Setup answers (`SetupAnswersVersion = 2`).** One JSON object, stored with its version; the database rejects answers without a version, a version without answers, and anything that is not a JSON object.
 
@@ -100,11 +100,9 @@ A listed table is the approved mapping. “Fits” identifies a browser-local wo
 | `tour.record` recorded | `TourDone` |
 | Legacy values `Introduced`, `Setup`, `Baselines`, `Results`, `Preview` | Read-only history; never written for new people |
 
-**Lab.** A missing result is unknown. Activation is independent of Lab. Existing `Official` rows retain their historical weekly identifiers. New attempts are optional baselines or practice. An unfinished Digital Habits questionnaire can resume across logins. A continuous task requires a new run after interruption, with any saved responses retained on the original attempt.
+**Retired Lab.** Final owner decision, December 1, 2026: Lab and its four assessments are retired from the active DeepSprout product. Individual onboarding uses exactly six Quick Setup questions. Historical Lab database records remain preserved and private. No new Lab attempts are accepted.
 
-The Individual API accepts new attempts only for the current published instrument when its version, protocol, scoring and content reference match the player. `LabInstruments.cs` lists the supported protocols and recognizes the SHA-256 reference of the original `assessment-data.js` content with LF line endings. The V5 demo seed uses different content and scoring. There are no owner-approved V5 publication rows for the current players in the repository. The test suite creates matching rows in disposable databases. A version without a matching publication is unavailable for new saved attempts. The Individual can still use the explicitly labeled demo preview.
-
-Digital Habits is self-reported. The server scores comprehension answers and computes task metrics from reported browser trials. Browser timing stays labeled as browser evidence. Historical scores retain their stored version and values. The SQL views omit comparisons until applicable eligibility and measurement conditions are established.
+The application returns HTTP 410 at the former pages and API paths. Both Lab tables, the EF mappings, original attempts and responses, scores, versions, timestamps, status, validity and relationships remain intact. Historical `Official` rows keep their original window identifiers. The old browser journal can replay legacy events for compatibility. No assessment is added to the journal or surfaced in an active page. Any future historical export or deletion is part of a separately approved privacy process.
 
 The four current types are Depth Practice, Listening & Recall, Visual Observation & Analysis, and Reasoning & Digital Judgment. The last two reuse the V5 type slots for historical Practical Micro-Challenge and Protected Work. New definition codes and immutable content versions distinguish the replacement activities. Legacy attempts and rewards retain their original identities.
 
@@ -114,7 +112,7 @@ All four SQL practices validate answers against the pinned version and store the
 
 **Current Garden defaults.** Tree stages begin at 1, 3, 7 and 12 eligible records. Flowers use 3, 10 and 21 distinct self-reported routine days. Qualifying records provide up to three rabbits and one birdhouse. These are descriptive implementation values. Production thresholds and caps remain undecided. Inactivity and weekly reviews do not change Garden growth.
 
-**Separate sources.** SQL Weekly Review can read qualifying persisted browser-usage periods. The extension bridge saves locally. Signed-in Insights reads private Lab records from SQL and excludes incompatible comparisons. Regular Explore reads live Initiatives, Initiative Sessions and Outdoor Activities from SQL alongside labelled samples and browser demos. Browser participation history does not create V5 records.
+**Separate sources.** SQL Weekly Review can read qualifying persisted browser-usage periods. The extension bridge saves locally. Regular Explore reads live Initiatives, Initiative Sessions and Outdoor Activities from SQL alongside labelled samples and browser demos. Browser participation history does not create V5 records.
 
 ## 4. Known conflicts with the approved design
 

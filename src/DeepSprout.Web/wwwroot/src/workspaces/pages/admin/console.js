@@ -325,9 +325,9 @@ function communityDetail(ctx, comm) {
       <aside class="ad-detail-side">${card('Your decision', `<div class="ad-decide">${actions}</div>`, {cls:'cw-decision'})}</aside></div>`;
 }
 
-/* ------------------------------------------------------------ assessments */
+/* ------------------------------------------------------------ Quick Setup */
 
-function assessments(ctx) {
+function quickSetup(ctx) {
   // Mirror the six prompts in pages/member/onboarding/quick-setup.js. This is a
   // read-only product reference: the old Lab editor and its drafts are history.
   const questions = [
@@ -339,10 +339,10 @@ function assessments(ctx) {
     ['How much time feels realistic for a small daily activity?', 'Choose one', ['5 minutes', '10 minutes', '15 minutes', '20 minutes']]
   ];
   return `<div class="ad-setup-page">`
-    + `<header class="ad-setup-hero iw-reveal"><div><p class="eyebrow">MEMBER ONBOARDING · QUICK SETUP</p><h1>Six questions. One gentle start.</h1><p>Members answer these during onboarding, one at a time, to shape a preliminary Week 1 plan. There is no test, score, or required Lab assessment.</p><div class="ad-setup-hero-actions"><span class="ad-setup-current">${u.icon('check')}Current member flow</span><span>Six questions · one at a time</span></div></div><div class="ad-setup-count" aria-hidden="true"><strong>06</strong><span>questions<br>in order</span></div></header>`
-    + `<div class="ad-setup-intro"><div><p class="eyebrow">THE QUESTION FLOW</p><h2>What members are asked</h2></div><p>Answers are personal setup inputs. They inform a plan proposal; they are not an assessment result.</p></div>`
+    + `<header class="ad-setup-hero iw-reveal"><div><p class="eyebrow">MEMBER ONBOARDING · QUICK SETUP</p><h1>Six questions. One gentle start.</h1><p>Members answer these during onboarding, one at a time, to shape a preliminary Week 1 plan. The answers describe each member’s preferences and everyday habits.</p><div class="ad-setup-hero-actions"><span class="ad-setup-current">${u.icon('check')}Current member flow</span><span>Six questions · one at a time</span></div></div><div class="ad-setup-count" aria-hidden="true"><strong>06</strong><span>questions<br>in order</span></div></header>`
+    + `<div class="ad-setup-intro"><div><p class="eyebrow">THE QUESTION FLOW</p><h2>What members are asked</h2></div><p>Answers are personal setup inputs that inform the Week 1 proposal.</p></div>`
     + `<ol class="ad-setup-list">${questions.map(([title, type, options], i) => `<li class="ad-setup-question iw-reveal"><div class="ad-setup-index"><span>${String(i + 1).padStart(2, '0')}</span><i aria-hidden="true"></i></div><div class="ad-setup-content"><div class="ad-setup-question-head"><h3>${e(title)}</h3><span class="ad-setup-type">${e(type)}</span></div><ul class="ad-setup-options">${options.map(option => `<li>${e(option)}</li>`).join('')}</ul></div></li>`).join('')}</ol>`
-    + `<p class="ad-setup-note">${u.icon('shield')}This page reflects the current member flow. Previous Lab definitions and attempts remain historical records; no new test is required for onboarding or plan activation.</p></div>`;
+    + `<p class="ad-setup-note">${u.icon('shield')}This page documents the six questions shown to members. Saved answers are private.</p></div>`;
 }
 /* ------------------------------------------------------------ decision history */
 
@@ -377,7 +377,7 @@ export function renderConsole(ctx) {
   if (page === 'users') return people(ctx);
   if (page === 'initiatives') return ctx.route.id ? null : initiatives(ctx);
   if (page === 'moderation' || page === 'posts') return community(ctx);
-  if (page === 'assessments') return assessments(ctx);
+  if (page === 'quick-setup' || page === 'assessments') return quickSetup(ctx);
   if (page === 'audit') return history(ctx);
   return null;
 }
@@ -402,7 +402,7 @@ export function consoleAction(action, target, ctx) {
     const pp = s.people.find(x => x.id === d.id), n = numbers(s);
     const inits = (s.admissions || []).filter(a => a.personId === pp.id).map(a => s.initiatives.find(i => i.id === a.initiativeId)?.title).filter(Boolean);
     const roles = [n.reps.has(pp.id) && 'Representative', n.coaches.has(pp.id) && 'Coach', n.supervisors.has(pp.id) && 'Supervisor', n.students.has(pp.id) && 'Student', pp.workspaces.includes('admin') && 'Admin'].filter(Boolean);
-    u.modal(pp.name, `<div class="ad-rep is-big">${u.avatar(pp.name)}<div><strong>${e(pp.name)}</strong><small>${e(pp.email)}</small></div>${pp.status === 'Active' ? pill('Active') : pill('Blocked')}</div>${facts([['Roles', roles.join(', ') || 'Member'], ['Institution', s.organizations.find(o => (o.memberIds || []).includes(pp.id))?.name], ['Initiatives', inits.join(', ')], ['Email verified', pp.verified ? 'Yes' : 'Not yet']])}${scopedGrants(s, pp)}<p class="cw-fine">${u.icon('shield')}Personal Lab, Shield and Recovery data are private and never shown here.</p>`, () => {}, 'Close', {readonly:true});
+    u.modal(pp.name, `<div class="ad-rep is-big">${u.avatar(pp.name)}<div><strong>${e(pp.name)}</strong><small>${e(pp.email)}</small></div>${pp.status === 'Active' ? pill('Active') : pill('Blocked')}</div>${facts([['Roles', roles.join(', ') || 'Member'], ['Institution', s.organizations.find(o => (o.memberIds || []).includes(pp.id))?.name], ['Initiatives', inits.join(', ')], ['Email verified', pp.verified ? 'Yes' : 'Not yet']])}${scopedGrants(s, pp)}<p class="cw-fine">${u.icon('shield')}Personal Shield and Recovery data are private and never shown here.</p>`, () => {}, 'Close', {readonly:true});
     return true;
   }
   if (action === 'ad-initiative') {

@@ -66,7 +66,7 @@ export function renderParticipants(ctx, {role, initiatives, base}) {
     + stats([stat(sum.accepted, 'Accepted students', {of:sum.cap, hint:`${sum.seatsUsed} seats in use incl. suspended & held offers`}), stat(sum.pending, 'Pending applications', {tone:sum.pending ? 'attention' : ''}), stat(sum.queued + sum.offered, 'Waiting list', {hint:sum.offered ? `${sum.offered} seat offer(s) open` : i.policies?.offerManual ? 'Offers end when you release them' : `Offers last ${i.policies?.offerHours || 24} h`}), stat(sum.unallocated.length, 'Accepted, no group', {href:withInitiative(base, i), tone:sum.unallocated.length ? 'attention' : ''})])
     + tabs(Object.keys(GROUPS).filter(k => k !== 'flagged' || counts.flagged || tab === 'flagged').map(k => [LABEL[k], withInitiative(`${r.area}/${r.page}?status=${k}`, i), k, counts[k]]), tab)
     + `<div class="iw-card iw-reveal">${u.filterBar()}${list.length ? u.table(['Student','Application','Group','Participation','Status',''], rows) : `<p class="iw-muted">No ${LABEL[tab].toLowerCase()} records for ${esc(i.title)}.</p>`}</div>`
-    + `<p class="iw-footnote">${u.icon('shield')}Staff see participation for this initiative only. Personal Lab, Shield and Recovery data are never shown here. ${role === 'rep' ? 'Only Platform Admin can ban a whole account.' : ''}</p>`;
+    + `<p class="iw-footnote">${u.icon('shield')}Staff see participation for this initiative only. Personal Shield and Recovery data are never shown here. ${role === 'rep' ? 'Only Platform Admin can ban a whole account.' : ''}</p>`;
 }
 
 export function applicationDetail(ctx, id, role) {

@@ -38,7 +38,7 @@ export const startTodayPatch = {
     excuse:'A missed session can be explained. The Supervisor recommends and the Representative decides. An accepted excuse never changes factual attendance.',
     makeup:'Not configured for this initiative.',
     completion:'Attend at least one session and complete one Coach-reviewed task.',
-    privacy:'Staff see participation records for this initiative only. Personal Lab, Shield and Recovery data are never shared.',
+    privacy:'Staff see participation records for this initiative only. Personal Shield and Recovery data are never shared.',
     notifications:'Status changes appear in your DeepSprout notifications. No email is sent in this demo.'
   },
   registrationState:'Open',

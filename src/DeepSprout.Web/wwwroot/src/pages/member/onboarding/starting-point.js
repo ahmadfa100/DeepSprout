@@ -8,19 +8,7 @@
 (() => {
   if (window.DeepSproutPersonal?.denied()) { try { window.DeepSproutPersonal.requireAccess(); } catch {} return; }
   const DS = window.DeepSprout;
-  const INSTRUMENTS = window.DeepSproutAssessments;
-  const Lab = window.DeepSproutLab;
-  let journal = null, labCatalog, labError;
-  const live = () => Lab.isLive(journal);
-  const baselineAttempt = definitionId => {
-    if (live()) {
-      const result = labCatalog?.assessments.find(item => item.assessment === definitionId)?.baseline;
-      return result ? { summary: Lab.summary(result), evidence: Lab.evidence(result) + ' · ' + Lab.version(result) } : null;
-    }
-    const demo = journal?.baselineResults().find(row => row.id === definitionId)?.attempt;
-    return demo ? {...demo, summary:demo.details||[]} : null;
-  };
-  const baselinesComplete = () => !live() && Boolean(journal?.baselineComplete());
+  let journal;
   const stages = [...document.querySelectorAll('.sp-stage')];
 
   const show = stage => {
@@ -29,70 +17,6 @@
     const heading = document.querySelector(`.sp-stage[data-stage="${stage}"] h1`);
     if (heading) { heading.setAttribute('tabindex', '-1'); heading.focus({ preventScroll: true }); }
   };
-
-  /* --------------------------------------------------------------- results */
-
-  function renderResults() {
-    const grid = document.getElementById('result-grid');
-    grid.replaceChildren(...DS.ASSESSMENTS.map(meta => {
-      const instrument = INSTRUMENTS[meta.id];
-      const attempt = baselineAttempt(meta.id);
-      const card = document.createElement('article');
-      card.className = 'card sp-result-card';
-
-      const head = document.createElement('div');
-      head.className = 'card-head';
-      head.innerHTML = `<span class="badge-icon ${instrument.tone}"><svg><use href="#${instrument.icon}"/></svg></span>
-        <div><h3>${instrument.title}</h3><p class="sp-kind">${instrument.kind}</p></div>`;
-      card.append(head);
-
-      if (!attempt) {
-        const missing = document.createElement('p');
-        missing.className = 'sp-result-missing';
-        const previous=live() ? null : journal?.exportRecord().assessmentAttempts.filter(a=>a.definitionId===meta.id).at(-1);
-        missing.textContent = (previous?`The last attempt is ${previous.status||'not compatible with the current protocol'} and does not meet this baseline. Retry; its original history stays in Lab. `:'Not taken yet. ')+ ' Nothing is shown here rather than a zero — an unmeasured result is unknown, not low.';
-        if (live()) {
-          missing.textContent = labError || (labCatalog ? 'Your baseline result is unknown.' : 'Loading saved Lab results…');
-        }
-        card.append(missing);
-        const availability = labCatalog?.assessments.find(entry => entry.assessment === meta.id);
-        if (live() && !availability?.instrument && !availability?.baselineDraft) return card;
-        const link = document.createElement('a');
-        link.className = 'btn btn-ghost';
-        link.style.marginTop = '16px';
-        link.href = `../lab/assessment.html?test=${meta.id}&flow=onboarding`;
-        link.innerHTML = 'Take it now <svg><use href="#i-arrow"/></svg>';
-        card.append(link);
-        return card;
-      }
-
-      const list = document.createElement('dl');
-      attempt.summary.forEach(entry => {
-        const dt = document.createElement('dt');
-        dt.textContent = entry.label;
-        const dd = document.createElement('dd');
-        dd.textContent = entry.value;
-        list.append(dt, dd);
-      });
-      card.append(list);
-
-      const evidence = document.createElement('span');
-      evidence.className = 'evidence';
-      evidence.dataset.kind = live() ? 'saved' : instrument.evidence;
-      evidence.textContent = live() ? attempt.evidence : (instrument.evidence === 'verified'
-        ? `Task-measured · ${instrument.version}`
-        : `Self-reported · ${instrument.version}`);
-      card.append(evidence);
-
-      if (attempt.valid === false) {
-        const flag = document.createElement('p');
-        flag.className = 'card-note';
-        flag.textContent = attempt.caveat;
-        card.append(flag);
-      }
-      return card;
-    }));
-  }
 
   /* ------------------------------------------------------- plan generation */
 
@@ -262,8 +186,7 @@
       ? `You named ${sites} service${sites === 1 ? '' : 's'} that pull you in. Digital Shield currently demonstrates site protection and reminders. No extension is connected, so this preview cannot block or measure those services. Your choices remain preferences.`
       : 'Digital Shield is a local prototype of site protection and reminders. No extension is connected and phone apps cannot be blocked or measured.';
 
-    document.getElementById('preview-reason').textContent=`Your ${DS.GOALS[goal].toLowerCase()} goal, selected practices, ${days} available days and ${minutes}-minute preference shape Week 1. Lab assessments are optional.`;
-    document.getElementById('back-to-results').hidden=!baselinesComplete();
+    document.getElementById('preview-reason').textContent=`Your ${DS.GOALS[goal].toLowerCase()} goal, selected practices, ${days} available days and ${minutes}-minute preference shape Week 1.`;
     const summary = document.getElementById('plan-summary');
     summary.replaceChildren();
     [
@@ -418,35 +341,6 @@
 
   document.getElementById('plan-minutes').addEventListener('change',async event=>{minutes=Number(event.target.value);if(await savePreview({minutes}))renderPreview();});
 
-  /* ---------------------------------------------------------- the transition */
-
-  document.getElementById('to-building').addEventListener('click', () => {
-    if (live() && server?.canEdit) {
-      renderPreview();renderCommitments();show('preview');
-      return;
-    }
-    if(!baselinesComplete())return;
-    show('building');
-    const steps = [...document.querySelectorAll('[data-build]')];
-    let position = 0;
-    const advance = () => {
-      if (position > 0) steps[position - 1].classList.replace('is-active', 'is-done');
-      if (position === steps.length) {
-        DS.update(state => { state.onboarding.resultsSeen = true; });
-        renderPreview();
-        renderCommitments();
-        show('preview');
-        return;
-      }
-      steps[position].classList.add('is-active');
-      position += 1;
-      window.setTimeout(advance, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?0:620);
-    };
-    advance();
-  });
-
-  document.getElementById('back-to-results').addEventListener('click', () => show('results'));
-
   /* ------------------------------------------------------------- activation */
 
   document.getElementById('activate').addEventListener('click', async () => {
@@ -473,7 +367,6 @@
     }
 
     const week = buildWeekOne();
-    // Activation is the person's explicit choice here; the four baselines are optional (Onboarding 2.0).
     if (!journal) return;
     const firstRunPlan = {policyVersion:1,minutes,goal, goalLabel:DS.GOALS[goal], availableDays:days, weekOne:week, commitment:commitment.title};
     // The same plan in the personal journal that Home and Roadmap read.
@@ -498,8 +391,6 @@
   /* ------------------------------------------------------------------ entry */
 
   const start = () => {
-  renderResults();
-  document.getElementById('to-building').disabled=!baselinesComplete();
   document.getElementById('plan-days').value = String(Math.min(5, Math.max(2, days)));
 
   // The original journal plan is authoritative; a legacy first-run mirror is not activation.
@@ -507,22 +398,16 @@
   stages.forEach(section => { section.hidden = true; });
   };
   start();
-  // Refresh once the personal journal (where the baselines are recorded) has loaded.
-  Account?.load().then(loaded => { journal = loaded;server=journal.serverRecovery();const draft=journal.preview();goal=draft?.goal||journal.profile().goal?.id||goal;days=draft?.days||Number(journal.profile().setup?.availableDays)||days;minutes=draft?.minutes||5;commitment=draft?.commitment||null;document.getElementById('plan-days').value=String(days);document.getElementById('plan-minutes').value=String(minutes);renderResults();document.getElementById('to-building').disabled=!baselinesComplete();
-    if (live() && new URLSearchParams(location.search).get('view') === 'results') {
-      const continueButton = document.getElementById('to-building');
-      continueButton.hidden = !server?.canEdit;
-      continueButton.disabled = !server?.canEdit;
-      continueButton.textContent = 'Continue to plan preview';
-      if (server?.canEdit) {
-        document.querySelectorAll('[data-server-only]').forEach(option => {option.hidden=false;});
-        useSavedPreview();
-      }
-      show('results');
-      Lab.request().then(saved => { labCatalog = saved; renderResults(); })
-        .catch(error => { labError = error.message; renderResults(); });
-      return;
-    }
+  Account.load().then(loaded => {
+    journal = loaded;
+    server = journal.serverRecovery();
+    const draft = journal.preview();
+    goal = draft?.goal || journal.profile().goal?.id || goal;
+    days = draft?.days || Number(journal.profile().setup?.availableDays) || days;
+    minutes = draft?.minutes || 5;
+    commitment = draft?.commitment || null;
+    document.getElementById('plan-days').value = String(days);
+    document.getElementById('plan-minutes').value = String(minutes);
     const active=journal.plan();
     if(active){document.getElementById('done-day').textContent=`Day ${active.day} of ${active.lengthDays}`;document.getElementById('done-lead').textContent='Your personal plan is already saved.';show('done');}
     else if(server?.canEdit){
@@ -531,9 +416,9 @@
     }
     else if(journal.serverAuthenticated()){
       if(!server) location.replace('onboarding.html?step=setup');
-      else {show('results');window.DeepSproutPersonal.failure('Open your Roadmap to see your saved cycle.');}
+      else location.replace('../recovery-plan/recovery-plan.html');
+    } else {
+      renderPreview();renderCommitments();show('preview');
     }
-    // Without optional Lab results, the Week 1 preview opens directly.
-    else if(!baselinesComplete()||DS.get().onboarding.resultsSeen){renderPreview();renderCommitments();show('preview');}
-    else show('results'); },error=>{show('results');window.DeepSproutPersonal.failure(error.message);});
+  }).catch(error => window.DeepSproutPersonal.failure(error.message));
 })();

@@ -108,17 +108,3 @@ habitButtons.forEach(button => button.addEventListener('click', () => {
   const done = habitButtons.filter(item => item.getAttribute('aria-pressed') === 'true').length;
   window.DeepSproutGrowth?.setHabitProgress(done, habitButtons.length);
 }));
-
-const focusDialog = document.getElementById('focus-dialog');
-document.querySelectorAll('[data-open-check]').forEach(button => button.addEventListener('click', () => {
-  focusDialog.querySelector('.check-result').textContent = '';
-  focusDialog.querySelectorAll('[data-result]').forEach(option => option.classList.remove('selected'));
-  focusDialog.showModal();
-}));
-focusDialog.querySelectorAll('[data-result]').forEach(button => button.addEventListener('click', () => {
-  focusDialog.querySelector('.check-result').textContent = button.dataset.result;
-  focusDialog.querySelectorAll('[data-result]').forEach(option => option.classList.toggle('selected', option === button));
-}));
-focusDialog.addEventListener('click', event => {
-  if (event.target === focusDialog) focusDialog.close();
-});

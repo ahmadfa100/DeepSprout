@@ -48,7 +48,7 @@ const base=process.env.BASE_URL||'http://127.0.0.1:8765';
   await page.goto(base+'/admin.html?legacy=1#/community');await page.locator('tr').filter({hasText:'Member requested content review'}).locator('[data-action=report-review]').click();await page.locator('[data-action=report-hide]').click();await page.locator('#dialog-submit').click();
   await page.goto(base+'/src/pages/member/community/community.html');assert.equal(await page.locator('[data-id=sara-progress]').isVisible(),false);
   // Review every member/admin destination at desktop and mobile, including dialogs/tables.
-  const admin=['dashboard','users','activities','plans','assessments','shield','content','community','subscriptions','settings','groups','garden','audit'];
+  const admin=['dashboard','users','activities','plans','shield','content','community','subscriptions','settings','groups','garden','audit'];
   const member=['onboarding/onboarding','onboarding/starting-point','lab/lab','lab/assessment?test=digital-habits','recovery-plan/recovery-plan','training/training','shield/shield','garden/garden','insights/insights','explore/explore','community/community','profile/profile','weekly-review/weekly-review'];
   for(const width of [1440,768,390,320]){
    await page.setViewportSize({width,height:1000});

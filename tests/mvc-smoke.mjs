@@ -36,7 +36,7 @@ async function exists(url) {
 for (const { path: route, view } of routes) {
   const protectedPage = route.startsWith('src/pages/member/') || [
     'dashboard.html', 'profile.html', 'community.html', 'explore.html',
-    'garden.html', 'insights.html', 'lab.html', 'onboarding.html',
+    'garden.html', 'insights.html', 'onboarding.html',
     'recovery-plan.html', 'shield.html', 'training.html', 'weekly-review.html'
   ].includes(route);
   let response = await fetch(new URL(`/${route}`, base), { redirect: 'manual' });
@@ -85,6 +85,12 @@ for (const { path: route, view } of routes) {
     const status = await exists(target.href);
     if (status >= 400) problems.push(`${route} -> ${ref} (${status})`);
   }
+}
+
+for (const path of ['/lab.html','/src/pages/member/lab/lab.html','/src/pages/member/lab/assessment.html?test=digital-habits']) {
+  const retired = await fetch(new URL(path,base), {redirect:'manual'});
+  assert.equal(retired.status,410,path);
+  assert.match(await retired.text(),/DeepSprout Lab has been retired/);
 }
 
 const missing = await fetch(new URL('/no-such-page.html', base));

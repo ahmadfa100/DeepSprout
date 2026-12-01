@@ -14,7 +14,7 @@ import { buildJourney } from './journey-data.js';
 const MODES = { overview: 'Overview', detailed: 'Detailed journey' };
 const PAGE_FILES = {
   'index.html': 'Individual Home', 'explore.html': 'Individual Explore', 'garden.html': 'Personal Garden', 'training.html': 'Activities',
-  'lab.html': 'Lab', 'insights.html': 'Insights', 'recovery-plan.html': 'Recovery Plan', 'weekly-review.html': 'Weekly Review',
+  'insights.html': 'Insights', 'recovery-plan.html': 'Recovery Plan', 'weekly-review.html': 'Weekly Review',
   'shield.html': 'Digital Shield', 'community.html': 'Community', 'profile.html': 'Profile', 'register.html': 'Register',
   'login.html': 'Login', 'onboarding.html': 'Onboarding', 'join.html': 'Invitation', 'partners.html': 'Partner entry', 'pricing.html': 'Pricing',
   'src/pages/member/onboarding/starting-point.html': 'Your Starting Point'

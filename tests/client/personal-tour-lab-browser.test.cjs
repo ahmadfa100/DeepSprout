@@ -1,8 +1,7 @@
 /**
  * Personal browser checks that outlived the retired four-baseline Round 2A suite, rebuilt on Onboarding 2.0:
  * a registered Individual answers the six questions, activates the Week 1 plan with zero Lab results
- * (a failed save keeps the preview), uses the product tour by keyboard and at 390px, then takes one optional
- * first Lab result and a practice round that is never recorded.
+ * (a failed save keeps the preview), uses the product tour by keyboard and checks the retirement notice at 390px.
  *   BASE_URL=http://127.0.0.1:8765 CHROME_PATH=... node tests/client/personal-tour-lab-browser.test.cjs
  */
 const assert = require('node:assert/strict');
@@ -53,7 +52,7 @@ const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Ap
       const data = await journal();
       planId = data.plan.id;
       assert.equal(data.plan.personId, person);
-      assert.deepEqual(Array.from(data.plan.baselineIds), []);
+      assert.equal(data.plan.baselineIds, undefined);
       assert.equal(data.levelEvents.length, 4);
       assert.ok(data.levelEvents.every(e => e.level === 1));
       await page.locator('#product-tour[open]').waitFor();
@@ -92,33 +91,15 @@ const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Ap
       await page.setViewportSize({ width: 1360, height: 950 });
     });
 
-    await step('an optional first Lab result is recorded once; at 390px history fits and a practice round is never recorded', async () => {
-      await page.goto(`${base}/src/pages/member/lab/assessment.html?test=digital-habits`);
-      await page.locator('#begin-button:enabled').waitFor();
-      await page.locator('#begin-button').click();
-      const groups = page.locator('.as-scale');
-      for (let i = 0; i < await groups.count(); i++) await groups.nth(i).getByRole('radio').nth(2).click();
-      await page.locator('#survey-submit').click();
-      await page.locator('[data-stage=result]:visible').waitFor();
-      assert.equal((await journal()).assessmentAttempts.filter(a => a.valid).length, 1);
-      assert.equal((await journal()).plan.id, planId, 'a Lab result never changes the active plan');
+    await step('old assessment links show a retirement notice and leave the plan unchanged', async () => {
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto(`${base}/src/pages/member/lab/lab.html`);
-      await page.locator('[data-history=digital-habits]').click();
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
-      assert.equal(await page.locator('#detail-dialog').evaluate(e => e.scrollWidth <= e.clientWidth + 1), true);
-      await page.keyboard.press('Escape');
-      await page.locator('[data-assessment=digital-habits] a[href*=mode]').click();
-      await page.locator('#begin-button:enabled').waitFor();
-      assert.match(await page.locator('#mode-banner').innerText(), /Practice round/);
-      const count = (await journal()).assessmentAttempts.length;
-      await page.locator('#begin-button').click();
-      const practice = page.locator('.as-scale');
-      for (let i = 0; i < await practice.count(); i++) await practice.nth(i).getByRole('radio').nth(2).click();
-      await page.locator('#survey-submit').click();
-      await page.locator('[data-stage=result]:visible').waitFor();
-      assert.equal((await journal()).assessmentAttempts.length, count);
-      assert.match(await page.locator('#result-title').innerText(), /not recorded/);
+      const response=await page.goto(`${base}/src/pages/member/lab/assessment.html?test=digital-habits`);
+      assert.equal(response.status(),410);
+      await page.getByRole('heading',{name:'DeepSprout Lab has been retired.'}).waitFor();
+      assert.equal(await page.locator('#begin-button').count(),0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),true);
+      await page.getByRole('link',{name:'Go to Home'}).click();
+      assert.equal((await journal()).plan.id,planId);
     });
 
     assert.deepEqual(errors, []);

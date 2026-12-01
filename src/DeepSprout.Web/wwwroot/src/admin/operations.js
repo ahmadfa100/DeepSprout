@@ -33,17 +33,6 @@ function templateEditor(data,id) {
     mutate(data,'Plan Template Updated',values.name,`Rule version ${values.ruleVersion} saved.`);toast('Plan template saved.');window.dispatchEvent(new Event('admin-refresh'));
   });
 }
-function assessments(data) {
-  const rows=data.assessments.map(a=>row([`<button class="link-button" data-action="assessment-detail" data-id="${a.id}">${esc(a.name)}</button>`,esc(a.version),`${a.minutes} min`,String(a.completions),badge(a.status),button('Manage','assessment-detail',a.id)],{status:a.status}));
-  return contentHeader('RECOVERY OPERATIONS','Assessments','Assessment content drafts for the administration demo. Member check-in tasks use their own published definitions.')+section('Assessment library',table(['Assessment','Version','Duration','Completions','Status','Action'],rows,[{key:'status',label:'Status',options:['active','inactive']}]))+`<p class="footnote">Admin edits stay in this demo library; they do not change member check-in questions, task duration, scoring, or existing results. <a href="lab.html">View member check-in ↗</a></p>`;
-}
-function assessmentDetail(data,id) {
-  const a=data.assessments.find(x=>x.id===id);if(!a)return;
-  openDialog(a.name,`<div class="detail-grid"><p><strong>Version</strong><span>${esc(a.version)}</span></p><p><strong>Duration</strong><span>${a.minutes} minutes</span></p><p><strong>Completions</strong><span>${a.completions}</span></p><p><strong>Status</strong><span>${esc(a.status)}</span></p></div>${textarea('Instructions','instructions',a.instructions,'required maxlength="400" rows="3"')}${textarea('Content prompts (one per line)','questions',a.questions.join('\n'),'required rows="5"')}${select('Status','status',['active','inactive'],a.status)}<div class="version-history"><strong>Content version history</strong><p>v${esc(a.version)} · Current</p>${(a.history||[]).map(h=>`<p>v${esc(h.version)} · ${date(h.time)} · ${esc(h.summary)}</p>`).join('')}</div><p class="warning">Changing instructions or questions creates a new content version. Results across versions may not be directly comparable.</p>`,form=>{
-    const questions=String(form.get('questions')).split('\n').map(s=>s.trim()).filter(Boolean);if(!questions.length){toast('Add at least one content prompt.');return false;}
-    confirmAction('Save a new assessment content version? Comparisons across versions may change.',()=>{a.history??=[];a.history.unshift({version:a.version,time:new Date().toISOString(),summary:'Previous instructions and prompts'});a.instructions=String(form.get('instructions')).trim();a.questions=questions;a.status=form.get('status');const parts=a.version.split('.');a.version=`${parts[0]}.${Number(parts[1]||0)+1}`;mutate(data,'Assessment Version Updated',a.name,`Content version ${a.version} saved; scoring unchanged.`);toast('Assessment content version saved.');window.dispatchEvent(new Event('admin-refresh'));});
-  },'Save new version');
-}
 function shield(data) {
   const connected=data.users.filter(u=>u.shield==='Connected').length;
   return contentHeader('RECOVERY OPERATIONS','Digital Shield','Platform defaults and browser extension messaging.')+
@@ -77,12 +66,11 @@ function gardenEditor(data,id) {
     mutate(data,'Garden Rule Updated',r.name,`Structured rule version ${r.version} saved.`);toast('Garden rule saved.');window.dispatchEvent(new Event('admin-refresh'));
   });
 }
-export function renderOperations(route,data){return ({plans,assessments,shield,garden})[route]?.(data);}
+export function renderOperations(route,data){return ({plans,shield,garden})[route]?.(data);}
 export function operationsAction(action,id,data){
   if(action==='plan-simulator')simulator(data);
   else if(action==='plan-template-create')templateEditor(data);
   else if(action==='plan-template-edit')templateEditor(data,id);
-  else if(action==='assessment-detail')assessmentDetail(data,id);
   else if(action==='shield-preset-create')presetEditor(data);
   else if(action==='shield-preset-edit')presetEditor(data,id);
   else if(action==='shield-preset-preview'){const p=data.shield.presets.find(x=>x.id===id);openDialog('Blocked page preview',`<div class="blocked-preview"><span>🌿</span><h3>A moment to pause</h3><p>${esc(p.message)}</p><small>This is a design preview. No site is blocked.</small></div>`,()=>{},'Close');}

@@ -48,7 +48,6 @@ export const ACTORS = {
   insights: { kind: 'object', glyph: 'chart', label: 'Insights' },
   garden: { kind: 'object', glyph: 'leaf', label: 'Personal Garden', short: 'Garden' },
   groupGarden: { kind: 'object', glyph: 'leaf', label: 'Group Garden' },
-  lab: { kind: 'object', glyph: 'flask', label: 'Lab' },
   plan: { kind: 'object', glyph: 'map', label: 'Recovery Plan', short: 'Plan' },
   practice: { kind: 'object', glyph: 'book', label: 'Practice' },
   routine: { kind: 'object', glyph: 'flower', label: 'Offline Routine', short: 'Routine' },

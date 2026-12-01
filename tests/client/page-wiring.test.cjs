@@ -14,13 +14,14 @@ const root = path.join(web, 'wwwroot');
 const routes = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(web, 'page-routes.json'), 'utf8')).map(r => [r.path, r.view]));
 const viewFile = page => path.join(web, 'Views', routes[page] + '.cshtml');
 const problems = [];
+for (const route of ['lab.html', 'src/pages/member/lab/lab.html', 'src/pages/member/lab/assessment.html']) {
+  if (routes[route]) problems.push(`Retired route is still in the active page catalog: ${route}`);
+}
 
 /** Pages to check, as [html, ...scripts the page loads]. */
 const pages = [
   ['src/pages/member/onboarding/onboarding.html'],
   ['src/pages/member/onboarding/starting-point.html'],
-  ['src/pages/member/lab/lab.html'],
-  ['src/pages/member/lab/assessment.html'],
   ['src/pages/member/explore/explore.html'],
   ['src/pages/member/profile/profile.html'],
   ['src/pages/member/weekly-review/weekly-review.html'],

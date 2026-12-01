@@ -23,7 +23,7 @@ export const DEFAULT_POLICIES = {
   excuse:'Student explains a missed session → Supervisor recommends → Representative decides. Attendance stays factual.',
   makeup:'Not configured.',
   completion:'',
-  privacy:'Staff see participation records for this initiative only. Personal Lab, Shield and Recovery data are never shared.',
+  privacy:'Staff see participation records for this initiative only. Personal Shield and Recovery data are never shared.',
   notifications:'Status changes appear in DeepSprout notifications. No email or SMS is sent in this demo.'
 };
 

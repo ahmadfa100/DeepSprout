@@ -284,49 +284,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 .ins-note { margin: 0; font-size: var(--text-caption); color: var(--color-muted); display: flex; gap: var(--space-6); }
 .ins-note svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
 
-/* 6 · Check-in range bars — each with its OWN axis ----------------------- */
-.ins-window {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-14) var(--space-24);
-  margin-bottom: var(--space-22); padding: var(--space-18) var(--space-20);
-  border: 1px solid var(--color-line); border-radius: var(--radius-card); background: var(--color-bg);
-}
-.ins-window.is-open { border-color: var(--color-leaf); box-shadow: inset 4px 0 0 var(--color-leaf); }
-.ins-window p { margin: 0; }
-.ins-window .ins-num { font-size: var(--text-h2-panel); }
-.ins-window-tasks { font-size: var(--text-caption); color: var(--color-muted); }
-.ins-ranges { display: grid; }
-.ins-range { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: var(--space-12) var(--space-34); padding: var(--space-22) 0; border-top: 1px solid var(--color-line); }
-.ins-range:first-child { border-top: 0; padding-top: var(--space-4); }
-.ins-range-meta { display: grid; gap: var(--space-6); align-content: start; }
-.ins-range-meta small { display: block; }
-.ins-range-axis { min-width: 0; }
-.ins-axis { position: relative; padding: var(--space-34) 0 0; }
-.ins-axis-track { position: relative; height: 22px; margin: 0 var(--space-6); }
-.ins-axis-track::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1.5px; background: var(--color-muted); transform: translateY(-50%); }
-.ins-axis-track > i { position: absolute; top: 50%; width: 1px; height: 7px; background: var(--color-muted); transform: translate(-50%, -50%); opacity: .7; }
-.ins-axis-track > i.is-major { height: 13px; opacity: 1; }
-.ins-axis-track > i:first-child, .ins-axis-track > i:last-of-type { height: 18px; width: 1.5px; opacity: 1; }
-.ins-axis-mark { position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--color-leaf); box-shadow: 0 0 0 3px var(--color-surface); }
-.ins-axis-mark::before { content: ''; position: absolute; inset: -1px; border-radius: 50%; border: 1.5px solid var(--color-leaf); opacity: 0; }
-.ins-axis-mark.is-base { background: var(--color-surface); box-shadow: inset 0 0 0 2px var(--color-leaf), 0 0 0 3px var(--color-surface); }
-.ins-axis-mark b { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); font-size: var(--text-h3); line-height: 1; white-space: nowrap; }
-.ins-axis-mark small { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); white-space: nowrap; }
-.ins-axis-mark.is-left b, .ins-axis-mark.is-left small { left: auto; right: 50%; transform: translateX(9px); text-align: right; }
-.ins-axis-mark.is-right b, .ins-axis-mark.is-right small { left: 50%; transform: translateX(-9px); }
-.ins-axis-mark.is-left b { right: calc(50% + 4px); }
-.ins-axis-mark.is-right b { left: calc(50% + 4px); }
-/* Self-reported values are outlined, never filled. */
-.ins-axis.is-self .ins-axis-mark.is-latest { background: var(--color-surface); box-shadow: inset 0 0 0 3px var(--color-leaf), 0 0 0 3px var(--color-surface); }
-.ins-axis.is-self .ins-axis-mark.is-base { background: var(--color-surface); box-shadow: 0 0 0 3px var(--color-surface); outline: 2px dashed var(--color-leaf); outline-offset: -2px; }
-.ins-axis-bar { position: absolute; top: 50%; height: 2px; margin-top: -1px; background: var(--color-leaf); }
-.ins-axis-ends { display: flex; justify-content: space-between; margin-top: var(--space-6); font-size: var(--text-caption); font-weight: var(--weight-bold); color: var(--color-muted); }
-.ins-axis-ends .is-better { color: var(--color-ink); }
-.ins .ins-axis-better { margin: 2px 0 0; max-width: none; font-size: var(--text-caption); color: var(--color-muted); }
-.ins .ins-axis:not(.is-lower) .ins-axis-better { text-align: right; }
-.ins-range-status { margin: var(--space-4) 0 0; font-size: var(--text-caption); color: var(--color-muted); }
-.ins-caveat { display: flex; gap: var(--space-10); align-items: flex-start; margin: var(--space-18) 0 0; padding: var(--space-14) var(--space-16); max-width: none; border-radius: var(--radius-tile); background: var(--color-bg); font-size: var(--text-body); color: var(--color-muted); }
-.ins-caveat svg { width: 18px; height: 18px; flex: none; margin-top: 3px; }
-
 /* 7 · Beyond the screen --------------------------------------------------- */
 .ins-beyond-grid { display: grid; grid-template-columns: 1.15fr 1.2fr 1fr; gap: var(--space-18); }
 .ins-beyond-card { display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-22); border: 1px solid var(--color-line); border-radius: var(--radius-card); background: var(--color-bg); }
@@ -368,10 +325,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 .ins-motion .reveal.is-in .ins-cell:hover { animation: none; }
 .ins-motion .reveal.is-in .ins-notch-link::after { transition: transform .9s var(--ease-standard) .3s; }
 .ins-motion .reveal:not(.is-in) .ins-notch-link::after { transform: scaleX(0); }
-.ins-motion .reveal.is-in .ins-axis-mark { animation: ins-pop .6s var(--ease-standard) .35s both; }
-.ins-motion .reveal.is-in .ins-axis-mark::before { animation: ins-ring 1.6s ease-out .7s both; }
-.ins-motion .reveal.is-in .ins-axis-bar { animation: ins-draw .8s var(--ease-standard) .5s both; transform-origin: left; }
-.ins-motion .reveal.is-in .ins-axis-track > i { animation: ins-tick .4s var(--ease-standard) both; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -398,7 +351,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
   .ins-day-mark { border-radius: var(--space-10); }
   .ins-day-name { font-size: var(--text-caption); }
   .ins-day-what { display: none; }
-  .ins-range { grid-template-columns: 1fr; gap: var(--space-6); }
 }
 @media (max-width: 480px) {
   .ins-period button { min-width: 0; padding-inline: var(--space-10); }
@@ -427,11 +379,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 .ins-usage-table { width: 100%; border-collapse: collapse; font-size: var(--text-caption); }
 .ins-usage-table caption { padding-bottom: var(--space-8); text-align: left; color: var(--color-muted); }
 .ins-usage-table th, .ins-usage-table td { padding: var(--space-10) var(--space-12); border-top: 1px solid var(--color-line); text-align: left; vertical-align: top; }
-
-/* Legacy Lab result: a number, a short label, and the reason on demand */
-.ins-axis-legacy { display: flex; align-items: center; gap: var(--space-12); min-height: 48px; padding: var(--space-10) var(--space-16); border: 1px dashed var(--color-line); border-radius: var(--radius-tile); }
-.ins-axis-legacy .ins-num { font-size: var(--text-h2-panel); }
-.ins-axis-legacy span { display: inline-flex; align-items: center; color: var(--color-muted); font-size: var(--text-small); }
 
 /* Beyond the screen: one quiet source line instead of paragraphs */
 .ins-card-note { display: flex; align-items: center; margin: var(--space-14) 0 0; color: var(--color-muted); font-size: var(--text-caption); font-weight: var(--weight-bold); letter-spacing: .01em; }

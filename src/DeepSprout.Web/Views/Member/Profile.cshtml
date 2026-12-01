@@ -19,10 +19,9 @@
   <script src="../../../../src/js/utils/storage.js" defer></script>
   <script src="../../../../src/js/data/account.js" defer></script>
   <script src="../../../../src/layouts/member-layout/member-layout.js" defer></script>
-  <script src="../lab/lab-api.js" defer></script>
   <script src="profile.js" defer></script>
 </head>
-<body data-page="profile" data-root="../../../../" data-lab-source="@(User.Identity?.IsAuthenticated == true ? "server" : "demo")">
+<body data-page="profile" data-root="../../../../">
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
@@ -110,7 +109,6 @@
             <div><p class="eyebrow">Privacy</p><h2 id="privacy-title">Who can see what</h2></div>
           </div>
           <ul class="pr-privacy">
-            <li><strong>Your assessment results</strong><small>Private. Mentors, institutions and providers never see them.</small></li>
             <li><strong>Your Roadmap</strong><small>Private. A mentor sees only work you submit to their programme.</small></li>
             <li><strong>Browsing records</strong><small>Private, and only ever from a supported browser you connected yourself.</small></li>
             <li><strong>Community posts</strong><small>Visible to other members — only what you choose to post.</small></li>
