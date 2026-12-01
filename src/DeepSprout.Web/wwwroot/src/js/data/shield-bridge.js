@@ -8,11 +8,15 @@
   });
   const pending=new Map();
   let account,info=null,snapshot=null,connected=false,installed=false,busy=false,pendingConnection=null,activeConnection=null,invalidated=false;
-  let state=/Chrome|Chromium|Edg\//.test(navigator.userAgent)?'Not Installed':'Unsupported Browser',error='';
+  let state=/Chrome|Chromium|Edg\//.test(navigator.userAgent)?'Not Installed':'Unsupported Browser',error='',verificationStatus='';
   const emit=()=>window.dispatchEvent(new CustomEvent('deepsprout:shield',{detail:view()}));
-  const view=()=>({state,error,installed,connected,info,snapshot:connected?snapshot:null,personId});
+  const view=()=>({state,error,installed,connected,info,snapshot:connected?snapshot:null,personId,verificationStatus});
   window.addEventListener('message',e=>{
-    if(e.source!==window||e.origin!==location.origin||e.data?.channel!=='deepsprout-shield-response'||e.data.protocol!==1)return;
+    if(e.source!==window||e.origin!==location.origin)return;
+    if(e.data?.channel==='deepsprout-shield-verification'&&e.data.personId===personId&&access.subject()===personId&&!access.denied()){
+      verificationStatus=e.data.status;emit();return;
+    }
+    if(e.data?.channel!=='deepsprout-shield-response'||e.data.protocol!==1)return;
     const item=pending.get(e.data.id);if(!item)return;pending.delete(e.data.id);clearTimeout(item.timer);e.data.ok?item.resolve(e.data):item.reject(new Error(e.data.error||'Invalid extension response.'));
   });
   function request(command,extra={}) {
@@ -50,11 +54,11 @@
     }catch(e){if(state!=='Sync Pending'){connected=false;snapshot=null;state=installed?'Disconnected':state==='Unsupported Browser'?state:'Not Installed';error=e.message;emit();}return view();}
     finally{busy=false;}
   }
-  async function pair(code) {
+  async function pair(code,verificationConsent=false) {
     await identityReady;
     account ||= await Account.load();
     if(personId==='preview'||!access.person()?.individual)throw new Error('Sign in to an active Individual account before pairing.');
-    const r=await request('pair',{code:code.trim()});
+    const r=await request('pair',{code:code.trim(),verificationConsent});
     pendingConnection={token:r.token,installationId:r.snapshot.installationId};
     return accept(r,pendingConnection);
   }

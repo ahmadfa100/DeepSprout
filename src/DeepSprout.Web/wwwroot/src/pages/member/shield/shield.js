@@ -138,7 +138,43 @@
 
  /* ── Extension commands ───────────────────────────────────── */
  async function run(id,fn){$(id).textContent='Checking extension…';try{await fn();$(id).textContent='';}catch(e){$(id).textContent=e.message;}render();}
- $('connect-form').onsubmit=e=>{e.preventDefault();run('bridge-message',()=>bridge.pair($('pairing-code').value));};
+ const policyMessage='Server sync is pending privacy approval. Extension protection and observations stay in this browser.';
+ let verification=null,lastVerificationStatus='',verificationActionError='';
+ async function loadVerification(){
+  try{
+   const response=await fetch('/api/shield',{cache:'no-store'});
+   if(!response.ok)return;
+   const state=await response.json();
+   if(!state.verificationEnabled||state.subject!==personId)return;
+   verification=state;
+   const settings=$('server-shield-settings');
+   settings.hidden=!state.settings;
+   if(state.settings){
+    settings.textContent=`Saved verification reminder · ${thresholdLabel(state.settings.thresholdSeconds)} across ${names(state.settings.sites)} · ${state.settings.enabled?'on':'off'}`;
+   }
+   const list=$('shield-verification-installations');
+   list.replaceChildren(...state.installations.map(item=>{
+    const button=document.createElement('button');
+    button.type='button';button.className='sh-quiet';
+    button.textContent='Revoke verification installation · '+new Date(item.pairedAtUtc).toLocaleString();
+    button.onclick=async()=>{
+     button.disabled=true;
+     try{
+      const result=await fetch('/api/shield/installations/'+item.installationId,{method:'DELETE',headers:{RequestVerificationToken:state.requestToken}});
+      if(!result.ok)throw new Error();
+      verificationActionError='';
+      await loadVerification();await bridge.refresh();
+     }catch{verificationActionError='Could not revoke the installation. Retry.';button.disabled=false;render();}
+    };
+    return button;
+   }));
+   render();
+  }catch{}
+ }
+ $('connect-form').onsubmit=e=>{
+  e.preventDefault();
+  run('bridge-message',()=>bridge.pair($('pairing-code').value,!!verification&&$('shield-verification-consent').checked));
+ };
  $('refresh-status').onclick=()=>bridge.refresh();
  $('disconnect-extension').onclick=()=>run('bridge-message',()=>bridge.command('disconnect'));
  $('protection-form').onsubmit=e=>{e.preventDefault();run('protection-message',()=>bridge.command('protect',{domains:selected('protection'),durationSeconds:Number($('protection-duration').value)*60}));};
@@ -153,6 +189,14 @@
  const STEP={'Not Installed':'install','Unsupported Browser':'install','Installed but Not Connected':'pair','Disconnected':'pair'};
  const DETAIL={'Not Installed':'Add the DeepSprout Shield extension to Chrome to start.','Unsupported Browser':'Digital Shield works in Chrome 120 or newer on a computer.','Installed but Not Connected':'The extension is installed. Paste a pairing code from its popup to connect.','Disconnected':'The extension stopped answering. Reload it, then refresh or pair again.','Sync Pending':'The extension replied, but your journal has not saved it yet. Refresh to retry.','Rule or Permission Failure':'Chrome refused the blocking rules. Check the extension’s site access, then try again.'};
  function render(){const v=bridge.view(),s=v.snapshot;
+  $('shield-verification-choice').hidden=!verification||v.connected;
+  if(verification){
+   $('server-shield-status').textContent=verificationActionError||v.verificationStatus||'Disposable server verification is available. An explicit choice is required to send new observations.';
+   if(v.verificationStatus!==lastVerificationStatus){
+    lastVerificationStatus=v.verificationStatus;
+    if(/paired|revoked|connected/i.test(lastVerificationStatus||''))loadVerification();
+   }
+  }else $('server-shield-status').textContent=policyMessage;
   $('connection-state').textContent=v.state;
   const box=$('shield-status');box.dataset.state=TONE[v.state]||'idle';box.dataset.step=v.connected?'use':(STEP[v.state]||'install');
   if(lastState!==v.state){lastState=v.state;box.classList.remove('is-changed');void box.offsetWidth;box.classList.add('is-changed');}
@@ -177,12 +221,13 @@
   }
   const r=s?.reminder,period=s?.periods?.find(p=>p.key===s.currentPeriodKey);
   $('reminder-state').textContent=r?.enabled?`Reminder Active · ${thresholdLabel(r.thresholdSeconds)} shared across ${names(r.domains)}`:v.connected?r?'Configured · observation disabled.':'Not configured / observation disabled.':'Connect to verify reminder state.';
-  $('reminder-usage').textContent=period?.observedSeconds>0?`${(Object.values(period.seconds).reduce((a,b)=>a+b,0)/60).toFixed(2)} eligible minutes · ${period.day} · ${period.timezone} · ${period.reminderState}`:'No browser usage data available.';
-  const used=period?.observedSeconds>0?Object.values(period.seconds).reduce((a,b)=>a+b,0):0;$('reminder-meter').style.setProperty('--value',String(r?.thresholdSeconds?Math.min(1,used/r.thresholdSeconds):0));$('reminder-card').classList.toggle('has-usage',used>0);
+  const used=r&&period?r.domains.reduce((sum,domain)=>sum+(period.seconds[domain]||0),0):0;
+  $('reminder-usage').textContent=used>0?`${(used/60).toFixed(2)} eligible minutes · ${period.day} · ${period.timezone} · ${period.reminderState}`:'No browser usage data available.';
+  $('reminder-meter').style.setProperty('--value',String(r?.thresholdSeconds?Math.min(1,used/r.thresholdSeconds):0));$('reminder-card').classList.toggle('has-usage',used>0);
   $('reminder-coverage').textContent=period?`Partial coverage: ${period.observedSeconds.toFixed(1)} seconds with eligible context. ${period.gaps} excluded or uncertain intervals. Last observation ${period.lastObservation?new Date(period.lastObservation).toLocaleString():'none'}. Last verified reply ${new Date(s.observedAt).toLocaleTimeString()}. Missing intervals remain unknown.`:'';
   if(r&&populated!==r.revision){populated=r.revision;if(r.thresholdSeconds>=60)$('reminder-threshold').value=r.thresholdSeconds/60;$('reminder-enabled').checked=r.enabled;inputs('reminder').forEach(i=>{i.checked=r.domains.includes(i.value);});}
   summary();
   $('shield-history').replaceChildren(...(s?.history||[]).slice(-20).reverse().map(h=>{const li=document.createElement('li');li.textContent=`${new Date(h.at).toLocaleString()} · ${h.type} · ${h.personId} · ${h.detail||''}`;return li;}));
  }
- window.addEventListener('deepsprout:shield',render);render();summary();setInterval(render,1000);
+ window.addEventListener('deepsprout:shield',render);render();summary();loadVerification();setInterval(render,1000);
 })().catch(error=>window.DeepSproutPersonal.failure(error.message));

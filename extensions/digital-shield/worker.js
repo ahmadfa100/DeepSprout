@@ -1,6 +1,7 @@
 import {VERSION, POLICY, appURL, isPerson, envelope,siteOf} from './policy.js';
 import {protectionInput,rulesFor,expiryReason} from './protection.js';
 import {reminderInput,localPeriod,newPeriod,eligibleSeconds,contextEligible} from './observation.js';
+import {recordVerification,nextVerificationBatch} from './verification.js';
 let expiryTimer=null,mono=null;
 let lastSample=null;
 const random = () => [...crypto.getRandomValues(new Uint8Array(16))].map(n=>n.toString(16).padStart(2,'0')).join('');
@@ -70,7 +71,10 @@ async function observe(s,sender) {
   if(!contextEligible({active:tab.active,focused:window.focused,minimized:window.state==='minimized',idle,domain,selected:config.domains})||siteOf(sender.url)!==domain){if(lastSample?.tabId===tab.id){gap(s,idle!=='active'?'Idle / locked':'Inactive / unsupported context');await save(s);}return {observed:false};}
   const p=periodFor(owner),current={personId:owner.personId,tabId:tab.id,windowId:tab.windowId,domain,periodKey:p.key,revision:config.revision,at:Date.now(),mono:performance.now()},delta=eligibleSeconds(lastSample,current);
   if(delta.reason){p.gaps++;p.gapReasons[delta.reason]=(p.gapReasons[delta.reason]||0)+1;}
-  else {p.seconds[domain]=(p.seconds[domain]||0)+delta.seconds;p.observedSeconds+=delta.seconds;p.samples++;p.firstObservation ||= current.at;p.lastObservation=current.at;}
+  else {
+    p.seconds[domain]=(p.seconds[domain]||0)+delta.seconds;p.observedSeconds+=delta.seconds;p.samples++;p.firstObservation ||= current.at;p.lastObservation=current.at;
+    if(s.binding.verification&&owner.verification?.origin===s.binding.origin)recordVerification(owner.verification,p,config,domain,delta.seconds);
+  }
   lastSample=current;
   if(!p.configVersions.includes(config.revision))p.configVersions.push(config.revision);
   s.sequence++;await save(s);
@@ -109,7 +113,7 @@ async function handle(m,sender) {
   if (internal && m.command==='code') {s.pairing={code:random(),expiresAt:Date.now()+300000};await save(s);return {code:s.pairing.code,expiresAt:s.pairing.expiresAt};}
   if(internal&&['notice','continue','return'].includes(m.command)){
     const {owner,p}=notice(s,sender);
-    if(m.command==='notice')return {seconds:Object.values(p.seconds).reduce((a,b)=>a+b,0),domains:p.triggerConfig.domains,day:p.day,timezone:p.timezone,coverage:p.coverage};
+    if(m.command==='notice')return {seconds:p.triggerConfig.domains.reduce((sum,domain)=>sum+(p.seconds[domain]||0),0),domains:p.triggerConfig.domains,day:p.day,timezone:p.timezone,coverage:p.coverage};
     p.reminderState=m.command==='continue'?'Acknowledged':'Returned';p.acknowledgedAt=Date.now();history(s,owner.personId,m.command==='continue'?'Continue Anyway':'Back to DeepSprout',p.key);await save(s);
     // This branch never changes protection rules or rewards.
     if(m.command==='return')await chrome.tabs.create({url:owner.origin+'/src/pages/member/recovery-plan/recovery-plan.html',active:true});
@@ -129,6 +133,48 @@ async function handle(m,sender) {
   }
   if(internal)throw new Error('Unsupported popup command.');
   const owner=authenticate(s,m,sender);
+  if(m.command==='prepareVerification'){
+    const prior=owner.verification;
+    if(!prior||prior.confirmed||prior.origin!==s.binding.origin){
+      if(prior?.confirmed){
+        if(prior.origin===s.binding.origin&&m.activeInstallations?.includes(prior.installationId))
+          return {installationId:prior.installationId,alreadyPaired:true};
+        delete prior.credential;
+        (owner.previousVerification ||= []).push(prior);
+      }
+      owner.verification={installationId:crypto.randomUUID(),credential:random()+random(),origin:s.binding.origin,
+        confirmed:false,sequence:0,drafts:{}};
+      await save(s);
+    }
+    return {installationId:owner.verification.installationId,credential:owner.verification.credential,version:VERSION};
+  }
+  if(['confirmVerification','pendingVerification','ackVerification','pauseVerification'].includes(m.command)){
+    const server=owner.verification;
+    if(!server||server.origin!==s.binding.origin)throw new Error('Pair the current installation for verification.');
+    if(m.command==='confirmVerification'){
+      if(server.installationId!==m.installationId)throw new Error('Verification installation does not match.');
+      server.confirmed=true;server.suspended=false;s.binding.verification=true;gap(s,'Server verification paired');await save(s);
+      return {confirmed:true};
+    }
+    if(!server.confirmed||!s.binding.verification)throw new Error('Verification pairing is incomplete.');
+    if(m.command==='pauseVerification'){server.suspended=true;await save(s);return {paused:true};}
+    if(m.command==='ackVerification'){
+      if(m.sequence!==undefined&&m.sequence!==server.sequence){
+        if(server.pending?.sequence!==m.sequence)throw new Error('Invalid server acknowledgement.');
+        server.sequence=m.sequence;server.pending=null;
+      }
+      if(typeof m.settingsRevision==='string')server.settingsRevision=m.settingsRevision;
+      await save(s);return {acknowledged:true};
+    }
+    if(server.suspended)return {suspended:true};
+    server.localDate=localPeriod().day;
+    const batch=nextVerificationBatch(server),reminder=owner.reminder;
+    await save(s);
+    return {installationId:server.installationId,credential:server.credential,batch,capacityReached:server.capacityReached,
+      settings:reminder&&reminder.revision!==server.settingsRevision?{
+        sites:reminder.domains,thresholdSeconds:reminder.thresholdSeconds,enabled:reminder.enabled,revision:reminder.revision
+      }:null};
+  }
   if(m.command==='reminder'){
     const config=reminderInput(m);
     if(config.enabled&&!await chrome.permissions.contains({origins:config.domains.map(d=>`*://*.${d}/*`)}))throw new Error('Selected-site observation permission denied. Restore site access in Chrome.');
@@ -154,7 +200,8 @@ async function handle(m,sender) {
   if(m.command==='disconnect'){gap(s,'Account disconnected');history(s,owner.personId,'Account disconnected','Observation paused. Any active manual protection retains its disclosed expiry.');s.binding=null;await save(s);return {disconnected:true};}
   throw new Error('Unsupported command.');
 }
-function snapshot(s) { const o=s.owners[s.binding.personId];return {installationId:s.installationId,sequence:s.sequence,personId:o.personId,version:VERSION,policy:POLICY,connectedAt:s.binding.connectedAt,observedAt:Date.now(),currentPeriodKey:localPeriod().key,periods:o.periods,history:o.history,protection:s.protection?.personId===o.personId?s.protection:null,reminder:o.reminder||null,acknowledged:o.acknowledged,error:s.error||o.observationError||null}; }
+function snapshot(s) { const o=s.owners[s.binding.personId];return {installationId:s.installationId,sequence:s.sequence,personId:o.personId,version:VERSION,policy:POLICY,connectedAt:s.binding.connectedAt,observedAt:Date.now(),currentPeriodKey:localPeriod().key,periods:o.periods,history:o.history,protection:s.protection?.personId===o.personId?s.protection:null,reminder:o.reminder||null,acknowledged:o.acknowledged,error:s.error||o.observationError||null,
+  verification:!!s.binding.verification&&!!o.verification?.confirmed&&o.verification.origin===s.binding.origin}; }
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{serial(()=>handle(m,sender)).then(value=>reply({ok:true,...value}),e=>reply({ok:false,error:e.message}));return true;});
 const wake=()=>serial(async()=>{const s=await read();await reconcile(s);await save(s);});
 const interrupt=reason=>serial(async()=>{const s=await read();gap(s,reason);await reconcile(s);await save(s);});

@@ -66,6 +66,13 @@
         <form id="connect-form" class="sh-pair"><label for="pairing-code">Pairing code from the extension popup</label><div class="shield-row"><input id="pairing-code" autocomplete="off" spellcheck="false" maxlength="32" minlength="32" required pattern="[a-f0-9]{32}" placeholder="32-character code"><button type="submit" class="ds-btn">Connect extension</button></div></form>
       </div>
       <p class="sh-message" id="bridge-message" role="status" aria-live="polite"></p>
+      <p class="sh-message" id="server-shield-status" role="status">Server sync is pending privacy approval. Extension protection and observations stay in this browser.</p>
+      <p class="sh-message" id="server-shield-settings" hidden></p>
+      <label class="shield-check" id="shield-verification-choice" hidden>
+        <input type="checkbox" id="shield-verification-consent" form="connect-form">
+        Connect this extension to the disposable verification database and send new selected-site observations.
+      </label>
+      <div id="shield-verification-installations"></div>
     </section>
 
     <div class="shield-features">

@@ -1,6 +1,6 @@
 # DeepSprout Digital Shield — local Chrome demonstration
 
-Two capabilities only: **Manual Website Protection** and **Shared Website Usage Reminder**. This extension is optional. No backend, Web Store publication or mobile-app integration is included.
+Two capabilities only: **Manual Website Protection** and **Shared Website Usage Reminder**. Normal use stays in this browser. Phase 7A2 adds disposable V5 verification for authenticated pairing, reminder settings and usage sync. Production collection remains disabled. Web Store publication and mobile-app integration are outside this phase.
 
 ## Install and pair
 
@@ -55,15 +55,27 @@ The extension returns an installation ID and monotonic snapshot sequence. DeepSp
 
 Real observations use the device's calendar, separately from the planner's personal demo clock. Insights excludes historical seeded telemetry, shows partial periods and missing data, and withholds unsupported cross-period change claims. Extension events do not complete a practice, approve assigned work, alter a Recovery schedule, create a Lab result or award Garden growth.
 
+### Disposable server verification
+
+The verification flow uses the existing narrow loopback origins. The application must be in Development with `Shield__DisposableVerification=true`, a loopback request and a local `DeepSproutOnboardingTest_<random GUID>` V5 database. The integration suite creates this database. The normal demo works without this flag. Do not set it for a deployed site or point it at a named database.
+
+An authenticated Individual chooses verification when submitting a fresh popup code. A five-minute server challenge is consumed once for that Individual and installation. The isolated Chrome relay submits the installation credential to the same origin using the current Identity session and antiforgery token. SQL keeps its SHA-256 hash. Revocation leaves prior accepted evidence private and prevents further writes with the old credential. Pairing again starts a new verification installation.
+
+The verification queue starts with new eligible observations after pairing. It shares the local observer but has separate counters, sequence and acknowledgement. It sends selected domain codes, whole eligible seconds, local date and timezone. One batch covers one scope and one local day. Unacknowledged whole seconds remain pending and retry in order. A failed save or a missing acknowledgement never clears the pending batch. Insights shows accepted batches with partial coverage alongside the separately labeled local demo, without treating missing time as zero. SQL acceptance does not verify human attention or active Chrome rules. The native extension still owns its protection status and local protection history.
+
+Before any production collection, the owner must approve the specific consent notice and choice, the data fields and purpose, retention duration, revocation and deletion, installation replacement, and cross-device behavior. A deployed HTTPS origin and distribution/pairing configuration also need approval. The disposable opt-in and local demo bounds are not production policy.
+
 ## Reproduce acceptance
 
 From the repository root with Playwright and Chrome for Testing installed:
 
 ```sh
 BASE_URL=http://127.0.0.1:8897 SHOTS_DIR=/private/tmp/deepsprout-shield-check node tests/client/round2d-extension.test.cjs
-node --test Client/tests/round2d-shield.test.mjs
+node --test tests/client/round2d-shield.test.mjs
 ```
 
 The browser suite creates a disposable persistent profile and a local HTTPS fixture, maps supported hostnames to it **only inside that test browser**, and never requests real social-site content. It creates a temporary self-signed certificate using `openssl`; certificate bypass is only a test-browser flag. Actual native blocking/reminder execution is distinguished from deliberate native API fault injection and model coverage in the report. Do not use these testing flags with a normal personal browser profile.
 
 Run observation acceptance by itself: other test browser windows can take focus and correctly make intervals ineligible. OS idle/lock, real overnight rollover, physical suspension and other operating systems require the manual edge protocol in the implementation report; they are not established by model tests. Long full-page screenshots can show compositor artifacts after headless browser restart, so 390px visual QA also uses ordinary viewport captures.
+
+For Phase 7A2, run `node --test --test-name-pattern="Shield native Chrome|Shield verification" tests/onboarding-integration.test.mjs` after building the solution. The authenticated native check uses Playwright Chrome for Testing, the checked-in extension, an unused loopback port 8897 and a newly generated profile. The API checks and native browser share a fresh V5 fixture database. Set `DEEPSPROUT_NATIVE_SHIELD_IDLE=1` to require Chrome's actual idle signal on an active, unlocked workstation. The default regression supplies a controlled idle signal so it can run unattended. Blocking, the extension, the browser relay and SQL are exercised in either mode.

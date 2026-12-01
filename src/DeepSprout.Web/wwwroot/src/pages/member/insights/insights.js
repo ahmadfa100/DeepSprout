@@ -209,7 +209,7 @@
     const usage=usageFor(period),live=window.DeepSproutShield?.view();
     const threshold=usage.thresholdSeconds===null?null:usage.thresholdSeconds<60?`${usage.thresholdSeconds} seconds (short demo interval)`:`${usage.thresholdSeconds/60} min`;
     usageCells=[];renderCoverage();
-    $('usage-meta').innerHTML=`<span class="ds-chip" data-tone="quiet">${icon('i-globe')}Browser-observed</span>${help('how website time is measured',`${usage.source}. Active time on the selected websites in this browser only — not phone apps, not Reels counts, not attention.`)}`;
+    $('usage-meta').innerHTML=`<span class="ds-chip" data-tone="quiet">${icon('i-globe')}Browser-observed · local demo</span>${help('how website time is measured',`${usage.source}. Active time on the selected websites in this browser only — not phone apps, not Reels counts, not attention.`)}`;
     if(!usage.available){
       $('usage-body').innerHTML=compactEmpty('i-globe','No browser usage data available','Connect the Digital Shield extension to see time on the sites you choose. Days without data stay unknown — never zero.',`<a class="ds-btn" data-size="sm" href="${href('src/pages/member/shield/shield.html')}">Set up Digital Shield${icon('i-arrow')}</a>`);
       renderPhone();return;
@@ -536,12 +536,27 @@
   window.addEventListener('hashchange', updateSectionNav);
   updateSectionNav();
 
+  async function loadShieldEvidence() {
+    const response = await fetch('/api/shield/usage',{cache:'no-store'});
+    if (!response.ok) return;
+    const {verificationEnabled,observations} = await response.json();
+    if (!verificationEnabled) return;
+    $('shield-sql-evidence').hidden = false;
+    $('shield-sql-empty').hidden = observations.length > 0;
+    $('shield-sql-observations').replaceChildren(...observations.map(row => {
+      const entry = document.createElement('li');
+      entry.textContent = `${row.localDate} · ${row.timeZone} · ${row.sites.join(', ')} · ${minutes(row.observedSeconds)} observed · ${minutes(row.coverageSeconds)} eligible coverage`;
+      return entry;
+    }));
+  }
+
   Account.load().then(async loaded => {
     account = loaded;
     if (account.serverAuthenticated()) {
       const response = await fetch('/api/insights',{cache:'no-store'});
       if (!response.ok) throw new Error('Insights data could not be loaded.');
       insights = await response.json();
+      loadShieldEvidence().catch(() => {});
     }
     const date = insights ? Account.parse(insights.today) : account.today;
     $('ins-snapshot').innerHTML = `${icon('i-calendar')}<span>${insights?'Saved records':'Demo snapshot'} · ${fmt.date(date, { year: true })}</span>${help('snapshot date',insights?'Plan, practice and routine figures use your saved records. Browser observations use the device calendar and are labeled separately.':'This page shows the local demonstration account at its planning date.')}`;

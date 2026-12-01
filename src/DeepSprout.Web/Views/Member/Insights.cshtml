@@ -85,6 +85,14 @@
           <div class="ins-inline-heading"><h3>Time on the sites you chose</h3><span class="ins-head-meta" id="usage-meta"></span></div>
           <div class="ins-browser-controls"><div class="ins-period" role="group" aria-label="Period for browser data"><span class="ins-period-thumb" aria-hidden="true"></span><button type="button" data-period="7" aria-pressed="false">7 days</button><button type="button" data-period="14" aria-pressed="true">14 days</button><button type="button" data-period="28" aria-pressed="false">28 days</button></div><p class="ins-coverage" id="ins-coverage" aria-live="polite"><span class="ins-skeleton">Loading your data…</span></p></div>
           <div id="usage-body"></div>
+          <details class="ds-disclosure ins-usage-details" id="shield-sql-evidence" hidden>
+            <summary>Selected-site usage saved to the verification database</summary>
+            <div class="ds-disclosure-body">
+              <p>Source: Chrome extension observations accepted by the disposable V5 server. Coverage is partial. Missing intervals are unknown.</p>
+              <p id="shield-sql-empty">No saved browser observations.</p>
+              <ul id="shield-sql-observations"></ul>
+            </div>
+          </details>
         </div>
         <aside class="ins-phone" id="phone-box" aria-label="Phone screen time" hidden></aside>
       </div>

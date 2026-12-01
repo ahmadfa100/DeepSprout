@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, readdir, rmdir, unlink } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, rmdir, unlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +32,25 @@ const answers = {
 };
 let origin, keys, host, hostOutput = '', migrationStarted = false;
 
+async function testOrigin() {
+  const listener = createServer().listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const url = `http://127.0.0.1:${listener.address().port}`;
+  await new Promise(resolve => listener.close(resolve));
+  return url;
+}
+
+function startTestHost(url, shieldVerification = false) {
+  return spawn('dotnet', [process.env.DEEPSPROUT_TEST_WEB_DLL || 'bin/Debug/net10.0/DeepSprout.Web.dll', '--urls', url], {
+    cwd: web, windowsHide: true, env: {
+      ...process.env, ASPNETCORE_ENVIRONMENT: 'Development', DOTNET_ENVIRONMENT: 'Development',
+      ConnectionStrings__DeepSprout: connection, DataProtection__KeyDirectory: keys,
+      Jwt__Issuer: 'OnboardingIntegration', Jwt__Audience: 'OnboardingIntegration',
+      Jwt__SigningKey: signingKey, Shield__DisposableVerification: String(shieldVerification)
+    }
+  });
+}
+
 async function sql(query, catalog = database) {
   const { stdout } = await run('sqlcmd', ['-S', 'localhost', '-E', '-C', '-I', '-d', catalog,
     '-b', '-h', '-1', '-W', '-Q', 'SET NOCOUNT ON; ' + query], { cwd: root });
@@ -37,10 +58,7 @@ async function sql(query, catalog = database) {
 }
 
 before(async () => {
-  const listener = createServer().listen(0, '127.0.0.1');
-  await once(listener, 'listening');
-  origin = `http://127.0.0.1:${listener.address().port}`;
-  await new Promise(resolve => listener.close(resolve));
+  origin = await testOrigin();
   keys = await mkdtemp(join(tmpdir(), 'DeepSproutOnboarding-'));
   migrationStarted = true;
   await run('dotnet', ['ef', 'database', 'update', '--no-build',
@@ -48,14 +66,7 @@ before(async () => {
     '--startup-project', 'src/DeepSprout.Infrastructure'], {
     cwd: root, timeout: 120_000, env: { ...process.env, DEEPSPROUT_V5_CONNECTION: connection }
   });
-  host = spawn('dotnet', [process.env.DEEPSPROUT_TEST_WEB_DLL || 'bin/Debug/net10.0/DeepSprout.Web.dll', '--urls', origin], {
-    cwd: web, windowsHide: true, env: {
-      ...process.env, ASPNETCORE_ENVIRONMENT: 'Development', DOTNET_ENVIRONMENT: 'Development',
-      ConnectionStrings__DeepSprout: connection, DataProtection__KeyDirectory: keys,
-      Jwt__Issuer: 'OnboardingIntegration', Jwt__Audience: 'OnboardingIntegration',
-      Jwt__SigningKey: signingKey
-    }
-  });
+  host = startTestHost(origin,true);
   for (const stream of [host.stdout, host.stderr]) stream.on('data', data => { hostOutput = (hostOutput + data).slice(-4500); });
   for (let i = 0; i < 80; i++) {
     if (host.exitCode !== null) break;
@@ -105,6 +116,7 @@ function session() {
   return {
     request,
     authCookie: () => cookies.get('DeepSproutAuth'),
+    cookieHeader: () => [...cookies.values()].join('; '),
     async signIn(name, create = true) {
       const path = create ? register : login;
       const form = await (await request(path)).text();
@@ -5655,6 +5667,308 @@ test('Initiative attendance and excuses synchronize across authenticated Student
     assert.deepEqual(issues,[]);
   } finally { await browser.close(); }
 });
+const shieldApi = '/api/shield';
+
+test('Shield verification pairing binds a short-lived one-use challenge and hashed credential to the active Individual', async () => {
+  const owner = session(), other = session(), staff = session();
+  await owner.signIn('shield-pair-owner');
+  await other.signIn('shield-pair-other');
+  await staff.signIn('shield-pair-staff');
+  await sqlAdmin('shield-pair-staff');
+  await sql("UPDATE iam.Person SET IndividualEnabledAtUtc=NULL WHERE NormalizedEmail=N'SHIELD-PAIR-STAFF@EXAMPLE.TEST'");
+  assert.equal((await session().request(shieldApi)).status,401);
+  assert.equal((await staff.request(shieldApi+'/usage')).status,403);
+  const state = await saved(await owner.request(shieldApi));
+  const otherState = await saved(await other.request(shieldApi));
+  const write = (path, data, method) => command(owner,state.requestToken,shieldApi+path,data,method);
+  const installationId = randomUUID(), credential = randomBytes(32).toString('hex');
+  const request = {installationId,verificationConsent:true};
+  assert.equal((await command(owner,'',shieldApi+'/challenge',request)).status,400);
+  assert.equal((await owner.request(shieldApi+'/challenge',{method:'POST',headers:{
+    RequestVerificationToken:state.requestToken,'Content-Type':'application/json',Origin:'https://unrelated.example'
+  },body:JSON.stringify(request)})).status,403);
+  assert.equal((await write('/challenge',{...request,verificationConsent:false})).status,400);
+  const expired = await saved(await write('/challenge',request));
+  assert.match(expired.challenge,/^[a-f0-9]{64}$/);
+  assert.ok(Date.parse(expired.expiresAtUtc) > Date.now());
+  await sql(`UPDATE personal.IndividualProfile
+    SET ShieldSettingsJson=JSON_MODIFY(ShieldSettingsJson,'$.verificationChallenge.ExpiresAtUtc','2000-01-01T00:00:00')
+    WHERE PersonId=(SELECT Id FROM iam.Person WHERE NormalizedEmail=N'SHIELD-PAIR-OWNER@EXAMPLE.TEST')`);
+  const pair = challenge => ({installationId,challenge,credential,extensionVersion:'0.1.0'});
+  assert.equal((await write('/pair',pair(expired.challenge))).status,400);
+  const {challenge} = await saved(await write('/challenge',request));
+  assert.equal((await command(other,otherState.requestToken,shieldApi+'/pair',pair(challenge))).status,400);
+  assert.equal((await write('/pair',{...pair(challenge),installationId:randomUUID()})).status,400);
+  assert.equal((await write('/pair',pair('0'.repeat(64)))).status,400);
+  const pairResults = await Promise.all([write('/pair',pair(challenge)),write('/pair',pair(challenge))]);
+  assert.deepEqual(pairResults.map(response=>response.status).sort(),[200,400]);
+  const stored = await sql(`SELECT p.NormalizedEmail, CONVERT(varchar(64),e.SyncKeyHash,2)
+    FROM shield.ExtensionInstallation e JOIN iam.Person p ON e.PersonId = p.Id
+    WHERE e.InstallationPublicId='${installationId}'`);
+  assert.match(stored,/SHIELD-PAIR-OWNER@EXAMPLE.TEST/);
+  assert.ok(stored.includes(createHash('sha256').update(Buffer.from(credential,'hex')).digest('hex').toUpperCase()));
+  assert.doesNotMatch(JSON.stringify(await saved(await owner.request(shieldApi))),new RegExp(credential));
+  assert.deepEqual((await saved(await other.request(shieldApi))).installations,[]);
+  assert.equal((await command(other,otherState.requestToken,shieldApi+'/installations/'+installationId,null,'DELETE')).status,404);
+  assert.equal((await write('/installations/'+installationId,null,'DELETE')).status,200);
+  assert.equal((await write('/installations/'+installationId,null,'DELETE')).status,200);
+  assert.deepEqual((await saved(await owner.request(shieldApi))).installations,[]);
+  assert.equal((await write('/sync',{installationId,credential})).status,403);
+  const nextChallenge = await saved(await write('/challenge',request));
+  assert.equal((await write('/pair',pair(nextChallenge.challenge))).status,409);
+});
+
+test('Shield verification persists bounded usage once, retains settings after sign-in, and keeps evidence private', async () => {
+  const owner = session(), other = session();
+  await owner.signIn('shield-evidence-owner');
+  await other.signIn('shield-evidence-other');
+  const state = await saved(await owner.request(shieldApi));
+  const otherState = await saved(await other.request(shieldApi));
+  const write = (path,data,method) => command(owner,state.requestToken,shieldApi+path,data,method);
+  const installationId = randomUUID(), credential = randomBytes(32).toString('hex');
+  const {challenge} = await saved(await write('/challenge',{installationId,verificationConsent:true}));
+  await saved(await write('/pair',{installationId,credential,challenge,extensionVersion:'0.1.0'}));
+  const settings = {sites:['instagram.com','youtube.com'],thresholdSeconds:900,enabled:true};
+  assert.equal((await write('/settings',{...settings,thresholdSeconds:14401},'PUT')).status,400);
+  assert.equal((await write('/settings',settings,'PUT')).status,200);
+  const newSession = session();
+  await newSession.signIn('shield-evidence-owner',false);
+  assert.deepEqual((await saved(await newSession.request(shieldApi))).settings,settings);
+  const batch = {installationId,credential,sequence:1,localDate:new Date().toISOString().slice(0,10),timeZone:'UTC',
+    sites:settings.sites,siteSeconds:{'youtube.com':1},coverageSeconds:1};
+  assert.deepEqual((await saved(await owner.request(shieldApi+'/usage'))).observations,[]);
+  for (const patch of [{timeZone:'Invalid/Zone'},{localDate:'2999-01-01'},{localDate:'2000-01-01'},
+    {sequence:0},{siteSeconds:{'youtube.com/path':1}},{siteSeconds:{'youtube.com':-1}},
+    {siteSeconds:{'youtube.com':86401},coverageSeconds:86401},{coverageSeconds:2},{sites:['youtube.com','youtube.com']}]) {
+    const rejected = await write('/sync',{...batch,...patch});
+    assert.equal(rejected.status,400,JSON.stringify(patch));
+    assert.doesNotMatch(await rejected.text(),/acknowledged/);
+  }
+  assert.equal((await write('/sync',{...batch,credential:'a'.repeat(64)})).status,403);
+  assert.equal((await write('/sync',{...batch,installationId:randomUUID()})).status,403);
+  assert.equal((await command(other,otherState.requestToken,shieldApi+'/sync',batch)).status,403);
+  assert.equal((await write('/sync',{...batch,sequence:2})).status,409);
+  const accepted = await Promise.all([write('/sync',batch),write('/sync',batch)]);
+  for(const response of accepted) assert.deepEqual(await saved(response),{acknowledged:1});
+  const rowCount = () => sql(`SELECT COUNT(*) FROM shield.BrowserUsagePeriod u JOIN shield.ExtensionInstallation e
+    ON u.InstallationId=e.Id WHERE e.InstallationPublicId='${installationId}'`);
+  assert.equal(await rowCount(),'1');
+  assert.equal((await write('/sync',{...batch,sequence:1,sites:['youtube.com']})).status,409);
+  assert.deepEqual(await saved(await write('/sync',{...batch,sequence:2})),{acknowledged:2});
+  assert.equal(await rowCount(),'2');
+  assert.deepEqual((await saved(await other.request(shieldApi+'/usage'))).observations,[]);
+  const result = await saved(await newSession.request(shieldApi+'/usage'));
+  assert.equal(result.observations.length,2);
+  assert.deepEqual(result.observations[0],{localDate:batch.localDate,timeZone:'UTC',sites:settings.sites,observedSeconds:1,coverageSeconds:1});
+  assert.equal(await sql(`SELECT COUNT(*) FROM shield.ProtectionSession s JOIN shield.ExtensionInstallation e
+    ON s.InstallationId=e.Id WHERE e.InstallationPublicId='${installationId}'`),'0');
+  // A legacy row with a mismatched owner can satisfy the separate V5 foreign keys.
+  // It stays private and forces a real unique-key failure if its sequence collides.
+  await sql(`INSERT shield.BrowserUsagePeriod(PersonId,InstallationId,LocalDate,TimeZoneId,ObservedSeconds,CoverageSeconds,SequenceNo,ReceivedAtUtc)
+    SELECT p.Id,e.Id,'${batch.localDate}','UTC',1,1,3,SYSUTCDATETIME()
+    FROM iam.Person p CROSS JOIN shield.ExtensionInstallation e
+    WHERE p.NormalizedEmail=N'SHIELD-EVIDENCE-OTHER@EXAMPLE.TEST' AND e.InstallationPublicId='${installationId}'`);
+  const failedSave = await write('/sync',{...batch,sequence:3});
+  assert.equal(failedSave.status,503);
+  assert.doesNotMatch(await failedSave.text(),/acknowledged|unique|credential/i);
+  assert.equal((await saved(await owner.request(shieldApi+'/usage'))).observations.length,2);
+  assert.deepEqual((await saved(await other.request(shieldApi+'/usage'))).observations,[]);
+  await sql("UPDATE iam.Person SET Status='Suspended' WHERE NormalizedEmail=N'SHIELD-EVIDENCE-OWNER@EXAMPLE.TEST'");
+  assert.equal((await write('/sync',{...batch,sequence:3})).status,401);
+  assert.equal(await rowCount(),'3');
+});
+
+test('Shield verification privacy gate disables server collection by default', async () => {
+  const account = session();
+  await account.signIn('shield-policy-default');
+  const state = await saved(await account.request(shieldApi));
+  const url = await testOrigin();
+  const privacyHost = startTestHost(url);
+  privacyHost.stdout.resume();
+  privacyHost.stderr.resume();
+  try {
+    let response;
+    const cookie = account.cookieHeader();
+    for(let i=0;i<60&&!response;i++){
+      response = await fetch(url+shieldApi,{headers:{Cookie:cookie}}).catch(()=>null);
+      if(!response)await delay(250);
+    }
+    assert.ok(response,'The default-policy host must respond.');
+    assert.deepEqual(await saved(response),{verificationEnabled:false});
+    assert.deepEqual(await saved(await fetch(url+shieldApi+'/usage',{headers:{Cookie:cookie}})),{verificationEnabled:false});
+    const command = await fetch(url+shieldApi+'/challenge',{method:'POST',headers:{
+      Cookie:cookie,RequestVerificationToken:state.requestToken,'Content-Type':'application/json'
+    },body:JSON.stringify({installationId:randomUUID(),verificationConsent:true})});
+    assert.equal(command.status,503);
+  } finally {
+    if(privacyHost.exitCode===null && privacyHost.signalCode===null){
+      const exited = once(privacyHost,'exit');
+      privacyHost.kill();
+      await exited;
+    }
+  }
+});
+
+test('Shield native Chrome pairs a real Individual, enforces protection, and retries server sync', {timeout:90000}, async t => {
+  const profile = await mkdtemp(join(tmpdir(),'DeepSproutShieldChrome-'));
+  const extension = join(root,'extensions','digital-shield');
+  const loopback = 'http://127.0.0.1:8897';
+  let refuseSync = false, refused = 0, context, fixture;
+  const proxy = createHttpServer((req,res) => {
+    if (refuseSync && req.method === 'POST' && req.url === shieldApi+'/sync') {
+      refused++;
+      req.resume();
+      res.writeHead(503).end();
+      return;
+    }
+    const upstream = httpRequest(origin+req.url,{method:req.method,headers:req.headers},incoming=>{
+      res.writeHead(incoming.statusCode,incoming.headers);
+      incoming.pipe(res);
+    });
+    upstream.on('error',()=>res.writeHead(502).end());
+    req.pipe(upstream);
+  });
+  try {
+    const key = join(profile,'fixture.key'), cert = join(profile,'fixture.crt');
+    const openssl = process.env.OPENSSL_PATH || (process.platform === 'win32'
+      ? join(process.env.ProgramFiles,'Git','usr','bin','openssl.exe') : 'openssl');
+    await run(openssl,['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,
+      '-subj','/CN=localhost','-days','1']);
+    fixture = createHttpsServer({key:await readFile(key),cert:await readFile(cert)},
+      (_,res)=>res.writeHead(200,{'Content-Type':'text/html'}).end('<h1>Local Shield fixture</h1>'));
+    await Promise.all([once(proxy.listen(8897,'127.0.0.1'),'listening'),once(fixture.listen(0,'127.0.0.1'),'listening')]);
+    const site = domain => 'https://'+domain+':'+fixture.address().port+'/';
+    context = await chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,ignoreHTTPSErrors:true,
+      args:[`--load-extension=${extension}`,`--disable-extensions-except=${extension}`,'--no-proxy-server',
+        '--host-resolver-rules=MAP instagram.com 127.0.0.1, MAP youtube.com 127.0.0.1, MAP reddit.com 127.0.0.1']});
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    await registerBrowser(context,'Native Shield Verification','shield-native@example.test');
+    const cycle = await activateBrowser(context,'depth');
+    const readGarden = async () => (await context.request.get(origin+'/api/personal-garden')).json();
+    const gardenBefore = await readGarden();
+    const page = await context.newPage();
+    page.setDefaultTimeout(12000);
+    await page.goto(loopback+'/src/pages/member/shield/shield.html');
+    await page.locator('#shield-verification-consent').waitFor();
+    await page.getByText('Installed but Not Connected',{exact:true}).waitFor();
+    const popup = await context.newPage();
+    await popup.goto(new URL('popup.html',worker.url()).href);
+    await popup.locator('#code').click();
+    await popup.waitForFunction(()=>document.querySelector('#pairing').value.length===32);
+    await page.locator('#pairing-code').fill(await popup.locator('#pairing').inputValue());
+    await page.locator('#shield-verification-consent').check();
+    await page.locator('#connect-form button').click();
+    await page.getByText('Verification installation paired.',{exact:true}).waitFor();
+    await popup.close();
+    const commandShield = (name,data) => page.evaluate(([name,data])=>window.DeepSproutShield.command(name,data),[name,data]);
+    const rules = () => worker.evaluate(()=>chrome.declarativeNetRequest.getDynamicRules());
+    const own = () => worker.evaluate(async()=>{
+      const {shield} = await chrome.storage.local.get('shield');
+      return shield.owners[shield.binding.personId];
+    });
+    const readUsage = async () => (await (await context.request.get(loopback+shieldApi+'/usage')).json()).observations;
+    assert.deepEqual(await readUsage(),[]);
+    await commandShield('protect',{domains:['reddit.com'],durationSeconds:45});
+    await page.getByText('Protection Active',{exact:true}).waitFor();
+    const blocked = await context.newPage();
+    await assert.rejects(()=>blocked.goto(site('reddit.com')),/ERR_BLOCKED_BY_CLIENT/);
+    await blocked.close();
+    await commandShield('reminder',{domains:['instagram.com','youtube.com'],thresholdSeconds:5,enabled:true});
+    const sample = await context.newPage();
+    refuseSync = true;
+    await sample.goto(site('instagram.com'));
+    async function focusSample() {
+      await worker.evaluate(async()=>{
+        const window = await chrome.windows.getLastFocused();
+        await chrome.windows.update(window.id,{state:'normal',focused:true});
+      });
+      await sample.bringToFront();
+    }
+    await focusSample();
+    const idle = await worker.evaluate(()=>chrome.idle.queryState(15));
+    if (!process.env.DEEPSPROUT_NATIVE_SHIELD_IDLE) {
+      // An unattended regression can reach the OS idle threshold at any time. Control only that input.
+      // Chrome tab observation, the reminder, DNR and the extension bridge continue to run normally.
+      t.diagnostic('Only the OS idle signal is controlled for this observation check. Initial native state: '+idle+'.');
+      await worker.evaluate(()=>{chrome.idle.queryState = async ()=>'active';});
+    } else {
+      assert.equal(idle,'active','Native observation requires an active, unlocked workstation.');
+      t.diagnostic('Observation used the actual Chrome idle signal.');
+    }
+    const first = Date.now() + 9000;
+    while (((await own()).periods.at(-1)?.seconds['instagram.com']||0) < 1.5 && Date.now()<first) await delay(200);
+    const firstSite = (await own()).periods.at(-1);
+    assert.ok(firstSite?.seconds['instagram.com'] >= 1.5);
+    assert.equal(firstSite.reminderState,'NotReached');
+    await sample.goto(site('youtube.com'));
+    await focusSample();
+    const reminder = await context.waitForEvent('page',{predicate:tab=>tab.url().endsWith('reminder.html'),timeout:12000});
+    await reminder.getByRole('button',{name:'Continue Anyway'}).click();
+    await reminder.getByText(/Acknowledged for this local period/).waitFor();
+    assert.equal((await own()).periods.at(-1).reminderState,'Acknowledged');
+    assert.equal((await rules()).length,1);
+    await sample.close();
+    await page.bringToFront();
+    await page.evaluate(()=>window.DeepSproutShield.refresh());
+    await page.getByText(/Sync Pending · verification data/).waitFor();
+    assert.ok(refused > 0);
+    assert.ok((await own()).verification.pending);
+    assert.deepEqual(await readUsage(),[]);
+    refuseSync = false;
+    await page.evaluate(()=>window.DeepSproutShield.refresh());
+    await page.getByText('Verification connected.',{exact:true}).waitFor();
+    const observations = await readUsage();
+    assert.equal(observations.length,1);
+    assert.deepEqual(observations[0].sites,['instagram.com','youtube.com']);
+    assert.ok(observations[0].coverageSeconds > 0);
+    const preferences = await (await context.request.get(loopback+shieldApi)).json();
+    assert.deepEqual(preferences.settings,{sites:['instagram.com','youtube.com'],thresholdSeconds:5,enabled:true});
+    assert.equal((await own()).verification.pending,null);
+    await commandShield('stop',{reason:'Accepted test stop'});
+    await page.waitForFunction(()=>window.DeepSproutShield.view().snapshot?.protection?.status==='Stopped');
+    assert.deepEqual(await rules(),[]);
+    await commandShield('protect',{domains:['reddit.com'],durationSeconds:5});
+    await page.waitForFunction(()=>window.DeepSproutShield.view().snapshot?.protection?.status==='Active');
+    let expiryStatus;
+    for(let i=0;i<25&&expiryStatus!=='Expired';i++){
+      expiryStatus = await page.evaluate(async()=>{
+        await window.DeepSproutShield.refresh();
+        return window.DeepSproutShield.view().snapshot?.protection?.status;
+      });
+      if(expiryStatus!=='Expired')await delay(400);
+    }
+    assert.equal(expiryStatus,'Expired');
+    assert.deepEqual(await rules(),[]);
+    await page.getByRole('button',{name:/Revoke verification installation/}).click();
+    await page.getByText(/Verification installation revoked|Verification paused/).waitFor();
+    const chromeSettings = await context.newPage();
+    await chromeSettings.goto('chrome://extensions/');
+    await chromeSettings.evaluate(extensionId=>chrome.developerPrivate.updateExtensionConfiguration({
+      extensionId,hostAccess:chrome.developerPrivate.HostAccess.ON_CLICK
+    }),new URL(worker.url()).hostname);
+    await chromeSettings.close();
+    assert.equal(await worker.evaluate(()=>chrome.permissions.contains({origins:['*://*.reddit.com/*']})),false);
+    await commandShield('protect',{domains:['reddit.com'],durationSeconds:30});
+    await page.getByText('Rule or Permission Failure',{exact:true}).waitFor();
+    assert.deepEqual(await rules(),[]);
+    await page.goto(loopback+'/src/pages/member/insights/insights.html#usage');
+    const evidence = page.locator('#shield-sql-evidence');
+    await evidence.locator('summary').click();
+    await evidence.getByText(/instagram.com, youtube.com.*eligible coverage/).waitFor();
+    await page.getByText('Browser-observed · local demo',{exact:true}).waitFor();
+    assert.equal(await page.getByText(/Lab Results/i).count(),0);
+    const after = await (await context.request.get(origin+recovery)).json();
+    assert.equal(after.cycleId,cycle.cycleId);
+    assert.deepEqual(await readGarden(),gardenBefore);
+    assert.equal(await sql(`SELECT COUNT(*) FROM shield.ProtectionSession s JOIN iam.Person p ON p.Id=s.PersonId
+      WHERE p.NormalizedEmail=N'SHIELD-NATIVE@EXAMPLE.TEST'`),'0');
+  } finally {
+    await context?.close();
+    for (const listener of [fixture,proxy]) if(listener?.listening) await new Promise(resolve=>listener.close(resolve));
+    await rm(profile,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
 test('Lab retirement closes old HTTP routes for every identity and rejects old commands', async () => {
   const member = session(), staff = session();
   await member.signIn('retired-lab-member');

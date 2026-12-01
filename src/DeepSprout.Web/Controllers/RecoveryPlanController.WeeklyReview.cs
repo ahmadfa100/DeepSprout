@@ -219,6 +219,7 @@ public sealed partial class RecoveryPlanController
         var browser = includeBrowser ? await (from period in db.Set<BrowserUsagePeriod>().AsNoTracking()
                              join installation in db.Set<ExtensionInstallation>() on period.InstallationId equals installation.Id
                              where period.PersonId == cycle.PersonId && installation.PersonId == cycle.PersonId &&
+                                installation.BrowserCode != ShieldController.VerificationBrowser &&
                                 period.TimeZoneId == cycle.TimeZoneId && period.LocalDate >= start && period.LocalDate <= end &&
                                 period.LocalDate <= today && period.CoverageSeconds > 0 && period.ObservedSeconds <= period.CoverageSeconds &&
                                 period.ReceivedAtUtc >= installation.PairedAtUtc &&
