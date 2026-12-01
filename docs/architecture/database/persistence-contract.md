@@ -62,7 +62,7 @@ A listed table is the approved mapping. “Fits” identifies a browser-local wo
 | Admin content releases | Live Content Studio reads `/api/admin/content` | `governance.ContentRelease`, `ops.AuditEvent` | Admin can read target codes, release states, versions, published attribution and audit. Payloads stay server-side. The exact public and member destinations await approval. |
 | Admin Activity Catalog | Live Activity Catalog reads `/api/admin/practice-catalog` | Shipped practice catalog, `activity.PracticeDefinition`, `PracticeVersion` | Shows shipped practice metadata and pinned SQL versions. Scoring content, media, thresholds and attempt references follow the existing practice engine. Authoring and provenance review await approval. |
 | Legacy publishing and Garden rules | graph `cms`; legacy Admin store | `governance.ContentRelease` represents `garden.rules` | Partner intro, Landing Page overrides and activity guides are browser demos. The legacy points-based Garden rules have no effect on earned SQL rewards. |
-| Subscriptions, payments, entitlements | legacy admin store, graph `entitlements` (demo only) | none: commercial tables were deferred by the owner | Not persisted by design |
+| Subscriptions, payments, entitlements | Browser-only legacy Admin examples and workspace demo configuration | Commercial tables are deferred. Paid Outdoor Activity bookings record acknowledgment of the organizer's disclosed price in the booking workflow. | Public Pricing and member Profile show proposals. Account and resource access use the existing server grants. |
 | Personal demo clock, demo scenarios | journal `personal.clock`, `deepsprout-demo-scenarios-v1` | none (local development controls) | Not persisted by design |
 
 ## 3. Onboarding 2.0 contract

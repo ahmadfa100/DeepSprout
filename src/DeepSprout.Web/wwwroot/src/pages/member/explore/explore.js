@@ -903,6 +903,7 @@
       facts:[['When',esc(when(item)+' · '+item.timeZoneId),'i-calendar'],['Where',esc(where(item)),'i-pin'],
         ['Availability',esc(outdoorAvailability(item)),'i-users'],['Price',esc(cost),'i-ticket']],
       sections:[
+        item.costKind === 'Paid' || booking?.costKind === 'Paid' ? '<p class="ex-muted">DeepSprout does not collect payment for this booking.</p>' : '',
         scheduled ? section('Schedule',`<ol class="exd-timeline">${scheduled}</ol>`) : '',
         section('Eligibility and consent',`<p>${esc(details.eligibility || item.audienceCode)}</p>
           <p>${esc(details.consent || '')}</p>${details.conditions ? `<p>${esc(details.conditions)}</p>` : ''}

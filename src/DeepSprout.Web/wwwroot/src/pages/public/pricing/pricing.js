@@ -20,27 +20,16 @@ const differencesButton = document.getElementById('differences-toggle');
 differencesButton.addEventListener('click', () => {
   const showDifferences = differencesButton.getAttribute('aria-pressed') !== 'true';
   differencesButton.setAttribute('aria-pressed', String(showDifferences));
-  differencesButton.textContent = showDifferences ? 'Show all features' : 'Show differences only';
+  differencesButton.textContent = showDifferences ? 'Show all features' : 'Show proposal details';
   comparison.classList.toggle('differences-only', showDifferences);
 });
 
 const planDialog = document.getElementById('plan-dialog');
 const dialogTitle = document.getElementById('dialog-title');
-const dialogPrice = document.getElementById('dialog-price');
-const dialogDescription = document.getElementById('dialog-description');
-const catalogue = import('../../../js/config/subscriptions.js');
-catalogue.then(({planById,money})=>{
-  document.querySelectorAll('[data-plan]').forEach(button=>{
-    const plan=planById(button.dataset.plan);
-    const card=button.closest('.plan-card');
-    card.querySelector('.price strong').textContent=money(plan.amount);
-    if(plan.interval==='year')card.querySelector('.annual-note').textContent=`About ${money(Math.round(plan.amount/12))}/mo, billed annually`;
-    button.addEventListener('click',()=>{
-      dialogTitle.textContent=plan.name;
-      dialogPrice.textContent=`${money(plan.amount)} per ${plan.interval}`;
-      dialogDescription.textContent='Plus includes extra sessions, advanced depth paths, advanced insights, and garden customisation. These are proposed features in this preview.';
-      planDialog.showModal();
-    });
+document.querySelectorAll('[data-plan]').forEach(button=>{
+  button.addEventListener('click',()=>{
+    dialogTitle.textContent = button.closest('.plan-card').querySelector('h2').textContent;
+    planDialog.showModal();
   });
 });
 planDialog.addEventListener('click', event => { if (event.target === planDialog) planDialog.close(); });

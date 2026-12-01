@@ -1,4 +1,4 @@
-// Shared by Pricing, the member profile and Admin. Prices are in USD cents.
+// Legacy Admin demo fixtures. Sample amounts are in USD cents.
 export const subscriptionPlans = [
   {id:'free',name:'Free',amount:0,interval:'none'},
   {id:'monthly',name:'Plus Monthly',amount:399,interval:'month'},

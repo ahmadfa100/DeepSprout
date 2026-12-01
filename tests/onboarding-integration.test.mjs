@@ -3900,6 +3900,135 @@ async function scoreInsightPractice(account, state, action, exercise) {
   return first.result;
 }
 
+test('Commercial proposals and browser payment fixtures cannot change Identity, core access or resource grants', async () => {
+  const prefix = 'commercial-boundaries';
+  const f = await workFixture(prefix);
+  const {student,coach,supervisor,rep,north,initiative} = f;
+  const ordinary = session(), admin = session();
+  await Promise.all([ordinary.signIn(prefix+'-member'),admin.signIn(prefix+'-admin')]);
+  await sqlAdmin(prefix+'-admin');
+  const identity = () => sql(`SELECT CONCAT(p.Id,'|',p.PublicId,'|',u.PersonId,'|',p.IndividualEnabledAtUtc)
+    FROM iam.Person p JOIN dbo.AspNetUsers u ON u.PersonId=p.Id
+    WHERE u.NormalizedEmail=UPPER('${prefix}-member@example.test');`);
+
+  await activateFor(ordinary,['visual-observation']);
+  const plan = await saved(await ordinary.request(recovery));
+  const action = plan.actions.find(row=>row.kind==='Practice'&&row.date===plan.today);
+  const {definitions} = JSON.parse(await readFile(join(web,'wwwroot','src','data','practices.json'),'utf8'));
+  const result = await scoreInsightPractice(ordinary,plan,action,definitions.find(row=>row.id===action.activityCode));
+  assert.equal(result.score,1);
+  const gardenPath = '/api/personal-garden';
+  const gardenBefore = await saved(await ordinary.request(gardenPath));
+  assert.ok(gardenBefore.types.some(row=>row.sources.length>0));
+  const identityBefore = await identity();
+  const attempt = Number(result.id.slice(12));
+  const practice = () => sql(`SELECT CONCAT(PracticeVersionId,'|',ScoreValue,'|',Valid,'|',OutcomeCode)
+    FROM activity.PracticeAttempt WHERE Id=${attempt};`);
+  const practiceBefore = await practice();
+  assert.ok(identityBefore && practiceBefore);
+
+  const paid = randomUUID(), title = 'Organizer-priced woodland walk';
+  const owner = outdoorApi+'/owned/'+north+'/'+paid;
+  const draft = outdoorDraft(title,{cost:{type:'Paid',price:12,currency:'JOD'}});
+  const priced = await saved(await groupPut(rep,f.repToken,owner+'/draft',{draft,stage:6}));
+  await saved(await command(rep,f.repToken,owner+'/publish',{version:priced.version}));
+
+  const forged = 'plan=plus&paymentStatus=paid&entitlement=plus';
+  const expired = 'plan=plus&paymentStatus=expired';
+  const browser = await chromium.launch({headless:true});
+  const nav = {waitUntil:'domcontentloaded'};
+  const errors = [];
+  async function tab(account) {
+    const context = await browser.newContext({viewport:{width:390,height:850},reducedMotion:'reduce'});
+    if (account) await context.addCookies([{name:'DeepSproutAuth',
+      value:account.authCookie().slice('DeepSproutAuth='.length),url:origin}]);
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    page.on('pageerror',error=>errors.push(error.message));
+    return page;
+  }
+  try {
+    const pricing = origin+'/src/pages/public/pricing/pricing.html';
+    const guest = await tab(), member = await tab(ordinary), preview = await tab(admin);
+    await guest.goto(pricing,nav);
+    assert.equal(await guest.getByRole('link',{name:'Start the core journey'}).getAttribute('href'),'/register.html');
+    await member.goto(pricing+'?'+forged,nav);
+    const demoRecords = await member.evaluate(async () => {
+      const {read,write,DATA_KEY} = await import('/src/admin/store.js');
+      const data = read();
+      data.subscriptions = [{id:'sample-subscription',userId:'browser-member',planId:'annual',
+        amount:2999,currency:'USD',interval:'year',status:'active'}];
+      data.payments = [{id:'sample-payment',userId:'browser-member',amount:2999,currency:'USD',status:'paid'}];
+      write(data);
+      return localStorage.getItem(DATA_KEY);
+    });
+    const writes = [];
+    member.on('request',request=>{if (!['GET','HEAD'].includes(request.method())) writes.push(request.url());});
+    await member.reload(nav);
+    for (const interval of ['Monthly','Annual']) {
+      await member.getByRole('button',{name:'View '+interval+' proposal'}).click();
+      const dialog = member.getByRole('dialog',{name:'Plus '+interval+' proposal'});
+      await dialog.getByText(/Checkout has no payment provider/).waitFor();
+      assert.equal(await dialog.locator('input').count(),0);
+      await dialog.getByRole('button',{name:'Close plan details'}).click();
+    }
+    await member.getByRole('button',{name:'Show proposal details'}).click();
+    assert.equal(await member.getByRole('button',{name:'Show all features'}).getAttribute('aria-pressed'),'true');
+    assert.match(await member.getByRole('link',{name:'Start the core journey'}).getAttribute('href'),/recovery-plan\.html/);
+    assert.doesNotMatch(await member.locator('main').innerText(),/\$3\.99|\$29\.99|sample-payment/);
+    assert.ok(await member.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
+    await member.goto(origin+'/src/pages/member/profile/profile.html?'+forged,nav);
+    await member.getByRole('heading',{name:'Free core access'}).waitFor();
+    assert.deepEqual(writes,[]);
+    assert.equal(await member.evaluate(()=>localStorage.getItem('deepsprout-admin-demo-v1')),demoRecords);
+    for (const [path,status] of [['/api/admin/overview',403],['/admin.html',403],
+      [institutionApi+'/mine/'+north,404],[staffScope('Coach',initiative),404],[staffScope('Supervisor',initiative),404]]) {
+      assert.equal((await member.request.get(origin+path+'?'+forged)).status(),status,path);
+    }
+    assert.equal((await ordinary.request(recovery+'?'+forged)).status,200);
+    assert.deepEqual(await saved(await ordinary.request(gardenPath+'?'+forged)),gardenBefore);
+    assert.equal(await identity(),identityBefore);
+    assert.equal(await practice(),practiceBefore);
+
+    await preview.addInitScript(records=>{
+      localStorage.setItem('deepsprout-admin-demo-session','active');
+      localStorage.setItem('deepsprout-admin-demo-v1',records);
+    },demoRecords);
+    await preview.goto(origin+'/admin.html?legacy=1#/subscriptions',nav);
+    await preview.getByRole('heading',{name:'Subscriptions & Revenue'}).waitFor();
+    await preview.getByText(/Totals and records are simulated/).waitFor();
+    await preview.getByRole('heading',{name:'Simulated payment records'}).waitFor();
+    await preview.getByText('sample-payment',{exact:true}).waitFor();
+
+    await member.goto(origin+explorePage+'#experience='+paid,nav);
+    const sheet = member.locator('#ex-sheet');
+    await sheet.getByRole('heading',{name:title}).waitFor();
+    await sheet.getByText('12 JOD · price disclosure',{exact:true}).waitFor();
+    await sheet.getByText('DeepSprout does not collect payment for this booking.').waitFor();
+    const booking = priceAcknowledged => command(ordinary,plan.requestToken,outdoorApi+'/'+paid+'/bookings',
+      {requestId:randomUUID(),revision:1,age:25,mode:'InPerson',consent:true,eligibility:true,priceAcknowledged});
+    assert.equal((await booking(false)).status,400);
+    assert.equal((await saved(await booking(true))).status,'Confirmed');
+    await member.reload(nav);
+    await sheet.getByText('DeepSprout does not collect payment for this booking.').waitFor();
+    assert.deepEqual(errors,[]);
+  } finally { await browser.close(); }
+
+  for (const [account,path] of [[rep,institutionApi+'/mine/'+north],[coach,staffScope('Coach',initiative)],
+    [supervisor,staffScope('Supervisor',initiative)],[student,studentView(initiative)]]) {
+    assert.equal((await account.request(path+(path.includes('?')?'&':'?')+expired)).status,200,path);
+  }
+  await saved(await command(rep,f.repToken,staffOwned(initiative,f.coachId,'revoke'),{reason:'Test current access.'}));
+  assert.equal((await coach.request(staffScope('Coach',initiative)+'?'+forged)).status,404);
+  const person = identityBefore.split('|')[1];
+  assert.equal((await command(admin,await communityToken(admin),'/api/admin/accounts/'+person+'/suspend',
+    {reason:'Commercial authorization test.'})).status,204);
+  assert.equal((await ordinary.request(recovery+'?'+forged)).status,401);
+  assert.equal((await ordinary.request(gardenPath+'?'+forged)).status,401);
+  assert.equal(await sql(`SELECT COUNT(*) FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id
+    WHERE s.name IN ('billing','commercial') OR t.name IN ('Subscription','Payment','Invoice','Entitlement');`),'0');
+});
+
 test('Insights reports owner-scoped SQL evidence for four practices, linked completions and distinct routine days', async () => {
   const owner = session(), other = session(), anonymous = session();
   await owner.signIn('insights-owner');

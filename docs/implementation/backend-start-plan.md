@@ -29,8 +29,31 @@
 | 6B. Content Studio and Activity Catalog | The live Admin pages read V5 release and audit metadata and the shipped practice catalog with its pinned SQL versions. | Approve exact content destinations and recipient rules before enabling CMS drafts or publication. Approve asset provenance and version authoring before practice editing. | Verify that only current Platform Admin can read release history and catalog details. Preserve pinned work and public visibility while destination policy is open. |
 | 6C1. Platform Admin Reports and exports | Read the existing V5 sources for accounts, Institutions, Initiatives, Sessions, Outdoor Activities, Community and submitted reports. Operational reports keep their original authors and scope. | CSV downloads cover aggregate totals. Report bodies, Student records and staff notes retain their existing resource scopes. | Verify source counts, UTC date boundaries, matched Institution and Initiative scope, current Admin authority, antiforgery, formula-safe CSV and export audit. |
 | 6C2. Durable in-app notifications | The Member bell and live workspace inboxes share recipient-owned `ops.Notification` rows. Existing business transactions commit event notices, and resource details resolve current access. | Unbound invitation delivery and scheduled reminders still need an approved recipient or timing policy. External delivery remains pending. | Verify duplicate decisions and reads, recipient isolation, suspended or revoked access, and persistence across authenticated workspaces. |
+| 6D1. Commercial readiness | Public Pricing and Individual Profile describe current free access and pending proposals. Admin commercial figures remain browser demo data. | Approve the product and implementation decisions below before scheduling billing work. | Verify that proposal controls, simulated payments and expired plan flags leave Identity, scoped grants, scoring and earned Garden evidence intact. |
 | Later Admin and shared operations | Reuse `ContentRelease`, `AuditEvent` and `OutboxMessage` where they fit. | Connect approved CMS targets, catalog authoring and policy settings. External delivery and commercial features await approval. | Verify authorized publication and rollback, member rendering, privacy, retry and audit. |
 | 7. Remaining Individual evidence and rollout | Use current rules and the existing safe SQL/client seams. Confirm the evidence, retention and consent policies before Lab/Shield integration or browser-data import. | Choose Lab content/version and persistence scope, authenticated Shield pairing/sync and device handling, remaining live profile/preferences and direct Recovery adjustment policy. Treat legacy data import and named-database adoption as separately approved work. | Valid and invalid assessment history, optional access independent of plan, real extension coverage and identity tests, clear no-data/error states, failed-save behavior, opt-in import with identity mapping, dry run and rollback. |
+
+## Commercial scope and owner decisions
+
+| Category | Current status |
+|---|---|
+| Free core | Individual access includes Recovery and its reviews, official Meaningful Practice scoring and history, Offline Routine, earned Personal Garden outcomes, and Insights. |
+| Individual Free/Plus | Plus options are proposals. Prices, billing intervals and optional benefits await approval. |
+| Institution plans | Commercial terms and first-release scope await approval. Representatives, staff and Students use their verified resource grants, appointments or admissions. |
+| Payment demos | Legacy Admin charges, subscriptions and totals are browser fixtures. Paid Outdoor Activity prices are organizer disclosures. The booking records acknowledgment of the price. |
+| Retired tiers | Standalone Coach and Outdoor Provider plans are out of scope. |
+
+**Product decisions requiring owner approval**
+
+- Confirm optional Plus benefits and limits. Decide whether the first release includes Institution plans and who can act as their payer.
+- Approve prices, currencies, billing intervals, trials, renewal, cancellation, expiry and how failed payments affect optional access.
+- Choose a payment provider and confirm refund, invoice, tax and legal requirements before enabling checkout.
+
+**Proposed implementation requiring owner approval**
+
+- Version the approved plans, prices and optional capabilities. Link each subscription to the existing Person or an approved Organization payer. Track provider references, status and effective period.
+- Record payment outcomes with unique provider references, amount and currency. Keep invoice and refund references where the approved policy requires them. Use the provider event reference to make retries safe.
+- Derive optional entitlements on the server after checking current account and resource access. Audit who or what changed the subscription, when, and which plan version applied. Preserve historical terms and payment outcomes. Add usage records only if approved limits need them.
 
 ## Implementation standard
 

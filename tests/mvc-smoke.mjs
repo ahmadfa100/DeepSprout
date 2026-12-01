@@ -69,6 +69,10 @@ for (const { path: route, view } of routes) {
         .replace('data-representative="@(ViewData["RepresentativeName"])"', 'data-representative=""')
         .replace('data-individual="@(User.HasClaim("deepsprout:individual-workspace", "true") ? "yes" : "no")"', 'data-individual="no"');
     }
+    if (route === 'src/pages/public/pricing/pricing.html') {
+      expected = expected.replace(/^@\{\n  var corePath = [^\n]+;\n\}\n/, '')
+        .replaceAll('href="@corePath"', 'href="/register.html"');
+    }
     assert.equal(comparableView(rendered), comparableView(expected), `Rendered markup differs from view: ${route}`);
   }
 
