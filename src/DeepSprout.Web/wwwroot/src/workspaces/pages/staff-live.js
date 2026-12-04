@@ -23,6 +23,7 @@ export const request = (path,payload) => workspaceRequest('/api/initiative-staff
 
 export async function load(route, signedIn) {
   try {
+    if (route.area === 'auth' && route.page === 'staff-link') return {};
     if (route.area === 'auth' && route.page === 'staff-invitation') {
       if (!signedIn) return {guest:true};
       return {invitation:await respond(route,'inspect')};
@@ -82,7 +83,7 @@ function renderInvitation(data) {
     `<div class="actions"><a class="button primary" href="${login}" target="_blank" rel="noopener">Sign in (opens a new tab)</a>${reloadButton()}</div>`;
   if (data.error) return u.header('STAFF INVITATION','Invitation unavailable')+
     `<p class="panel form-error" role="alert">${esc(data.error)}</p><div class="actions">${reloadButton()}
-      <a class="button quiet" href="/account/profile" target="_blank" rel="noopener">Manage signed-in account</a></div>`;
+      <a class="button quiet" href="/account/profile" target="_blank" rel="noopener">Manage signed-in account</a> <a class="button quiet" href="/account/verify-email" target="_blank" rel="noopener">Verify account email</a></div>`;
   const row = data.invitation;
   const title = row.status === 'Pending' ? 'Join '+(row.title || 'this Initiative')+' as '+row.role : 'Invitation '+row.status.toLowerCase();
   return u.header('STAFF INVITATION',title)+`<article class="panel staff-invite-card">
@@ -98,6 +99,11 @@ function renderInvitation(data) {
 
 export function render(ctx) {
   const {route,staffData:data} = ctx;
+  if (route.page === 'staff-link') return u.header('', 'Open your staff invitation',
+    'Paste the private link sent by your Institution Representative.') +
+    '<form class="panel phase8-application" data-form="staff-link">'+
+    u.field('link','Invitation link','','url',true,'autocomplete="off"')+
+    '<p class="form-error" role="alert"></p><button class="button primary">Open invitation</button></form>';
   if (route.page === 'staff-invitation') return renderInvitation(data);
   if (data.error) return u.header('STAFF ACCESS','Workspace unavailable')+
     `<p class="panel form-error" role="alert">${esc(data.error)}</p>${accessLink()}`;
@@ -181,6 +187,16 @@ export async function action(action,target,ctx) {
 }
 
 export function submit(form,ctx) {
+  if (form.dataset.form === 'staff-link') {
+    const url = new URL(form.elements.link.value);
+    if (url.origin !== location.origin || url.pathname !== '/workspaces.html' ||
+        !url.hash.startsWith('#/auth/staff-invitation/'))
+      throw new Error('Paste the full DeepSprout staff invitation link.');
+    const link = new URL('/workspaces.html?partner=live&staffInvite=1',location.origin);
+    link.hash = url.hash;
+    location.assign(link);
+    return;
+  }
   if (form.dataset.form === 'live-report-period' && ctx.staffData.reporting) return reports.period(form,ctx);
 }
 

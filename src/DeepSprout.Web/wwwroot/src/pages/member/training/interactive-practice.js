@@ -3,7 +3,7 @@
     'visual-observation': {
       label: 'Visual Observation & Analysis',
       stages: ['Visual details', 'Relationships and changes', 'Visual reasoning'],
-      guide: 'Look carefully at the composition. When you are ready, it will fold away and you will answer four questions. Take as long as you need. Your score comes from your answers.'
+      guide: 'Study the composition before the countdown ends. When time is up, the scene will disappear and four questions will follow.'
     },
     'digital-judgment': {
       label: 'Reasoning & Digital Judgment',
@@ -56,7 +56,7 @@
 
   function evidenceMarkup(definition, opened, relevant = []) {
     return `<aside class="ip-file" aria-label="Case evidence">
-      <p class="ip-label">The claim</p><blockquote>${escape(definition.claim)}</blockquote>
+      <p class="ip-label" tabindex="-1" data-case-heading>The claim</p><blockquote>${escape(definition.claim)}</blockquote>
       <p class="ip-label">Sources</p>
       <div class="ip-sources">${definition.evidence.map((source, index) => `
         <details class="ip-source" data-source="${escape(source.id)}" ${opened.has(source.id) || relevant.includes(source.id) ? 'open' : ''} ${relevant.includes(source.id) ? 'data-relevant' : ''}>
@@ -103,7 +103,7 @@
     const dialog = root.closest('dialog');
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
     const heading = () => {
-      const target = root.querySelector('[data-step-heading]');
+      const target = root.querySelector('[data-step-heading]') || root.querySelector('[data-case-heading]');
       if (!target) return;
       target.focus({ preventScroll: true });
       const bounds = target.getBoundingClientRect();
@@ -125,28 +125,62 @@
       <span aria-hidden="true" class="ip-segments">${questions.map((_, i) => `<i ${i < (run.responses.answers?.length || 0) ? 'data-done' : ''} ${i === index ? 'data-current' : ''}></i>`).join('')}</span>
     </div>`;
     const observe = () => {
+      const duration = [20, 30, 45][definition.level - 1];
+      const timerKey = `deepsprout-observation-deadline:${run.attemptId || run.id}`;
+      let deadline = Date.now() + duration * 1000;
+      try {
+        const savedDeadline = Number(sessionStorage.getItem(timerKey));
+        if (savedDeadline > 0) deadline = savedDeadline;
+        else sessionStorage.setItem(timerKey, String(deadline));
+      } catch { /* The timer still works when browser storage is unavailable. */ }
+      const secondsLeft = () => Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      const remaining = secondsLeft();
       show(`<section class="ip-observe ip-enter">${track(-1, 'Observation')}
         <h3 data-step-heading tabindex="-1">${escape(definition.title)}</h3><p>${escape(definition.subtitle)}</p>
-        <p class="ip-observe-note">Start with about ${[20, 30, 45][definition.level - 1]} seconds. Take more time whenever you need it.</p>
-        <div class="ip-scene">${sceneMarkup(definition.scene)}${sceneDescription(definition.scene)}</div>
+        <p class="ip-observe-note" role="timer">Time remaining <strong data-observe-seconds>${remaining}s</strong></p>
+        ${remaining ? `<div class="ip-scene">${sceneMarkup(definition.scene)}${sceneDescription(definition.scene)}</div>` : ''}
         <button type="button" class="ip-button" data-see-questions>Continue to questions <span class="ip-round-arrow" aria-hidden="true">→</span></button>
       </section>`);
-      root.querySelector('[data-see-questions]').onclick = handle(async event => {
-        event.currentTarget.disabled = true;
-        const stage = root.firstElementChild;
-        const animation = reduceMotion.matches || !stage.animate ? null : stage.animate(
+      const stage = root.firstElementChild;
+      const countdown = stage.querySelector('[data-observe-seconds]');
+      const timer = countdown.parentElement;
+      const button = stage.querySelector('[data-see-questions]');
+      let tick;
+      button.onclick = handle(async () => {
+        button.disabled = true;
+        clearTimeout(tick);
+        const scene = stage.querySelector('.ip-scene');
+        scene?.remove();
+        const animation = !scene || !secondsLeft() || reduceMotion.matches || !stage.animate ? null : stage.animate(
           [{ opacity: 1 }, { opacity: 0, transform: 'translateY(-8px)' }], {
           duration: 260, easing: 'cubic-bezier(.4,0,.55,1)', fill: 'forwards'
         });
+        timer.textContent = 'Observation ended.';
         try {
           [run] = await Promise.all([progress('observe'), animation?.finished]);
+          try { sessionStorage.removeItem(timerKey); } catch { /* Browser storage is optional. */ }
           if (stage.isConnected && dialog.open) question(0);
-        } catch (error) {
+        } finally {
           animation?.cancel();
-          throw error;
         }
       });
+      function updateCountdown() {
+        if (!stage.isConnected || !dialog.open) return;
+        const seconds = secondsLeft();
+        const label = `${seconds}s`;
+        if (countdown.textContent !== label) countdown.textContent = label;
+        if (seconds === 0) button.click();
+        else tick = setTimeout(updateCountdown, Math.min(250, deadline - Date.now()));
+      }
+      updateCountdown();
     };
+
+    async function advance(index, control) {
+      if (index + 1 === questions.length) {
+        const saved = await submit(run);
+        if (control.isConnected && dialog.open) result(saved);
+      } else question(index + 1);
+    }
 
     function question(index, feedback = false) {
       const item = questions[index];
@@ -161,16 +195,19 @@
           ${visual ? '' : evidenceMarkup(definition, opened, feedback ? item.sources : [])}
           <div class="ip-decision">
             <p class="ip-label">${escape(definition.title)}</p>
-            <h3 tabindex="-1" ${feedback ? '' : 'data-step-heading'} id="ip-question">${escape(item.prompt)}</h3>
+            <h3 tabindex="-1" ${visual && !feedback ? 'data-step-heading' : ''} id="ip-question">${escape(item.prompt)}</h3>
             ${!visual && !feedback ? '<button type="button" class="ip-inspect" data-inspect>Go to sources</button>' : ''}
             <form class="ip-answer-form" aria-labelledby="ip-question">
               <div class="ip-options" role="radiogroup" aria-labelledby="ip-question">${item.options.map((option, i) => `
                 <label class="ip-option" ${feedback && i === item.answer ? 'data-correct' : ''} ${feedback && i === selection && !correct ? 'data-chosen' : ''}>
                   <input type="radio" name="ip-answer" value="${i}" required ${feedback ? 'disabled' : ''} ${i === selection ? 'checked' : ''}>
                   <span class="ip-option-letter" aria-hidden="true">${String.fromCharCode(65 + i)}</span><span>${escape(option)}</span>
-                  ${feedback && i === item.answer ? '<strong>Correct answer</strong>' : feedback && i === selection ? '<strong>Your answer</strong>' : ''}
+                  ${feedback && i === item.answer ? `<strong>${visual ? '<span aria-hidden="true">✓</span> ' : ''}Correct answer</strong>` : feedback && i === selection ? '<strong>Your answer</strong>' : ''}
                 </label>`).join('')}</div>
-              ${feedback ? '' : '<button type="submit" class="ip-button">Check answer <span class="ip-round-arrow" aria-hidden="true">→</span></button>'}
+              ${feedback ? '' : `<div class="ip-actions">
+                ${visual ? '<button type="submit" class="ip-button" value="continue">Continue <span class="ip-round-arrow" aria-hidden="true">→</span></button>' : ''}
+                <button type="submit" class="ip-button${visual ? ' ip-secondary' : ''}" value="check">Check answer <span class="ip-round-arrow" aria-hidden="true">${visual ? '✓' : '→'}</span></button>
+              </div>`}
             </form>
             ${feedback ? `<div class="ip-explanation">${visualCue}<h4 tabindex="-1" data-step-heading>${correct ? 'Correct' : visual ? 'Look at the detail' : 'Here is what the evidence shows'}</h4><p>${escape(item.explanation)}</p></div>
               <button type="button" class="ip-button" data-next>${index + 1 === questions.length ? 'Save and see results' : 'Next question'} <span class="ip-round-arrow" aria-hidden="true">→</span></button>` : ''}
@@ -183,28 +220,36 @@
       const form = root.querySelector('form');
       const inspect = root.querySelector('[data-inspect]');
       if (inspect) inspect.onclick = () => root.querySelector('.ip-source summary')?.focus();
-      form.onsubmit = handle(async event => {
+      form.onsubmit = async event => {
         event.preventDefault();
-        if (feedback) return;
-        const answer = new FormData(form).get('ip-answer');
-        if (answer === null) throw new Error('Choose an answer before continuing.');
-        const check = form.querySelector('[type="submit"]');
-        if (check.disabled) return;
-        check.disabled = true;
+        const buttons = [...form.querySelectorAll('[type="submit"]')];
+        if (feedback || buttons[0].disabled) return;
+        const answer = run.responses.answers?.[index] ?? new FormData(form).get('ip-answer');
+        if (answer === null) return;
+        const inputs = form.querySelectorAll('input');
+        buttons.forEach(button => { button.disabled = true; });
+        inputs.forEach(input => { input.disabled = true; });
         try {
-          run = await progress('answer', { question: index, answer: Number(answer) });
-          questions[index] = run.definitionSnapshot.questions[index];
-          if (form.isConnected && dialog.open) question(index, true);
-        } finally { if (check.isConnected) check.disabled = false; }
-      });
+          if (run.responses.answers?.[index] === undefined) {
+            run = await progress('answer', { question: index, answer: Number(answer) });
+            questions[index] = run.definitionSnapshot.questions[index];
+          }
+          if (form.isConnected && dialog.open) {
+            if (visual && event.submitter?.value !== 'check') await advance(index, form);
+            else question(index, true);
+          }
+        } catch (error) { fail(error); }
+        finally {
+          if (form.isConnected) {
+            buttons.forEach(button => { button.disabled = false; });
+            if (run.responses.answers?.[index] === undefined) inputs.forEach(input => { input.disabled = false; });
+          }
+        }
+      };
       const next = root.querySelector('[data-next]');
       if (next) next.onclick = handle(async () => {
         next.disabled = true;
-        if (index + 1 === questions.length) {
-          const saved = await submit(run);
-          if (next.isConnected && dialog.open) result(saved);
-        }
-        else question(index + 1);
+        await advance(index, next);
       });
     }
 

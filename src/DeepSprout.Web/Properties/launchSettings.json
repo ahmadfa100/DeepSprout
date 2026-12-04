@@ -3,7 +3,7 @@
     "DeepSprout.Web": {
       "commandName": "Project",
       "launchBrowser": true,
-      "applicationUrl": "http://127.0.0.1:8765",
+      "applicationUrl": "https://localhost:7443",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       }

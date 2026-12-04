@@ -16,11 +16,10 @@
   ];
   const links = items.map(([key, label, path, glyph]) =>
     `<a href="${root}${path}"${page === key ? ' aria-current="page"' : ''}>${icon(`icons/${glyph}`)}<span>${label}</span></a>`).join('');
-  // Name and notice come from the account record once it loads (see
-  // showAccountName below). Until then the header stays neutral, so it never
-  // shows another source's name or next step first.
-  const displayName = 'Your account';
-  const initial = 'Y';
+  // Real account identity comes from the server session. Local identities
+  // are shown only on explicitly opened demo previews.
+  const params = new URLSearchParams(location.search);
+  const demoPreview = params.get('demo') === '1' || params.get('account') === 'demo';
   const notice = '<strong>Notifications</strong><p>Loading…</p>';
   let serverAccount = null;
   let noticeMode = 'loading', liveNotices;
@@ -32,7 +31,17 @@
       <nav class="member-nav" id="member-nav" aria-label="Member navigation">${links}</nav>
       <div class="member-header-actions">
         <div class="member-notifications"><button class="member-icon-button" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="member-notification-panel">${icon('icons/bell.svg')}<span class="member-alert-dot" hidden></span></button><div class="member-popover" id="member-notification-panel" hidden>${notice}</div></div>
-        <details class="member-account"><summary><span class="member-avatar">${initial}</span><span>${displayName}</span>${icon('icons/chevron-down.svg')}</summary><div class="member-account-menu"><a href="${root}index.html">Home</a><a href="${root}src/pages/member/profile/profile.html">Profile &amp; settings</a><a class="member-review-link" href="${root}src/pages/member/recovery-plan/recovery-plan.html#adjust">${icon('icons/calendar.svg')}<span>Weekly Review &amp; Plan Adjustments</span><span class="member-review-due" hidden>Due</span></a><a href="${root}src/pages/member/explore/explore.html#my-registrations">My registrations</a><a href="${root}src/pages/member/explore/explore.html#my-bookings">My Bookings</a><a href="${root}src/pages/member/onboarding/onboarding.html">Replay first run</a><a href="${root}login.html">Log in page</a></div></details>
+        <details class="member-account"><summary aria-label="Account menu"><span class="member-avatar" aria-hidden="true">?</span><span>Account</span>${icon('icons/chevron-down.svg')}</summary><div class="member-account-menu">
+          <p class="member-session-state" role="status">Checking your session…</p>
+          <div class="member-signed-in-links" hidden>
+            <a href="${root}src/pages/member/profile/profile.html">Profile &amp; settings</a>
+            <a class="member-review-link" href="${root}src/pages/member/recovery-plan/recovery-plan.html#adjust">Weekly Review &amp; Plan Adjustments</a>
+            <a href="${root}src/pages/member/explore/explore.html#my-registrations">My registrations</a>
+            <a href="${root}src/pages/member/explore/explore.html#my-bookings">My Bookings</a>
+            <a href="${root}src/pages/member/onboarding/onboarding.html">Replay first run</a>
+          </div>
+          <a href="/src/pages/auth/login/login.html" data-member-login hidden>Log in</a>
+        </div></details>
         <button class="member-menu-toggle" type="button" aria-label="Open navigation" aria-controls="member-nav" aria-expanded="false">${icon('icons/menu.svg')}</button>
       </div>
     </div>
@@ -43,8 +52,13 @@
     return response.json();
   }).then(account => {
     if (!account) {
-      noticeMode = 'demo';
-      if (window.DeepSproutAccount) showAccountName(window.DeepSproutAccount);
+      noticeMode = demoPreview ? 'demo' : 'guest';
+      if (demoPreview) {
+        document.querySelector('.member-signed-in-links')?.removeAttribute('hidden');
+        if (window.DeepSproutAccount) showAccountName(window.DeepSproutAccount);
+      } else {
+        showGuest('Not signed in');
+      }
       window.dispatchEvent(new Event('deepsprout:repo'));
       return;
     }
@@ -65,7 +79,9 @@
     const menu = document.querySelector('.member-account-menu');
     const summary = document.querySelector('.member-account summary');
     if (!menu || !summary) return;
-    menu.querySelector('a[href$="login.html"]')?.remove();
+    menu.querySelector('.member-session-state').hidden = true;
+    menu.querySelector('.member-signed-in-links').hidden = false;
+    paintIdentity();
     const form = document.createElement('form');
     form.method = 'post';
     form.action = '/account/logout';
@@ -83,9 +99,20 @@
     summary.querySelector('.member-avatar').textContent = account.displayName.charAt(0).toUpperCase();
     summary.querySelector('.member-avatar + span').textContent = account.displayName.split(' ')[0];
   }).catch(() => {
-    const panel = document.querySelector('#member-notification-panel');
-    if (panel) panel.innerHTML = '<p role="alert">Notifications are unavailable. Reload to try again.</p>';
+    noticeMode = 'guest';
+    showGuest('Session unavailable');
   });
+  function showGuest(message) {
+    const menu = document.querySelector('.member-account-menu');
+    if (!menu) return;
+    const summary = document.querySelector('.member-account summary');
+    summary.classList.add('member-guest');
+    summary.setAttribute('aria-label', message + '. Account menu');
+    summary.querySelector('.member-avatar + span').textContent = message;
+    menu.querySelector('.member-session-state').textContent = message;
+    menu.querySelector('[data-member-login]').hidden = false;
+    document.querySelector('.member-notifications').hidden = true;
+  }
   // Footer: working links only, grouped by what they are for. One brand
   // element — a single growth line ending in a leaf.
   const footerLink = (path, label) => `<a href="${root}${path}">${label}</a>`;
@@ -107,7 +134,7 @@
       </div>
       <div class="member-footer-bottom">
         <span>© 2026 DeepSprout. Created by <a class="member-founder" href="https://ahmad-personal-website.netlify.app/" target="_blank" rel="noopener noreferrer">Ahmad<span class="visually-hidden"> (opens in a new tab)</span> ${icon('icons/external-link.svg')}</a></span>
-        <span class="member-footer-sign">Grow together.</span>
+        <nav class="member-footer-legal" aria-label="Legal"><a href="/terms-of-service">Terms of Service</a><a href="/privacy-policy">Privacy Policy</a></nav>
       </div>
     </div>
   </footer>`;
@@ -210,13 +237,13 @@
     document.addEventListener('keydown', event => { if (event.key === 'Escape' && !panel.hidden) setOpen(false); });
   };
   if (page !== 'pricing') mountAzmChat();
-  // The header shows the account the page's figures come from, so the name
-  // and the data never disagree.
+  // The local journal supplies the preview name and review link.
   const showAccountName = Account => Account.load().then(account => {
     const name = account.profile().name?.trim() || 'Your account';
     const summary = document.querySelector('.member-account summary');
     if (!summary) return;
-    if (!serverAccount) {
+    if (noticeMode === 'guest' || noticeMode === 'loading') return;
+    if (noticeMode === 'demo') {
       summary.querySelector('.member-avatar').textContent = name.charAt(0).toUpperCase();
       summary.querySelector('.member-avatar + span').textContent = name;
     }
@@ -267,7 +294,6 @@
       try { const proposal = account.weeklyProposal(state.nextReview); due = account.todayKey >= proposal.dueOn; reviewHref += `?week=${state.nextReview}`; } catch { /* no eligible review */ }
     }
     menuLink.href = due ? reviewHref : adjustPath;
-    menuLink.querySelector('.member-review-due').hidden = !due;
     const subject = window.DeepSproutPersonal?.subject?.() || account.exportRecord().user?.id || account.id;
     if (noticeMode === 'demo') {
       const noticeKey = personalKey('deepsprout-plan-notices-v1', subject);
@@ -334,33 +360,19 @@
   };
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const linkFor = href => (href ? (/^(https?:|#)/.test(href) ? href : `${root}${href}`) : '');
-  const paintIdentity = repo => {
-    const me = repo.me();
+  function paintIdentity(repo) {
+    const me = serverAccount || (noticeMode === 'demo' && repo?.me());
     const menu = document.querySelector('.member-account-menu');
-    const summary = document.querySelector('.member-account summary');
-    if (!menu || !summary) return;
+    if (!menu || !me) return;
+    menu.querySelector('.member-session-state').hidden = true;
     menu.querySelector('.member-identity')?.remove();
     const block = document.createElement('div');
     block.className = 'member-identity';
-    const people = repo.individuals();
-    const links = repo.workspaceLinks().filter(link => link.id !== 'mentor' && link.id !== 'organization');
-    block.innerHTML = `${me ? `<p class="member-identity-who"><small>Signed in as</small><strong>${escapeHtml(me.name)}</strong><span>${escapeHtml(me.email)}</span></p>` : '<p class="member-identity-who"><strong>Not signed in</strong></p>'}
-      <a href="${root}src/pages/member/explore/explore.html#my-initiatives">My Initiatives</a><a href="${root}src/pages/member/training/training.html#assigned">Assigned tasks</a>
-      ${links.map(link => `<a href="${root}${link.href}">${escapeHtml(link.label)} workspace</a>`).join('')}
-      <details class="member-identity-switch"><summary>Switch person (demo)</summary><div>${people.map(p => `<button type="button" data-person="${escapeHtml(p.id)}"${me?.id === p.id ? ' aria-current="true"' : ''}>${escapeHtml(p.name)}</button>`).join('')}<button type="button" data-signout>Sign out on this device</button></div><small>Local demonstration identities — not real authentication.</small></details>`;
+    const name = me.displayName || me.name;
+    block.innerHTML = `<p class="member-identity-who"><small>${serverAccount ? 'Signed in as' : 'Demo preview'}</small><strong>${escapeHtml(name)}</strong><span>${escapeHtml(me.email)}</span></p>
+      <a href="${root}src/pages/member/explore/explore.html#my-initiatives">My Initiatives</a><a href="${root}src/pages/member/training/training.html#assigned">Assigned tasks</a>`;
     menu.prepend(block);
-    if (serverAccount) { summary.querySelector('.member-avatar').textContent = serverAccount.displayName.charAt(0).toUpperCase(); summary.querySelector('.member-avatar + span').textContent = serverAccount.displayName.split(' ')[0]; }
-    block.querySelectorAll('[data-person]').forEach(button => button.addEventListener('click', () => {
-      repo.signInAs(button.dataset.person);
-      try { sessionStorage.removeItem('deepsprout-account-choice'); } catch { /* ignore */ }
-      location.reload();
-    }));
-    block.querySelector('[data-signout]')?.addEventListener('click', () => {
-      repo.signOut();
-      try { sessionStorage.setItem('deepsprout-account-choice', 'empty'); } catch { /* ignore */ }
-      location.reload();
-    });
-  };
+  }
   const paintNotices = repo => {
     if (noticeMode !== 'demo') return;
     const panel = document.querySelector('#member-notification-panel');
@@ -430,7 +442,12 @@
   window.addEventListener('pageshow', event => { if (event.persisted) document.querySelectorAll('.ds-portal').forEach(node => node.remove()); });
 
   withRepo(repo => {
-    const paint = () => { paintIdentity(repo); paintNotices(repo); paintInitiative(repo); };
+    const paint = () => {
+      if (noticeMode !== 'demo') return;
+      paintIdentity(repo);
+      paintNotices(repo);
+      paintInitiative(repo);
+    };
     paint();
     window.addEventListener('deepsprout:repo', paint);
     window.addEventListener('deepsprout:account', () => setTimeout(paint, 0));

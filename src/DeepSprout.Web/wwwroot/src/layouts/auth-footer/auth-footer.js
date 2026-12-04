@@ -20,7 +20,7 @@
           </div>
         </div>
         <nav class="auth-footer-column" aria-label="Product links"><h2>Product</h2><a href="${root}src/pages/public/landing/home.html#discover">Features</a><a href="${root}src/pages/public/landing/home.html#how">How it works</a><a href="${root}pricing.html">For Individuals</a><button type="button" data-auth-info="For Mentors">For Mentors</button></nav>
-        <nav class="auth-footer-column" aria-label="Resources"><h2>Resources</h2><button type="button" data-auth-info="Privacy Policy">Privacy Policy</button><button type="button" data-auth-info="Terms of Service">Terms of Service</button><button type="button" data-auth-info="Contact">Contact</button><button type="button" data-auth-info="Help & Support">Help &amp; Support</button></nav>
+        <nav class="auth-footer-column" aria-label="Resources"><h2>Resources</h2><a href="/privacy-policy">Privacy Policy</a><a href="/terms-of-service">Terms of Service</a><button type="button" data-auth-info="Contact">Contact</button><button type="button" data-auth-info="Help & Support">Help &amp; Support</button></nav>
       </div>
       <div class="auth-footer-bottom"><p>© 2025 DeepSprout. All rights reserved by <button type="button" data-auth-info="Ahmad">Ahmad.</button> <svg class="external-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4h8v8m0-8-9 9M19 13v6H5V5h6"/></svg></p><span class="auth-footer-signoff"><svg viewBox="0 0 28 32" aria-hidden="true"><path d="M3 29C3 13 11 5 25 3c-1 14-8 23-22 26Zm0 0c5-9 11-15 18-19"/></svg>Grow together.</span></div>
     </div>

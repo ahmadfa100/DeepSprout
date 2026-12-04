@@ -1,0 +1,137 @@
+@{
+  var name = ViewData["ApplicantName"] as string ?? "";
+  var email = ViewData["Email"] as string ?? "";
+  var hasIndividual = ViewData["HasIndividual"] is true;
+}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="referrer" content="no-referrer">
+  <title>Institution application — DeepSprout</title>
+  <link rel="icon" type="image/png" href="/assets/brand/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/pages/auth/register/experience/experience.css">
+  <link rel="stylesheet" href="/src/pages/auth/shared/partner-journey.css">
+  <script type="module" src="/src/pages/partner/partner-application.js"></script>
+</head>
+<body class="living-register partner-page">
+  <header class="partner-top">
+    <a class="partner-brand" href="/" aria-label="DeepSprout home"><img src="/assets/brand/floral-mark.png" alt="" width="36" height="36"><span>DeepSprout</span></a>
+    <div class="partner-account">
+      <span class="partner-account-name">@name</span>
+      <a href="/account/profile">Account</a>
+    </div>
+  </header>
+
+  <main class="partner-shell" id="main">
+    <aside class="partner-aside">
+      <p class="partner-eyebrow">Partner application</p>
+      <h1>Bring DeepSprout to your Institution</h1>
+      <p class="partner-lede">Tell us about the Institution you represent and share one official document. A DeepSprout Admin reviews every application before a Representative workspace opens.</p>
+      @await Html.PartialAsync("_PartnerSteps", 3)
+      <div class="partner-note">
+        <strong>Signed in as</strong>
+        <span>@email</span>
+        @if (hasIndividual)
+        {
+          <small>Your Individual journey stays exactly as it is. This application uses the same account.</small>
+        }
+      </div>
+    </aside>
+
+    <section class="partner-panel" aria-live="polite">
+      <div class="partner-loading" data-view="loading">
+        <span class="partner-spinner" aria-hidden="true"></span>
+        <p>Loading your application…</p>
+      </div>
+
+      <p class="partner-alert is-error" data-error role="alert" hidden></p>
+
+      <!-- Status of an existing application -->
+      <div data-view="status" hidden></div>
+
+      <form id="partner-form" data-view="form" novalidate hidden>
+        @Html.AntiForgeryToken()
+
+        <fieldset data-panel="3">
+          <legend><span class="partner-step-kicker">Step 3 of 5</span>Institution details</legend>
+          <p class="partner-hint">Use the official name and contact details that appear on your registration documents.</p>
+          <div class="partner-grid">
+            <label class="partner-field span-2"><span>Official Institution name</span>
+              <input name="entityName" maxlength="120" autocomplete="organization" required></label>
+            <label class="partner-field"><span>Institution type</span>
+              <select name="institutionType" required><option value="">Choose a type</option></select></label>
+            <label class="partner-field"><span>Sector</span>
+              <select name="sector" required><option value="">Choose a sector</option></select></label>
+            <label class="partner-field"><span>Country</span>
+              <select name="country" required><option value="">Choose a country</option></select></label>
+            <label class="partner-field"><span>City</span>
+              <input name="city" maxlength="120" autocomplete="address-level2" required></label>
+            <label class="partner-field"><span>Official email</span>
+              <input name="officialEmail" type="email" maxlength="254" inputmode="email" required></label>
+            <label class="partner-field"><span>Official phone</span>
+              <input name="phone" type="tel" maxlength="40" autocomplete="tel" required></label>
+            <label class="partner-field"><span>Registration or licence reference <em>Optional</em></span>
+              <input name="registrationNumber" maxlength="200"></label>
+            <label class="partner-field"><span>Issuing authority <em>Optional</em></span>
+              <input name="issuingAuthority" maxlength="200"></label>
+            <label class="partner-field"><span>Your full name</span>
+              <input name="representative" maxlength="200" autocomplete="name" value="@name" required></label>
+            <label class="partner-field"><span>Your position at the Institution</span>
+              <input name="position" maxlength="200" autocomplete="organization-title" required></label>
+          </div>
+          <div class="partner-actions">
+            <button type="button" class="partner-primary" data-next="4">Continue to verification</button>
+          </div>
+        </fieldset>
+
+        <fieldset data-panel="4" hidden>
+          <legend><span class="partner-step-kicker">Step 4 of 5</span>Verify your institution</legend>
+          <p class="partner-hint">Provide one official document that proves your institution is registered or officially recognized.</p>
+          <div class="partner-evidence-guide">
+            <span class="partner-guide-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg></span>
+            <div>
+              <strong data-evidence-type>Accepted documents</strong>
+              <p data-evidence-policy>Choose an Institution type to see which document to provide.</p>
+            </div>
+          </div>
+          <label class="partner-drop" data-drop>
+            <input type="file" name="document" aria-label="Upload institution document" aria-describedby="partner-document-format" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+            <span class="partner-drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></span>
+            <span class="partner-drop-title" data-file-name>Upload institution document</span>
+            <span class="partner-drop-meta" id="partner-document-format">PDF or Word (.docx) · Maximum 5 MB</span>
+            <span class="partner-drop-meta">Do not upload passports or national ID cards.</span>
+          </label>
+          <p class="partner-hint">A DeepSprout Admin will review your document before approving your institution.</p>
+          <p class="partner-hint" data-keep-document hidden>Your current document stays attached unless you choose a replacement.</p>
+          <label class="partner-field" data-response hidden><span>Response to the reviewer <em>Optional</em></span>
+            <textarea name="response" rows="3" maxlength="2000"></textarea></label>
+          <label class="partner-check">
+            <input type="checkbox" name="declaration" required>
+            <span>I confirm the information is accurate and that I am authorized to represent this institution on DeepSprout.</span>
+          </label>
+          <div class="partner-actions">
+            <button type="button" class="partner-secondary" data-next="3">Back</button>
+            <button type="button" class="partner-primary" data-next="5">Review application</button>
+          </div>
+        </fieldset>
+
+        <fieldset data-panel="5" hidden>
+          <legend><span class="partner-step-kicker">Step 5 of 5</span>Review and submit</legend>
+          <p class="partner-hint">Check the details below. After you submit, your application is locked while an Admin reviews it.</p>
+          <div class="partner-review" data-review></div>
+          <div class="partner-actions">
+            <button type="button" class="partner-secondary" data-next="4">Back</button>
+            <button type="submit" class="partner-primary" data-submit>Submit application</button>
+          </div>
+        </fieldset>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

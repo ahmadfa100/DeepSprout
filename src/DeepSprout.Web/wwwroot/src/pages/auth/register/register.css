@@ -37,15 +37,31 @@
 }
 
 .agreement label { cursor: pointer; }
-.agreement button {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #087b49;
-  font-size: inherit;
+.agreement a {
+  color: #17684d;
   font-weight: 700;
+  text-underline-offset: .18em;
 }
-.agreement button:hover { text-decoration: underline; }
+
+.auth-dialog.legal-summary {
+  width: min(540px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: clamp(20px, 5vw, 32px);
+  overflow: auto;
+  text-align: left;
+  color: #173c33;
+  background: #fffefa;
+  border: 1px solid #d7e2d5;
+  border-radius: 22px;
+}
+.auth-dialog.legal-summary h2 { margin: 0 0 6px; }
+.auth-dialog.legal-summary p, .legal-summary dd { color: #48635a; }
+.legal-summary dl { margin: 18px 0; }
+.legal-summary dt { font-weight: 700; }
+.legal-summary dd { margin: 0 0 10px; font-size: 14px; }
+.legal-summary a { color: #17684d; font-weight: 700; font-size: 14px; }
+.legal-link-note { font-weight: 400; }
+.legal-summary [method="dialog"] { display: flex; justify-content: flex-end; }
 
 .register-submit { margin-top: 19px; }
 .register-card .login-divider { margin-top: 20px; }

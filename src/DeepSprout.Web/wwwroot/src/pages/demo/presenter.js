@@ -16,9 +16,9 @@
   const say = (message, tone = '') => { status.textContent = message; status.dataset.tone = tone; };
 
   const INDIVIDUALS = [
-    {person: 'p-rania', role: 'Individual · presentation journey', scenario: 'rania-active-journey', go: 'index.html',
+    {person: 'p-rania', role: 'Individual · presentation journey', scenario: 'rania-active-journey', go: 'index.html?demo=1',
       points: ['Week 3 of an active Recovery Plan', 'Six setup answers', 'Depth Level 2 · Visual observation recorded', 'Accepted Initiative · waiting-list place']},
-    {person: 'p-ahmad', role: 'Individual · original seeded story', go: 'index.html',
+    {person: 'p-ahmad', role: 'Individual · original seeded story', go: 'index.html?demo=1',
       points: ['Frozen on Sat 17 Jan 2026, day 13', 'Legacy records shown honestly as legacy', 'Two Initiative registrations']},
     {fresh: true, role: 'Fresh first run', go: 'register.html',
       points: ['Register → Azm → six questions → story → Home at Level 1', 'Explicit plan activation', 'Independent of the prepared journeys']}

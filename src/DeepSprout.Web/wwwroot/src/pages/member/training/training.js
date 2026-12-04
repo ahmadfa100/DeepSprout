@@ -138,6 +138,11 @@ const sessionDialog=document.getElementById('session-dialog');
 const byId=id=>document.getElementById(id);
 const player=document.getElementById('practice-player');
 const feedback=document.getElementById('session-feedback');
+const sessionClose = byId('session-close');
+const focusControls = document.createElement('div');
+focusControls.className = 'focus-controls';
+sessionDialog.prepend(focusControls);
+focusControls.append(sessionClose);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const renderPracticeGuide=type=>{
  const guide=PRACTICE_GUIDES[type];
@@ -376,7 +381,7 @@ function renderPlayer() {
   if (interactive.types[run.activityType]) {
     const active = run;
     pendingAnswers = Promise.resolve();
-    byId('session-description').textContent = run.activityType === 'visual-observation' ? 'Study the composition at your own pace.' : 'Examine sources and evaluate the fictional claim.';
+    byId('session-description').textContent = run.activityType === 'visual-observation' ? 'Study the composition, then answer from memory.' : 'Examine sources and evaluate the fictional claim.';
     interactive.play({
       root: player, attempt: run,
       progress(action, details) {
@@ -393,7 +398,9 @@ function renderPlayer() {
       },
       async submit(current) {
         if (!active.attemptId) return account.submitPractice(run.id);
-        const state = await account.serverPractice(active.attemptId,'submit',{answers:current.responses.answers});
+        const request = account.serverPractice(active.attemptId,'submit',{answers:current.responses.answers});
+        pendingAnswers = request;
+        const state = await request;
         account = await Account.load(true);
         if (run?.attemptId === active.attemptId) run = null;
         return {...serverRun(state),...state.result,requiredScore:account.practicePolicy().scoreToAdvance};
@@ -404,6 +411,7 @@ function renderPlayer() {
     return;
   }
   byId('session-description').textContent = 'Follow the activity below, then submit your response.';
+  sessionDialog.scrollTop = 0;
   const passage = '<article class="practice-passage" tabindex="0"><h3>' + esc(d.title) + '</h3><p>' + esc(d.content) + '</p></article>';
   const body = d.practiceType === 'depth' ? passage : run.mode === 'transcript' ? '<p><strong>Accessible transcript mode. Changed measurement conditions; this is not verified audio recall.</strong></p>' + passage : '<p>One playback, no seeking or replay. Audio may be paused.</p><audio id="practice-audio" controls preload="metadata" src="../../../../' + esc(d.audio) + '"></audio><p id="audio-status">' + (run.audioComplete ? 'Original playback completed.' : 'Listen from start to finish before submitting.') + '</p><button type="button" id="audio-retry">Interrupt and retry audio</button>';
   player.innerHTML = '<p class="practice-meta">' + esc(d.title) + ' ? Level ' + run.level + ' ? ' + esc(run.status) + '</p>' + renderPracticeHint(run.activityType) + '<p>' + esc(d.instructions) + '</p>' + body + '<form id="practice-answers">' + d.questions.map((q,i) => '<fieldset><legend>' + (i+1) + '. ' + esc(q.prompt) + '</legend>' + q.options.map((option,j) => '<label class="practice-option"><input type="radio" name="answer-' + i + '" value="' + j + '" ' + (r.answers?.[i] === j ? 'checked' : '') + ' required>' + esc(option) + '</label>').join('') + '</fieldset>').join('') + '</form><div class="practice-actions"><button type="button" id="save-practice">Save draft</button><button type="button" id="complete-session">Submit evidence</button><button type="button" id="end-practice">Interrupt attempt</button></div>';
@@ -441,6 +449,7 @@ function openSession(key, preferred = null) {
   preferredDefinition = preferred;
   chooseContent();
   if (!sessionDialog.open) sessionDialog.showModal();
+  sessionDialog.scrollTop = 0;
   if (interactive.types[type]) player.querySelector('h3')?.focus({ preventScroll: true });
 }
 document.querySelectorAll('[data-session]').forEach(button => button.addEventListener('click', () => openSession(button.dataset.session)));
@@ -460,7 +469,7 @@ function pauseLeaving(closing = false) {
   });
   player.querySelector('audio')?.pause();
 }
-byId('session-close').onclick = () => sessionDialog.close();
+sessionClose.onclick = () => sessionDialog.close();
 sessionDialog.addEventListener('close', async () => {
   try {
     const paused = pauseLeaving(true);

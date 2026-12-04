@@ -1,0 +1,97 @@
+@model DeepSprout.Web.Models.LegalDocument
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@{
+    var privacy = Model == DeepSprout.Web.Models.LegalDocument.Privacy;
+    var contactEmail = Configuration["Legal:ContactEmail"];
+}
+<!doctype html>
+<html lang="en" id="top">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="@Model.Subtitle">
+  <title>@Model.Title — DeepSprout</title>
+  <link rel="icon" href="/assets/brand/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/pages/public/legal/legal.css">
+</head>
+<body>
+  <a class="legal-skip" href="#document">Skip to document</a>
+  <header class="legal-header">
+    <div class="legal-shell">
+      <a class="legal-brand" href="/"><img src="/assets/brand/floral-mark.png" width="36" height="36" alt="">DeepSprout</a>
+      <nav class="legal-tabs" aria-label="Legal documents">
+        <a href="/terms-of-service" aria-current="@(!privacy ? "page" : null)">Terms of Service</a>
+        <a href="/privacy-policy" aria-current="@(privacy ? "page" : null)">Privacy Policy</a>
+      </nav>
+    </div>
+  </header>
+  <main class="legal-shell" id="document">
+    <header class="legal-title">
+      <p class="legal-meta">Legal <span aria-hidden="true">/</span> Draft updated <time datetime="2026-12-04">4 December 2026</time></p>
+      <h1>@Model.Title</h1>
+      <p>@Model.Subtitle</p>
+    </header>
+    <div class="legal-layout">
+      <aside class="legal-sidebar" aria-label="Table of contents">
+        <details class="legal-contents" open>
+          <summary>On this page</summary>
+          <nav aria-label="Document sections">
+            <ol>
+              @foreach (var section in Model.Sections)
+              {
+                <li><a href="#@(section.Id)">@(section.Title)</a></li>
+              }
+            </ol>
+          </nav>
+        </details>
+      </aside>
+      <article class="legal-paper">
+        <p class="legal-intro">@Model.Introduction</p>
+        @for (var index = 0; index < Model.Sections.Length; index++)
+        {
+            var section = Model.Sections[index];
+            <section id="@(section.Id)" aria-labelledby="@(section.Id)-heading">
+              <h2 id="@(section.Id)-heading"><span aria-hidden="true">@((index + 1).ToString("00"))</span>@(section.Title)</h2>
+              <p>@(section.Text)</p>
+              @if (privacy && section.Id == "institutions")
+              {
+                <table class="legal-access">
+                  <caption>Who can see your information by default</caption>
+                  <thead><tr><th scope="col">Information</th><th scope="col">You</th><th scope="col">Coach</th><th scope="col">Institution</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">Recovery Plan, practice and Offline Routine</th><td>Yes</td><td>No</td><td>No</td></tr>
+                    <tr><th scope="row">Digital Shield data on your device</th><td>Yes</td><td>No</td><td>No</td></tr>
+                    <tr><th scope="row">Assigned tasks and initiative attendance</th><td>Yes</td><td>As assigned</td><td>For its own activities</td></tr>
+                    <tr><th scope="row">Outdoor bookings</th><td>Yes</td><td>No by default</td><td>For its own bookings</td></tr>
+                  </tbody>
+                </table>
+              }
+              @if (section.Id == "contact")
+              {
+                  if (System.Net.Mail.MailAddress.TryCreate(contactEmail, out var address))
+                  {
+                      <p><a href="mailto:@address.Address">@address.Address</a></p>
+                  }
+                  else
+                  {
+                      <p>DeepSprout’s official legal and privacy contact is pending confirmation.</p>
+                  }
+              }
+            </section>
+        }
+      </article>
+    </div>
+  </main>
+  <footer class="legal-footer legal-shell">
+    <span>© 2026 DeepSprout</span>
+    <nav aria-label="Footer legal links">
+      <a href="/terms-of-service">Terms</a><a href="/privacy-policy">Privacy</a><a href="#contact">Contact</a><a href="#top">Back to top ↑</a>
+    </nav>
+  </footer>
+  <script src="/src/pages/public/legal/legal.js" defer></script>
+</body>
+</html>

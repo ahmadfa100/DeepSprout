@@ -2,9 +2,13 @@
 (() => {
   if (window.DeepSproutPersonal) return;
   const graphKey = 'deepsprout-ecosystem-demo-v1';
+  const isHome = document.body?.dataset.page === 'home';
+  const params = new URLSearchParams(location.search);
+  const homeDemo = isHome && (params.get('account') === 'demo' || params.get('demo') === '1');
   let serverPerson = null;
   const person = () => {
     if (serverPerson) return serverPerson;
+    if (isHome && !homeDemo) return null;
     const graph = JSON.parse(localStorage.getItem(graphKey) || 'null');
     return graph?.people?.find(p => p.id === graph.session?.personId) || null;
   };
@@ -56,7 +60,8 @@
   };
   const preference = (key, fallback, expected = subject()) => {
     assert(expected);
-    const choice = journal(person()) || new URLSearchParams(location.search).get('account') || sessionStorage.getItem('deepsprout-account-choice') || 'demo';
+    const choice = journal(person()) || (homeDemo ? 'demo' : isHome ? 'empty' :
+      params.get('account') || sessionStorage.getItem('deepsprout-account-choice') || 'empty');
     const events = JSON.parse(localStorage.getItem(`deepsprout-account-changes-v1:${choice}`) || '[]');
     const event = events.slice().reverse().find(event => Object.hasOwn(event.preferences || {},key));
     return event ? event.preferences[key] : JSON.parse(localStorage.getItem(`${key}:person:${expected}`) || 'null') ?? fallback;

@@ -22,6 +22,7 @@
     button { border:1px solid #b9cec0; background:transparent; color:#123f34; cursor:pointer; }
     a:focus-visible,button:focus-visible { outline:3px solid #168557; outline-offset:3px; }
     .actions { display:flex; flex-wrap:wrap; gap:10px; }
+    .email-state { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:999px; background:#eef4ec; color:#3f6252; font-size:12px; font-weight:600; }
   </style>
 </head>
 <body>
@@ -29,10 +30,40 @@
     <img src="/assets/brand/floral-mark.png" alt="">
     <h1>Account security</h1>
     <p>Your signed-in DeepSprout account.</p>
-    <dl><dt>Name</dt><dd>@Model.DisplayName</dd><dt>Email</dt><dd>@Model.Email</dd></dl>
+    @if (TempData["GoogleNotice"] is string googleNotice)
+    {
+      <p role="status">@googleNotice</p>
+    }
+    @if (TempData["FacebookNotice"] is string facebookNotice)
+    {
+      <p role="status">@facebookNotice</p>
+    }
+    <dl><dt>Name</dt><dd>@Model.DisplayName</dd><dt>Email</dt><dd>@Model.Email <span class="email-state">@(ViewData["EmailConfirmed"] is true ? "Confirmed" : "Not confirmed yet")</span></dd></dl>
+    @if (ViewData["GoogleLinked"] is true)
+    {
+      <p>Google sign-in is connected.</p>
+    }
+    @if (ViewData["FacebookLinked"] is true)
+    {
+      <p>Facebook sign-in is connected.</p>
+    }
     <div class="actions">
+      @if (ViewData["EmailConfirmed"] is false)
+      {
+        <a href="/account/verify-email">Confirm your email</a>
+      }
+      @if (ViewData["CanLinkGoogle"] is true)
+      {
+        <a href="/account/google/link">Connect Google sign-in</a>
+      }
+      @if (ViewData["CanLinkFacebook"] is true)
+      {
+        <a href="/account/facebook/link">Connect Facebook sign-in</a>
+      }
       <a href="/src/pages/member/dashboard/dashboard.html">Continue to DeepSprout</a>
-      <a href="/workspaces.html?partner=live#/auth/application-status">Institution applications</a>
+      <a href="/partner/application">Institution application</a>
+      <a href="/terms-of-service">Terms of Service</a>
+      <a href="/privacy-policy">Privacy Policy</a>
       <a href="/workspaces.html?partner=live#/auth/staff-access">Staff appointments</a>
       @if (ViewData["HasStudentParticipation"] is true)
       {

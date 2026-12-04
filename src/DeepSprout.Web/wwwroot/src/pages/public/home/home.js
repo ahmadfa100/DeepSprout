@@ -185,6 +185,19 @@
     const plan = account.plan();
     const section = document.querySelector('.week-section');
     section.setAttribute('aria-busy', 'false');
+    const params = new URLSearchParams(location.search);
+    if (!account.serverAuthenticated() && params.get('account') !== 'demo' && params.get('demo') !== '1') {
+      $('week-eyebrow').textContent = 'Your journey';
+      $('week-heading').textContent = 'You’re not signed in';
+      $('week-sub').textContent = 'Log in to see your Recovery Plan and track your progress.';
+      $('week-active').hidden = true;
+      $('week-empty').hidden = false;
+      $('start-steps').hidden = true;
+      const link = $('start-cta');
+      link.href = '/src/pages/auth/login/login.html';
+      link.textContent = 'Log in';
+      return;
+    }
     $('week-active').hidden = !plan;
     $('week-empty').hidden = Boolean(plan);
 

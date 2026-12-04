@@ -26,5 +26,7 @@ public sealed class RegisterViewModel
     [Range(typeof(bool), "true", "true", ErrorMessage = "Please accept the terms and privacy notice.")]
     public bool AcceptTerms { get; set; }
 
+    public bool Partner { get; set; }
+
     public string? ReturnUrl { get; set; }
 }

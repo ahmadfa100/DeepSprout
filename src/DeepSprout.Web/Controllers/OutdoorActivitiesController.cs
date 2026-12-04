@@ -19,7 +19,7 @@ public sealed partial class OutdoorActivitiesController(DeepSproutV5DbContext db
     TimeProvider clock) : ControllerBase
 {
     public sealed record DraftInput([Required] OutdoorActivityDraft Draft, [Range(0, 6)] int Stage, string? Version);
-    public sealed record DecisionInput([Required] string Version, [MaxLength(800)] string? Reason);
+    public sealed record DecisionInput([Required] string Version, [MaxLength(800)] string? Reason, bool OrganizerResponsibilityConfirmed = false);
 
     [HttpGet("owned/{institutionId:guid}")]
     [HttpGet("owned/{institutionId:guid}/{id:guid}")]
@@ -118,6 +118,8 @@ public sealed partial class OutdoorActivitiesController(DeepSproutV5DbContext db
         var now = PersonalRecords.Now(clock);
         var terms = Validate(draft, now, out var error);
         if (terms is null) return BadRequest(error);
+        if (!input.OrganizerResponsibilityConfirmed)
+            return BadRequest("Confirm the Institution’s organizer responsibility before publishing.");
         var previous = await CurrentRevision(activity, ct);
         var reason = input.Reason?.Trim();
         var active = await bookings.Active(activity.Id).ToListAsync(ct);
@@ -157,7 +159,7 @@ public sealed partial class OutdoorActivitiesController(DeepSproutV5DbContext db
         activity.DraftLastSavedStage = null;
         if (!await OutdoorActivitySchedule.Synchronize(db, activity, draft, Read(previous?.PublishedSnapshotJson), actor, now, ct))
             return Conflict("This schedule conflicts with existing session records. Keep original sessions with recorded attendance.");
-        ActivityAudit(activity, actor, previous is null ? "Published" : "Revised", before, reason, now);
+        ActivityAudit(activity, actor, previous is null ? "Published" : "Revised", before, reason, now, organizerResponsibilityConfirmed: true);
         if (previous != null)
             foreach (var row in active.Where(row => row.Status == "Confirmed"))
                 bookings.Notice(row, "ActivityRevised", now);
@@ -286,12 +288,13 @@ public sealed partial class OutdoorActivitiesController(DeepSproutV5DbContext db
     private static string Version(Experience activity) => Convert.ToBase64String(activity.RowVersion);
     private ConflictObjectResult Stale() => Conflict("This activity changed. Reload it before saving.");
 
-    private void ActivityAudit(Experience activity, long actor, string action, string? before, string? reason, DateTime now) =>
+    private void ActivityAudit(Experience activity, long actor, string action, string? before, string? reason, DateTime now,
+        bool? organizerResponsibilityConfirmed = null) =>
         db.Add(new AuditEvent
         {
             ActorPersonId = actor, ActorCapacity = "Representative", ResourceKind = OutdoorActivityBookings.ActivityKind,
             ResourceId = activity.Id, Action = action, BeforeStatus = before, AfterStatus = activity.Status,
             Reason = reason, AtUtc = now, CreatedAtUtc = now,
-            DetailJson = JsonSerializer.Serialize(new { activity.PublicId, activity.CurrentRevisionId }, Json)
+            DetailJson = JsonSerializer.Serialize(new { activity.PublicId, activity.CurrentRevisionId, organizerResponsibilityConfirmed }, Json)
         });
 }

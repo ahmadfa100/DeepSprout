@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Threading.RateLimiting;
 using DeepSprout.Infrastructure.Identity;
 using DeepSprout.Infrastructure.V5;
 using DeepSprout.Web.Models;
@@ -14,6 +15,10 @@ using Microsoft.IdentityModel.Tokens;
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
+// OAuth callbacks contain a short-lived authorization code in the query string.
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Authentication.Google", LogLevel.None);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Authentication.Facebook", LogLevel.None);
 
 builder.Services.AddControllersWithViews(options => options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
 builder.Services.AddAntiforgery(options =>
@@ -34,6 +39,30 @@ if (string.IsNullOrWhiteSpace(connectionString))
 builder.Services.AddDbContext<DeepSproutV5DbContext>(options => options.UseSqlServer(connectionString));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<VerificationEmail>();
+builder.Services.AddSingleton<InstitutionEvidence>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("verification-email", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 3, Window = TimeSpan.FromHours(1) }));
+    options.AddPolicy("verification-confirm", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(10) }));
+    // Six-digit codes allow only a few guesses per account before the code expires.
+    options.AddPolicy("verification-code", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15) }));
+    options.OnRejected = async (context, ct) =>
+    {
+        context.HttpContext.Response.ContentType = "text/html; charset=utf-8";
+        await context.HttpContext.Response.WriteAsync("<!doctype html><meta name=viewport content=\"width=device-width\">" +
+            "<title>Please wait — DeepSprout</title><body style=\"font:16px/1.5 system-ui;max-width:420px;margin:15vh auto;padding:0 20px;color:#173c33\">" +
+            "<h1 style=\"font-size:24px\">Too many email verification attempts.</h1><p>Please try again later.</p>" +
+            "<p><a href=\"/account/verify-email\" style=\"color:#123f34\">Return to email verification</a></p></body>", ct);
+    };
+});
 builder.Services.AddHttpClient<GeminiGuidanceService>(client =>
     {
         client.Timeout = TimeSpan.FromSeconds(8);
@@ -62,6 +91,11 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
     .AddRoles<IdentityRole<long>>()
     .AddEntityFrameworkStores<DeepSproutV5DbContext>()
     .AddDefaultTokenProviders();
+builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
+{
+    var seconds = builder.Configuration.GetValue("EmailVerification:TokenLifetimeSeconds", 86400);
+    options.TokenLifespan = TimeSpan.FromSeconds(Math.Clamp(seconds, 1, 86400));
+});
 
 var issuer = builder.Configuration["Jwt:Issuer"];
 var audience = builder.Configuration["Jwt:Audience"];
@@ -69,7 +103,11 @@ if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(audience))
     throw new InvalidOperationException("Configure Jwt:Issuer and Jwt:Audience.");
 var signingKey = JwtTokenService.SigningKey(builder.Configuration);
 var authCookieName = builder.Environment.IsDevelopment() ? "DeepSproutAuth" : "__Host-DeepSproutAuth";
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+var google = new GoogleSignIn(builder.Configuration, builder.Environment);
+builder.Services.AddSingleton(google);
+var facebook = new FacebookSignIn(builder.Configuration, builder.Environment);
+builder.Services.AddSingleton(facebook);
+var authentication = builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
         options.MapInboundClaims = false;
@@ -116,6 +154,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             OnChallenge = context =>
             {
                 context.HandleResponse();
+                if (context.Request.Path == "/account/session")
+                {
+                    context.Response.Headers.CacheControl = "no-store";
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return Task.CompletedTask;
+                }
                 if (context.Request.Path.StartsWithSegments("/api"))
                 {
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -127,6 +171,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             }
         };
     });
+google.AddTo(authentication);
+facebook.AddTo(authentication);
 builder.Services.AddAuthorization(options => options.AddPolicy(PersonalRecords.IndividualPolicy,
     policy => policy.RequireAuthenticatedUser().RequireClaim(PersonalRecords.IndividualClaim, "true")));
 
@@ -139,6 +185,9 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api") &&
+    context.Request.Path != "/account/session" &&
+    !context.Request.Path.StartsWithSegments("/account/verify-email") &&
+    !context.Request.Path.StartsWithSegments("/account/confirm-email") &&
     !context.Request.Path.Equals("/admin.html", StringComparison.OrdinalIgnoreCase) &&
     !(context.Request.Path.Equals("/workspaces.html", StringComparison.OrdinalIgnoreCase) &&
         context.Request.Query["community"] == "live"),
@@ -177,7 +226,25 @@ app.UseStaticFiles(new StaticFileOptions
 });
 
 app.UseRouting();
+app.Use(async (context, next) =>
+{
+    var callback = context.Request.Path == GoogleSignIn.CallbackPath;
+    var facebookCallback = context.Request.Path == FacebookSignIn.CallbackPath;
+    if (callback || facebookCallback || context.Request.Path.StartsWithSegments("/account/google") ||
+        context.Request.Path.StartsWithSegments("/account/facebook"))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
+        if ((callback && !google.CanStart(context.Request)) || (facebookCallback && !facebook.CanStart(context.Request)))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+    }
+    await next();
+});
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 // Page URLs keep their historical .html form, so the Razor views in Views/ own them.
 // Static files contain assets only; the historical .html URLs resolve to MVC endpoints.

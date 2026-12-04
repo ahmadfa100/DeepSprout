@@ -1,0 +1,70 @@
+@model DeepSprout.Web.Account.FacebookCompletionViewModel
+@{
+  Layout = "~/Views/Auth/_GoogleLayout.cshtml";
+  var step = ViewData["FacebookStep"] as string;
+  var login = "/src/pages/auth/login/login.html?returnUrl=" + Uri.EscapeDataString(ViewData["FacebookReturnUrl"] as string ?? "");
+  ViewData["Title"] = step switch
+  {
+    "connect" => "Connect Facebook to your account",
+    "existing" => "Sign in to your existing account",
+    "link" => "Connect Facebook sign-in",
+    _ => Model.Partner ? "Create your Partner account" : "Create your DeepSprout account"
+  };
+}
+@if (step == "connect")
+{
+  <p class="login-subtitle">An account already uses <strong>@Model.Email</strong>. Enter its DeepSprout password once to connect Facebook. Nothing is merged without it.</p>
+  <form method="post" action="/account/facebook/connect" class="provider-form">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="email" value="@Model.Email">
+    <div class="form-field">
+      <label for="facebook-password">DeepSprout password</label>
+      <div class="input-wrap"><input id="facebook-password" name="password" type="password" autocomplete="current-password" maxlength="128" required aria-describedby="facebook-password-error"></div>
+      <p class="field-error" id="facebook-password-error" aria-live="polite">@Html.ValidationMessage("password")</p>
+    </div>
+    <button class="login-submit" type="submit">Connect and sign in</button>
+  </form>
+  <p class="signup-line"><a href="@login">Return to log in</a></p>
+}
+else if (step == "existing")
+{
+  <p class="login-subtitle">@(ViewData["FacebookLinkError"] as string ??
+    "This email belongs to an existing DeepSprout account. Sign in the way you usually do, then connect Facebook from Account security.")</p>
+  <p class="signup-line"><a href="@login">Log in to DeepSprout</a></p>
+}
+else if (step == "link")
+{
+  <p class="login-subtitle">Connect this Facebook account as an additional sign-in for your current DeepSprout account.</p>
+  <p class="verification-note provider-account"><span class="facebook-mark" aria-hidden="true">f</span><span>Facebook account confirmed</span></p>
+  <form method="post" action="/account/facebook/link/confirm" class="provider-form">
+    @Html.AntiForgeryToken()
+    <button class="login-submit" type="submit">Connect Facebook</button>
+  </form>
+  <p class="signup-line"><a href="/account/profile">Cancel and return to Account security</a></p>
+}
+else
+{
+  <p class="login-subtitle">@(Model.Partner ? "Use this account to apply to represent an Institution." : "Use your Facebook account to start your Individual journey.")</p>
+  <p class="verification-note provider-account"><span class="facebook-mark" aria-hidden="true">f</span><span>Signed in with Facebook</span></p>
+  <form method="post" action="/account/facebook/complete" class="provider-form" novalidate>
+    @Html.AntiForgeryToken()
+    <div class="form-field">
+      <label for="facebook-name">Full name</label>
+      <div class="input-wrap"><input id="facebook-name" name="DisplayName" value="@Model.DisplayName" autocomplete="name" minlength="2" maxlength="160" required aria-describedby="facebook-name-error"></div>
+      <p class="field-error" id="facebook-name-error">@Html.ValidationMessageFor(model => model.DisplayName)</p>
+    </div>
+    <div class="form-field">
+      <label for="facebook-email">Email</label>
+      <div class="input-wrap"><input id="facebook-email" name="Email" type="email" value="@Model.Email" autocomplete="email" inputmode="email" maxlength="256" required aria-describedby="facebook-email-hint facebook-email-error"></div>
+      <p class="field-error" id="facebook-email-error">@Html.ValidationMessageFor(model => model.Email)</p>
+      <p class="field-hint" id="facebook-email-hint">@(Model.EmailFromFacebook ? "Shared by Facebook. " : "Facebook did not share an email address. ")We will send a link to confirm it.</p>
+    </div>
+    <div class="agreement">
+      <input type="checkbox" id="facebook-terms" name="AcceptTerms" value="true" required checked="@Model.AcceptTerms" aria-describedby="facebook-terms-error">
+      <label for="facebook-terms">I agree to the <a href="/terms-of-service" target="_blank" rel="noopener">Terms of Service</a> and acknowledge the <a href="/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>.</label>
+    </div>
+    <p class="field-error" id="facebook-terms-error">@Html.ValidationMessageFor(model => model.AcceptTerms)</p>
+    <button class="login-submit" type="submit">Create account</button>
+  </form>
+  <p class="signup-line"><a href="@login">Return to log in</a></p>
+}

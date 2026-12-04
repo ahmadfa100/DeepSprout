@@ -1,0 +1,16 @@
+@{
+  Layout = "~/Views/Auth/_GoogleLayout.cshtml";
+  ViewData["Title"] = "Connect Facebook sign-in";
+}
+<p class="login-subtitle">Confirm your DeepSprout password, then choose the Facebook account to connect.</p>
+<form method="post" action="/account/facebook/link" class="google-link-form">
+  @Html.AntiForgeryToken()
+  <div class="form-field">
+    <label for="facebook-link-password">Current password</label>
+    <div class="input-wrap"><input type="password" id="facebook-link-password" name="password" autocomplete="current-password"
+      maxlength="128" required aria-describedby="facebook-link-error"></div>
+    <p class="field-error" id="facebook-link-error" role="alert">@Html.ValidationMessage("password")</p>
+  </div>
+  <button class="login-submit" type="submit">Continue with Facebook</button>
+</form>
+<p class="signup-line"><a href="/account/profile">Return to Account security</a></p>

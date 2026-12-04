@@ -1,0 +1,61 @@
+@model DeepSprout.Web.Account.GoogleCompletionViewModel
+@{
+  Layout = "~/Views/Auth/_GoogleLayout.cshtml";
+  var step = ViewData["GoogleStep"] as string;
+  var login = "/src/pages/auth/login/login.html?returnUrl=" + Uri.EscapeDataString(ViewData["GoogleReturnUrl"] as string ?? "");
+  ViewData["Title"] = step switch
+  {
+    "connect" => "Connect Google to your account",
+    "existing" => "Sign in to your existing account",
+    "link" => "Connect Google sign-in",
+    _ => Model.Partner ? "Create your Partner account" : "Create your DeepSprout account"
+  };
+}
+@if (step == "connect")
+{
+  <p class="login-subtitle">Confirm your DeepSprout password for <strong>@Model.Email</strong> once. You can then sign in with Google directly.</p>
+  <form method="post" action="/account/google/connect">
+    @Html.AntiForgeryToken()
+    <div class="form-field">
+      <label for="google-password">DeepSprout password</label>
+      <div class="input-wrap"><input id="google-password" name="password" type="password" autocomplete="current-password" maxlength="128" required aria-describedby="google-password-error"></div>
+      <p class="field-error" id="google-password-error" aria-live="polite">@Html.ValidationMessage("password")</p>
+    </div>
+    <button class="login-submit" type="submit">Connect and sign in</button>
+  </form>
+  <p class="signup-line"><a href="@login">Return to log in</a></p>
+}
+else if (step == "existing")
+{
+  <p class="login-subtitle">@(ViewData["GoogleLinkError"] as string ?? "This email belongs to an existing DeepSprout account.")</p>
+  <p class="signup-line"><a href="@login">Log in to DeepSprout</a></p>
+}
+else if (step == "link")
+{
+  <p class="login-subtitle">Connect <strong>@Model.Email</strong> as an additional sign-in for your current DeepSprout account.</p>
+  <form method="post" action="/account/google/link/confirm">
+    @Html.AntiForgeryToken()
+    <button class="login-submit" type="submit">Connect Google</button>
+  </form>
+  <p class="signup-line"><a href="/account/profile">Cancel and return to Account security</a></p>
+}
+else
+{
+  <p class="login-subtitle">@(Model.Partner ? "Use this account to apply to represent an Institution." : "Use your Google account to start your Individual journey.")</p>
+  <p class="verification-note google-email"><span>Google account</span><strong>@Model.Email</strong></p>
+  <form method="post" action="/account/google/complete">
+    @Html.AntiForgeryToken()
+    <div class="form-field">
+      <label for="google-name">Full name</label>
+      <div class="input-wrap"><input id="google-name" name="DisplayName" value="@Model.DisplayName" autocomplete="name" minlength="2" maxlength="160" required aria-describedby="google-name-error"></div>
+      <p class="field-error" id="google-name-error">@Html.ValidationMessageFor(model => model.DisplayName)</p>
+    </div>
+    <div class="agreement">
+      <input type="checkbox" id="google-terms" name="AcceptTerms" value="true" required checked="@Model.AcceptTerms" aria-describedby="google-terms-error">
+      <label for="google-terms">I agree to the <a href="/terms-of-service" target="_blank" rel="noopener">Terms of Service</a> and acknowledge the <a href="/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>.</label>
+    </div>
+    <p class="field-error" id="google-terms-error">@Html.ValidationMessageFor(model => model.AcceptTerms)</p>
+    <button class="login-submit" type="submit">Create account</button>
+  </form>
+  <p class="signup-line"><a href="@login">Return to log in</a></p>
+}

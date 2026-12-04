@@ -9,6 +9,7 @@ internal static class InAppNotifications
 {
     internal const string Application = "institution.InitiativeApplication";
     internal const string Recipient = "task.AssignmentRecipient";
+    internal const string InstitutionVerification = "org.VerificationCase";
     internal const string Appointment = "org.StaffAppointment";
     internal const string Excuse = "session.AbsenceExcuse";
     internal const string AttendanceRecord = "session.Attendance";
@@ -26,6 +27,7 @@ internal static class InAppNotifications
     internal sealed record Message(string Title, string Text, string Context);
     internal static Message Describe(Notification row) => (row.ResourceKind, row.TemplateCode) switch
     {
+        (InstitutionVerification, "institution.verification.decision") => new("Institution application decision", "A decision is available in your Institution application history.", "Institution"),
         (Application, "initiative.application.decision") => new("Initiative application decision", ApplicationText(row.ParamsJson), "Initiative"),
         (Application, "initiative.publication.suspended") => new("Initiative suspended", "The Initiative associated with your application was suspended.", "Initiative"),
         (Application, "initiative.publication.restored") => new("Initiative restored", "Publication was restored for the Initiative associated with your application.", "Initiative"),
@@ -96,6 +98,10 @@ internal static class InAppNotifications
 
         switch (notice.ResourceKind)
         {
+            case InstitutionVerification:
+                var caseId = await db.VerificationCase.Where(row => row.Id == id && row.Kind == "Institution" &&
+                    row.ApplicantPersonId == person).Select(row => (Guid?)row.PublicId).SingleOrDefaultAsync(ct);
+                return caseId is Guid applicationCase ? $"{Workspaces}auth/application-status/{applicationCase}" : null;
             case Application:
                 if (individual && await apps.Where(item => item.row.Id == id).Select(item => (Guid?)item.row.PublicId).SingleOrDefaultAsync(ct) is { } application)
                     return $"{Explore}?application={application}#my-initiatives";

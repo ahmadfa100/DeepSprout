@@ -274,7 +274,7 @@ public sealed class DepthPracticeController(DeepSproutV5DbContext db, PracticeCa
                             return Conflict("Open the observation scene first.");
                         if (progress.Answers[index] == option) break;
                         if (Array.IndexOf(progress.Answers, null) != index)
-                            return Conflict("Answers must be checked in order and cannot be changed after feedback.");
+                            return Conflict("Answers must be saved in order and cannot be changed once saved.");
                         progress.Answers[index] = option;
                         Record("PracticeAnswerChecked");
                         break;
@@ -285,7 +285,7 @@ public sealed class DepthPracticeController(DeepSproutV5DbContext db, PracticeCa
                             command == "submit").Any())
                             return BadRequest(command == "submit" ? "Choose a valid answer for every question." : "Check your draft answers.");
                         if (exercise.Interactive && (command != "submit" || !progress.Answers.SequenceEqual(answers)))
-                            return Conflict("Check every answer in order before submitting the practice.");
+                            return Conflict("Save every answer in order before submitting the practice.");
                         if (command == "answers")
                         {
                             if (!progress.Answers.SequenceEqual(answers))

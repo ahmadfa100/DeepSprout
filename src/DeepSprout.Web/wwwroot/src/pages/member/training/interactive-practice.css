@@ -120,6 +120,7 @@
 .ip-observe { max-width: 56rem; margin-inline: auto; }
 .ip-observe > p { margin-block-start: .45rem; }
 .ip-observe .ip-observe-note { color: var(--ip-muted); font-size: .95rem; }
+.ip-observe-note strong { color: var(--ip-green); margin-inline-start: .35rem; font-variant-numeric: tabular-nums; }
 .ip-scene {
   margin-block: 1rem; padding: clamp(.55rem, 2vw, 1.35rem);
   background: #ecefe5; border: 1px solid #d2dbce; border-radius: 1.25rem;
@@ -202,7 +203,7 @@
   .ip-track { margin-block-end: .85rem; }
   .ip-file { padding: .72rem; }
   .ip-source summary { min-height: 2.75rem; }
-  .ip-observe .ip-button, .ip-decision .ip-button { margin-block: 1rem .3rem; }
+  .ip-observe .ip-button, .ip-decision > .ip-button { margin-block: 1rem .3rem; }
 }
 @media (max-width: 380px) {
   #session-dialog .focus-close { right: .7rem; top: .65rem; }

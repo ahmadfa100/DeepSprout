@@ -1,0 +1,15 @@
+@model int
+@{
+  string[] steps = ["Account", "Verify email", "Institution", "Document", "Review"];
+}
+<ol class="partner-steps" aria-label="Partner application progress" data-partner-steps>
+  @for (var i = 0; i < steps.Length; i++)
+  {
+    var number = i + 1;
+    var state = number < Model ? "done" : number == Model ? "current" : "upcoming";
+    <li class="partner-step is-@state" data-step="@number" aria-current="@(number == Model ? "step" : null)">
+      <span class="partner-step-dot" aria-hidden="true">@(number < Model ? "✓" : number.ToString())</span>
+      <span class="partner-step-label">@steps[i]</span>
+    </li>
+  }
+</ol>

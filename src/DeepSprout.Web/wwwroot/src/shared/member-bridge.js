@@ -28,9 +28,11 @@ const emit = reason => { listeners.forEach(fn => { try { fn(reason); } catch (er
 function accountChoice() {
   const requested = new URLSearchParams(location.search).get('account');
   if (requested) return requested;
-  try { return sessionStorage.getItem(CHOICE_KEY) || 'demo'; } catch { return 'demo'; }
+  try { return sessionStorage.getItem(CHOICE_KEY) || 'empty'; } catch { return 'empty'; }
 }
 function boundPerson(s) {
+  const params = new URLSearchParams(location.search);
+  if (document.body?.dataset.page === 'home' && params.get('demo') !== '1' && params.get('account') !== 'demo') return null;
   const signedIn = s.people.find(p => p.id === s.session.personId);
   if (signedIn) return signedIn;
   return accountChoice() === 'demo' ? s.people.find(p => p.journal === 'demo') || null : null;

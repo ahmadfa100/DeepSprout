@@ -4,21 +4,27 @@ using DeepSprout.Infrastructure.Identity;
 using DeepSprout.Infrastructure.V5;
 using DeepSprout.Web.Account;
 using DeepSprout.Web.Services;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace DeepSprout.Web.Controllers;
 
-public sealed class AccountController(
+public sealed partial class AccountController(
     DeepSproutV5DbContext db,
     UserManager<ApplicationUser> users,
     JwtTokenService tokens,
     IAntiforgery antiforgery,
-    IWebHostEnvironment environment) : Controller
+    IWebHostEnvironment environment,
+    VerificationEmail verificationEmail,
+    GoogleSignIn google,
+    FacebookSignIn facebook,
+    IMemoryCache cache) : Controller
 {
     private const string LoginView = "~/Views/Auth/Login.cshtml";
     private const string RegisterView = "~/Views/Auth/Register.cshtml";
@@ -63,14 +69,28 @@ public sealed class AccountController(
             ModelState.AddModelError("", "Sign-in could not be completed. Try again.");
             return View(LoginView, model);
         }
+        return await CompleteSignIn(user, model.ReturnUrl);
+    }
+
+    private async Task<IActionResult> CompleteSignIn(ApplicationUser user, string returnUrl)
+    {
         await IssueCookieAsync(user);
-        if (model.ReturnUrl.Length > 0) return LocalRedirect(model.ReturnUrl);
+        if (returnUrl.Length > 0) return LocalRedirect(returnUrl);
 
         if (await PersonalRecords.PlatformAdmins(db).AnyAsync(person => person.Id == user.PersonId))
             return LocalRedirect("/admin.html");
 
         if (!await db.Set<Person>().AnyAsync(person => person.Id == user.PersonId && person.IndividualEnabledAtUtc != null))
-            return LocalRedirect("/workspaces.html?partner=live#/student/dashboard");
+        {
+            var institution = await InstitutionAccess.VerifiedInstitutions(db, user.PersonId).Select(row => (Guid?)row.PublicId).FirstOrDefaultAsync();
+            if (institution is Guid institutionId)
+                return LocalRedirect($"/workspaces.html?partner=live#/organization/dashboard?institution={institutionId}");
+            if (await db.InitiativeApplication.AnyAsync(row => row.PersonId == user.PersonId && row.AcceptedAtUtc != null))
+                return LocalRedirect("/workspaces.html?partner=live#/student/dashboard");
+            if (await db.StaffAppointment.AnyAsync(row => row.PersonId == user.PersonId && row.Status == "Active"))
+                return LocalRedirect("/workspaces.html?partner=live#/auth/staff-access");
+            return LocalRedirect(PartnerController.ApplicationPath);
+        }
 
         var onboardingPending = await db.Set<IndividualProfile>().AnyAsync(profile => profile.PersonId == user.PersonId
             && (profile.OnboardingStage == "Started" || profile.OnboardingStage == "QuickSetup" || profile.OnboardingStage == "Story"));
@@ -80,10 +100,11 @@ public sealed class AccountController(
     [HttpGet]
     [AllowAnonymous]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public IActionResult Register(string? returnUrl = null)
+    public IActionResult Register(string? returnUrl = null, bool partner = false)
     {
-        if (User.Identity?.IsAuthenticated == true) return LocalRedirect(SafeReturnUrl(returnUrl, DefaultDestination));
-        return View(RegisterView, new RegisterViewModel { ReturnUrl = SafeReturnUrl(returnUrl, "") });
+        if (User.Identity?.IsAuthenticated == true)
+            return LocalRedirect(partner ? PartnerController.ApplicationPath : SafeReturnUrl(returnUrl, DefaultDestination));
+        return View(RegisterView, new RegisterViewModel { Partner = partner, ReturnUrl = SafeReturnUrl(returnUrl, "") });
     }
 
     [HttpPost]
@@ -91,6 +112,8 @@ public sealed class AccountController(
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Register(RegisterViewModel model)
     {
+        if (User.Identity?.IsAuthenticated == true)
+            return LocalRedirect(model.Partner ? PartnerController.ApplicationPath : SafeReturnUrl(model.ReturnUrl, DefaultDestination));
         model.ReturnUrl = SafeReturnUrl(model.ReturnUrl, "");
         model.DisplayName = model.DisplayName?.Trim() ?? "";
         model.Email = model.Email?.Trim() ?? "";
@@ -110,14 +133,7 @@ public sealed class AccountController(
         await using var transaction = await db.Database.BeginTransactionAsync();
         try
         {
-            var person = new Person
-            {
-                DisplayName = model.DisplayName,
-                NormalizedEmail = normalizedEmail,
-                Status = "Active",
-                IndividualEnabledAtUtc = now,
-                CreatedAtUtc = now
-            };
+            var person = NewPerson(model.DisplayName, normalizedEmail, model.Partner, now);
             db.Set<Person>().Add(person);
             await db.SaveChangesAsync();
 
@@ -132,11 +148,17 @@ public sealed class AccountController(
                 return View(RegisterView, model);
             }
 
-            db.Set<IndividualProfile>().Add(PersonalRecords.NewProfile(person.Id, now));
-            db.Set<ConsentRecord>().Add(PersonalRecords.AcceptTerms(person.Id, now));
+            AddRegistrationRecords(person.Id, model.Partner, now);
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
             await IssueCookieAsync(user);
+            // Both account types receive the same Identity confirmation link. Only Partner intake waits for it.
+            var delivery = await DeliverVerification(user, HttpContext.RequestAborted);
+            if (model.Partner)
+            {
+                TempData["VerificationDelivery"] = delivery;
+                return LocalRedirect(PartnerController.ApplicationPath);
+            }
             return LocalRedirect(SafeReturnUrl(model.ReturnUrl, OnboardingPath));
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException sql && sql.Number is 2601 or 2627)
@@ -145,6 +167,18 @@ public sealed class AccountController(
             ModelState.AddModelError(nameof(model.Email), "An account already uses this email address.");
             return View(RegisterView, model);
         }
+    }
+
+    private static Person NewPerson(string name, string? normalizedEmail, bool partner, DateTime now) => new()
+    {
+        DisplayName = name, NormalizedEmail = normalizedEmail, Status = "Active",
+        IndividualEnabledAtUtc = partner ? null : now, CreatedAtUtc = now
+    };
+
+    private void AddRegistrationRecords(long personId, bool partner, DateTime now)
+    {
+        if (!partner) db.Set<IndividualProfile>().Add(PersonalRecords.NewProfile(personId, now));
+        db.Set<ConsentRecord>().Add(PersonalRecords.AcceptTerms(personId, now));
     }
 
     [Authorize]
@@ -158,6 +192,17 @@ public sealed class AccountController(
         var person = await db.Set<Person>().AsNoTracking().SingleAsync(item => item.Id == user.PersonId);
         ViewData["HasStudentParticipation"] = await db.Set<InitiativeApplication>().AnyAsync(row => row.PersonId == person.Id &&
             (row.AcceptedAtUtc != null || row.Status == "Accepted" || row.Status == "Suspended"));
+        if (google.CanStart(Request))
+        {
+            ViewData["GoogleLinked"] = (await users.GetLoginsAsync(user)).Any(login => login.LoginProvider == GoogleSignIn.Provider);
+            ViewData["CanLinkGoogle"] = await users.HasPasswordAsync(user) && ViewData["GoogleLinked"] is false;
+        }
+        if (facebook.CanStart(Request))
+        {
+            ViewData["FacebookLinked"] = (await users.GetLoginsAsync(user)).Any(login => login.LoginProvider == FacebookSignIn.Provider);
+            ViewData["CanLinkFacebook"] = await users.HasPasswordAsync(user) && ViewData["FacebookLinked"] is false;
+        }
+        ViewData["EmailConfirmed"] = user.EmailConfirmed;
         return View("~/Views/Account/Profile.cshtml", new ProfileViewModel(person.DisplayName, user.Email ?? ""));
     }
 
@@ -171,7 +216,7 @@ public sealed class AccountController(
         if (user is null) return Unauthorized();
         var person = await db.Set<Person>().AsNoTracking().SingleAsync(item => item.Id == user.PersonId);
         var csrf = antiforgery.GetAndStoreTokens(HttpContext);
-        return Json(new { displayName = person.DisplayName, email = user.Email, requestToken = csrf.RequestToken });
+        return Json(new { displayName = person.DisplayName, email = user.Email, emailConfirmed = user.EmailConfirmed, requestToken = csrf.RequestToken });
     }
 
     [Authorize]
@@ -188,6 +233,8 @@ public sealed class AccountController(
                 if (!result.Succeeded) return StatusCode(StatusCodes.Status500InternalServerError);
             }
         }
+        await HttpContext.SignOutAsync(GoogleSignIn.External);
+        await HttpContext.SignOutAsync(FacebookSignIn.External);
         Response.Cookies.Delete(CookieName, new CookieOptions { Path = "/", Secure = !environment.IsDevelopment() });
         return LocalRedirect(LoginPath);
     }

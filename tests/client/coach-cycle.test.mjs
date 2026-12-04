@@ -16,36 +16,29 @@ const as=personId=>dispatch('demo.signin',{personId});
 const reset=personId=>{dispatch('demo.reset');dispatch('demo.clock',{at:'2026-10-15T09:00:00+03:00'});if(personId)as(personId);};
 const me=()=>read().session.personId;
 const PROGRAM={title:'Small Steps Lab',description:'Two weeks of small deliberate starts.',purpose:'Practise starting meaningful work.',focus:'Balanced technology use',duration:14,start:'2026-10-15',end:'2026-10-30',stages:[{id:'st-a',title:'Notice',objective:'Name one distraction.',date:'2026-10-18'},{id:'st-b',title:'Begin',objective:'Try ten focused minutes.',date:'2026-10-24'}],activities:['Visual Observation & Analysis'],required:true,completion:{rule:'all-required',percent:100}};
-/** A NEW person completes Partner → Coach application and is approved by the Platform Admin. */
+/** Historical Coach fixtures predate the retirement of independent applications. */
 function approvedCoach(email='coach.new@demo.example',name='Lina Farah'){
   dispatch('auth.logout');
-  dispatch('auth.account',{name,email,consent:true});dispatch('auth.otp',{email});dispatch('auth.verify',{email,code:'246810'});
-  const app=dispatch('auth.application.submit',{type:'mentor',details:{title:'Youth coach',specialization:'Focus',years:'4',focus:'Study habits',bio:'Coaching small groups.',experience:'Four years.',topics:'Focus',phone:'0790000000'}});
-  const pid=me();as('p-leen');dispatch('admin.application.decide',{id:app,status:'Approved'});as(pid);return {pid,app};
+  dispatch('auth.account',{name,email,consent:true});
+  dispatch('auth.otp',{email});
+  dispatch('auth.verify',{email,code:'246810'});
+  const state=read(), pid=me(), app='historical-'+pid;
+  state.applications.push({id:app,personId:pid,type:'mentor',name,email,status:'Approved',details:{},files:[],messages:[]});
+  state.people.find(person=>person.id===pid).workspaces.push('mentor');
+  snapshotForTests(state);
+  return {pid,app};
 }
 /** A new Invited Student joins through the simulated OTP. */
 function joinNew(token,email,name){dispatch('auth.logout');dispatch('auth.otp',{email,token});dispatch('auth.join',{email,name,token,code:'246810'});return me();}
 
-test('Registration → pending (no workspace, cannot operate) → info request → approval → notice → workspace', () => {
+test('Independent Coach applications are retired without granting public workspace access', () => {
   reset();
-  dispatch('auth.account',{name:'Rami Aziz',email:'rami@demo.example',consent:true});dispatch('auth.otp',{email:'rami@demo.example'});dispatch('auth.verify',{email:'rami@demo.example',code:'246810'});
-  const pid=me();const app=dispatch('auth.application.submit',{type:'mentor',details:{title:'Coach',specialization:'Focus',years:'2',focus:'x',bio:'x',experience:'x',topics:'x',phone:'1'}});
-  assert.equal(independentStatus(read(),pid),'Submitted');assert.ok(!workspaces().includes('mentor'));
+  dispatch('auth.account',{name:'Rami Aziz',email:'rami@demo.example',consent:true});
+  dispatch('auth.otp',{email:'rami@demo.example'});
+  dispatch('auth.verify',{email:'rami@demo.example',code:'246810'});
+  assert.throws(()=>dispatch('auth.application.submit',{type:'mentor',details:{title:'Coach'}}),/retired/);
+  assert.ok(!workspaces().includes('mentor'));
   assert.throws(()=>dispatch('mentor.program.save',PROGRAM),/no active mentor workspace/);
-  as('p-leen');dispatch('admin.application.decide',{id:app,status:'Needs More Info',reason:'Please describe your group experience.'});
-  as(pid);dispatch('auth.application.respond',{id:app,text:'I ran two school study circles.'});
-  as('p-leen');dispatch('admin.application.decide',{id:app,status:'Approved'});
-  as(pid);assert.ok(workspaces().includes('mentor'));assert.equal(independentStatus(read(),pid),'Approved');
-  const notices=read().notifications.filter(n=>n.recipientId===pid);
-  assert.ok(notices.some(n=>/Independent Coach application was approved/.test(n.text)),'approval notice');
-  assert.ok(notices.some(n=>/Needs More Info/.test(n.text)),'info-request notice');
-  assert.equal(read().applications.find(a=>a.id===app).messages.length,3,'application history kept');
-  assert.equal(read().people.filter(p=>p.email==='rami@demo.example').length,1,'one identity');
-  const programId=dispatch('mentor.program.save',PROGRAM);assert.ok(programId);
-  // Suspension stops independent operation; records stay.
-  as('p-leen');dispatch('admin.application.decide',{id:app,status:'Suspended',reason:'Review'});as(pid);
-  assert.throws(()=>dispatch('mentor.program.publish',{id:programId}),/no active mentor workspace|Independent Coach approval/);
-  assert.ok(read().programs.some(p=>p.id===programId),'Program preserved');
 });
 
 test('Institution-invited Coach teaches the Initiative group but cannot operate independent Programs', () => {

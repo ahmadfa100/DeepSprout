@@ -1579,11 +1579,12 @@
     }
     const bound = journalOf(signedInPerson());
     if (bound) return bound;
+    if (document.body?.dataset.page === 'home') return params.get('demo') === '1' ? 'demo' : 'empty';
     try {
       const stored = sessionStorage.getItem(STORE_KEY);
       if (stored && ACCOUNTS[stored]) return stored;
     } catch { /* fall through */ }
-    return 'demo';
+    return 'empty';
   };
 
   // Share the identity lookup so account data and page controls bind to the same person.

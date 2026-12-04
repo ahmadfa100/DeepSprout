@@ -7,16 +7,8 @@ document.getElementById('admin-demo-button')?.addEventListener('click', () => {
   catch { sessionStorage.setItem('deepsprout-admin-demo-session', 'active'); }
   location.href = '/admin.html?demo=1#/dashboard';
 });
-const toast = document.getElementById('auth-toast');
 const dialog = document.getElementById('auth-dialog');
-let toastTimer;
 
-const showToast = message => {
-  toast.textContent = message;
-  toast.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 6500);
-};
 const setError = (input, message) => {
   input.setAttribute('aria-invalid', String(Boolean(message)));
   document.getElementById(`${input.id}-error`).textContent = message;
@@ -45,15 +37,9 @@ const openInfo = (title, message) => {
   document.getElementById('dialog-message').textContent = message;
   dialog.showModal();
 };
-document.querySelectorAll('[data-auth-action]').forEach(button => button.addEventListener('click', () => {
-  const action = button.dataset.authAction;
-  if (action === 'forgot') openInfo('Forgot your password?', 'Password reset is not connected yet. No email will be sent from this preview.');
-  else openInfo(`Continue with ${action}`, `${action} sign-in is not connected yet in this preview.`);
-}));
-document.querySelectorAll('[data-auth-info]').forEach(button => button.addEventListener('click', () => {
-  const label = button.dataset.authInfo;
-  openInfo(label, `${label} information is not available in this client preview yet.`);
-}));
+document.querySelector('[data-auth-action="forgot"]').addEventListener('click', () => {
+  openInfo('Forgot your password?', 'Password reset is not connected yet. No email will be sent from this preview.');
+});
 dialog.querySelector('.dialog-close').addEventListener('click', () => dialog.close());
 dialog.querySelector('.dialog-done').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });

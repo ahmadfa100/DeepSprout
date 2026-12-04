@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>@ViewData["Title"] — DeepSprout</title>
+  <link rel="icon" href="/assets/brand/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/pages/auth/login/login.css">
+  <link rel="stylesheet" href="/src/pages/auth/register/register.css">
+  <link rel="stylesheet" href="/src/pages/auth/register/experience/experience.css">
+  <link rel="stylesheet" href="/src/pages/auth/shared/centered-auth.css">
+</head>
+<body class="living-register auth-centered">
+  <main class="auth-scene register-scene" id="main">
+    <section class="login-card register-card" aria-labelledby="google-title">
+      <a class="login-brand" href="/" aria-label="DeepSprout home"><img src="/assets/brand/floral-mark.png" alt="" width="40" height="40"><span>DeepSprout</span></a>
+      <h1 id="google-title">@ViewData["Title"]</h1>
+      @RenderBody()
+    </section>
+  </main>
+</body>
+</html>

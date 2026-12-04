@@ -1,5 +1,13 @@
 [
   {
+    "path": "terms-of-service",
+    "view": "Public/TermsOfService"
+  },
+  {
+    "path": "privacy-policy",
+    "view": "Public/PrivacyPolicy"
+  },
+  {
     "path": "404.html",
     "view": "Shared/NotFound"
   },

@@ -1,68 +1,317 @@
-/* Login and Register: one calm ivory field, a floating network
-   (floating-network.js) and a single centered card.
-   login.css and experience.css also serve the partner workspace routes, so
-   every rule here is scoped to .auth-centered. */
-
-/* ── Field ─────────────────────────────────────────── */
-html:has(body.auth-centered) { background:#fbfaf5; }
+/* Public login and registration share a quiet canvas and account panel. */
+html:has(body.auth-centered),
 body.auth-centered {
- background:
-  radial-gradient(ellipse 720px 520px at 50% 300px, rgba(198,222,207,.55), rgba(198,222,207,0) 70%),
-  linear-gradient(180deg, #fffefa 0%, #f7f8f2 100%);
+  background: #f7f8f2;
 }
 
-/* ── Layout: brand, card, links in one column ──────── */
-.auth-centered .register-scene.auth-scene { display:flex; justify-content:center; position:relative; padding:64px 16px 96px; }
-.auth-network { position:absolute; inset:0; z-index:0; display:block; pointer-events:none; }
-.auth-centered .register-card.login-card { position:relative; z-index:1; }
-.auth-centered .register-card.login-card { width:100%; max-width:460px; margin:0; padding:40px 40px 32px; border-radius:24px; text-align:center; }
+body.auth-centered {
+  min-width: 0;
+}
 
-/* Brand: centered mark + wordmark at the top of the card. */
-.auth-centered .register-card > .login-brand { display:flex; gap:10px; margin:0 auto 28px; }
-.auth-centered .login-brand img { width:56px; height:56px; }
-.auth-centered .login-brand span { color:var(--reg-ink); font-size:19px; line-height:1; font-weight:600; letter-spacing:-.03em; }
+.auth-centered .register-scene.auth-scene {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-height: 100svh;
+  padding: clamp(24px, 5vh, 56px) 16px;
+}
 
-.auth-centered .register-card h1 { margin:0; font-size:30px; text-align:center; }
-.auth-centered .login-subtitle { margin:8px 0 0; color:var(--reg-muted); font-size:15px; text-align:center; }
-.auth-centered #login-form { margin-top:28px; text-align:left; }
-.auth-centered .password-field { margin-top:18px; }
-.auth-centered .forgot-link { margin-top:10px; color:var(--reg-accent); font-size:14px; }
+.auth-centered .register-card.login-card {
+  width: min(100%, 480px);
+  margin: 0;
+  padding: 36px;
+  border-radius: 20px;
+  box-shadow: 0 8px 28px rgba(18, 38, 31, .05);
+}
 
-/* Register: the same centered header; options and forms stay left-aligned. */
-.auth-centered .entry-kicker { justify-content:center; gap:10px; margin-bottom:14px; }
-.auth-centered .entry-number { width:30px; height:30px; font-size:12px; }
-.auth-centered .entry-steps { margin-left:4px; }
-.auth-centered .register-card .entry-title, .auth-centered .register-card h1 { margin-bottom:10px; font-size:30px; text-align:center; }
-.auth-centered .entry-intro, .auth-centered .register-intro { margin-inline:auto; text-align:center; }
-.auth-centered .entry-back { display:flex; margin:-6px 0 6px; }
-.auth-centered form, .auth-centered .path-options, .auth-centered .partner-paths { text-align:left; }
-.auth-centered .register-preview-note { text-align:center; }
+.auth-centered .register-card > .login-brand {
+  flex-direction: row;
+  gap: 8px;
+  margin: 0 0 24px;
+  color: var(--reg-ink);
+}
 
-/* One primary action in the brand's pine, matching Register. */
-.auth-centered .login-submit:not(.register-submit) { height:54px; gap:12px; margin-top:20px; border-radius:14px; background:var(--reg-pine); box-shadow:0 14px 28px -16px rgba(15,58,47,.6); font-size:16px; font-weight:600; transition:background-color .25s var(--reg-ease),transform .2s var(--reg-ease); }
-.auth-centered .login-submit:hover { background:var(--reg-pine-hover); filter:none; transform:none; }
-.auth-centered .login-submit:active { transform:scale(.99); }
-.auth-centered .login-submit svg { width:20px; height:20px; }
+.auth-centered .login-brand img {
+  width: 40px;
+  height: 40px;
+}
 
-.auth-centered .login-divider { margin-top:26px; }
-.auth-centered .social-options { margin-top:14px; gap:10px; }
-.auth-centered .social-options button:hover { transform:none; }
+.auth-centered .login-brand span {
+  font-size: 18px;
+  letter-spacing: -.03em;
+}
 
-.auth-centered .signup-line { margin:26px 0 0; font-size:14px; }
-.auth-centered .signup-line a { padding-left:4px; font-weight:600; }
-.auth-centered .auth-server-error { margin:0 0 18px; color:#a3312b; font:500 14px/1.5 'DM Sans',sans-serif; }
-.auth-centered .auth-server-error ul { margin:0; padding-left:20px; }
+.auth-centered .register-card h1 {
+  margin: 0;
+  font-size: clamp(28px, 5vw, 34px);
+  font-weight: 700;
+  letter-spacing: -.04em;
+}
 
-/* Admin preview: a secondary demo entry, set apart below a hairline. */
-.auth-centered .admin-demo-entry { gap:4px; margin:24px -40px -32px; padding:16px 40px 18px; border:0; border-top:1px solid var(--reg-line); border-radius:0 0 24px 24px; background:var(--reg-soft); }
-.auth-centered .admin-demo-entry button { min-height:32px; border:0; background:none; color:var(--reg-accent); font-size:13.5px; font-weight:600; }
-.auth-centered .admin-demo-entry button:hover { background:none; text-decoration:underline; }
-.auth-centered .admin-demo-entry small { color:var(--reg-muted); font-size:12px; }
+.auth-centered .login-subtitle,
+.auth-centered .entry-intro {
+  margin: 8px 0 0;
+  color: var(--reg-muted);
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: left;
+}
 
-@media (max-width:560px) {
- .auth-centered .register-scene.auth-scene { padding:56px 16px 48px; }
- .auth-centered .register-card.login-card { padding:28px 20px 24px; }
- .auth-centered .register-card > .login-brand { margin-bottom:22px; }
- .auth-centered .register-card h1, .auth-centered .register-card .entry-title { font-size:26px; }
- .auth-centered .admin-demo-entry { margin:22px -20px -24px; padding:14px 20px 16px; border-radius:0 0 20px 20px; }
+.auth-centered #login-form,
+.auth-centered #register-form,
+.auth-centered .path-options,
+.auth-centered .partner-paths {
+  margin-top: 24px;
+}
+
+.auth-centered .form-field + .form-field {
+  margin-top: 16px;
+}
+
+.auth-centered .form-field label {
+  font-size: 14px;
+}
+
+.auth-centered .input-wrap {
+  margin-top: 6px;
+  border-color: #bdcbc3;
+  border-radius: 8px;
+}
+
+.auth-centered .input-wrap input {
+  padding-inline: 13px;
+  font-size: 16px;
+}
+
+.auth-centered .input-wrap:has(+ .field-error .field-validation-error) {
+  border-color: #ad5550;
+}
+
+.auth-centered .field-hint {
+  margin: 6px 0 0;
+  color: var(--reg-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.auth-centered .agreement {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.auth-centered .agreement input {
+  margin: 1px 0 0;
+}
+
+.auth-centered .field-error:empty,
+.auth-centered .field-error:has(> .field-validation-valid),
+.auth-centered .validation-summary-valid {
+  display: none;
+}
+
+.auth-centered .forgot-link {
+  min-height: 32px;
+  margin-top: 5px;
+  color: var(--reg-accent);
+  font-size: 14px;
+}
+
+.auth-centered .login-submit,
+.auth-centered .entry-continue {
+  justify-content: center;
+  gap: 10px;
+  height: auto;
+  min-height: 50px;
+  margin-top: 16px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--reg-pine);
+  box-shadow: none;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.auth-centered .login-submit:hover,
+.auth-centered .entry-continue:hover {
+  background: var(--reg-pine-hover);
+  box-shadow: none;
+  filter: none;
+  transform: none;
+}
+
+.auth-centered .login-submit svg,
+.auth-centered .entry-continue svg {
+  width: 18px;
+  height: 18px;
+}
+
+.auth-centered .entry-back {
+  margin: -8px 0 8px;
+}
+
+.auth-centered .register-choice-content,
+.auth-centered .register-partner-content,
+.auth-centered .register-form-content {
+  animation: none;
+}
+
+.auth-centered .entry-kicker {
+  display: none;
+}
+
+.auth-centered .path-card {
+  min-height: 84px;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+}
+
+.auth-centered .path-icon {
+  width: 40px;
+  height: 40px;
+}
+
+.auth-centered .path-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.auth-centered .signup-line {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--reg-line);
+  font-size: 14px;
+  text-wrap: balance;
+}
+
+.auth-centered .signup-line a {
+  padding-left: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-centered .auth-server-error {
+  margin: 0 0 16px;
+  color: #a3312b;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.auth-centered .auth-server-error ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.auth-centered .admin-demo-entry {
+  gap: 2px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.auth-centered .admin-demo-entry button {
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--reg-accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.auth-centered .admin-demo-entry button:hover {
+  background: transparent;
+  text-decoration: underline;
+}
+
+.auth-centered .admin-demo-entry small {
+  color: var(--reg-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 480px) {
+  .auth-centered .register-card.login-card {
+    padding: 22px 20px;
+    border-radius: 16px;
+  }
+
+  .auth-centered .register-card > .login-brand {
+    margin-bottom: 18px;
+  }
+}
+
+.auth-centered .verification-note {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--reg-soft);
+  color: var(--reg-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.auth-centered .entry-back {
+  text-decoration: none;
+}
+
+.auth-centered .google-option,
+.auth-centered .google-link-form {
+  margin-top: 16px;
+}
+.auth-centered .google-button {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 1px solid #bdcbc3;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--reg-pine);
+  font-size: 15px;
+  font-weight: 700;
+}
+.auth-centered .google-button:hover {
+  background: var(--reg-soft);
+  border-color: var(--reg-select);
+}
+.auth-centered .verification-note strong {
+  overflow-wrap: anywhere;
+}
+.auth-centered .google-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  color: var(--reg-muted);
+  font-size: 13px;
+}
+.auth-centered .google-divider::before,
+.auth-centered .google-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--reg-line);
+}
+.auth-centered .google-divider + #login-form,
+.auth-centered .google-divider + #register-form {
+  margin-top: 16px;
+}
+.auth-centered .google-email {
+  display: grid;
+  gap: 2px;
+}
+.auth-centered .provider-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+.auth-centered .provider-account .facebook-mark {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  font-size: 24px;
+  line-height: 23px;
+}
+.auth-centered .provider-form {
+  margin-top: 20px;
 }

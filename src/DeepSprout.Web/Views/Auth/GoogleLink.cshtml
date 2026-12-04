@@ -1,0 +1,16 @@
+@{
+  Layout = "~/Views/Auth/_GoogleLayout.cshtml";
+  ViewData["Title"] = "Connect Google sign-in";
+}
+<p class="login-subtitle">Confirm your DeepSprout password, then select the Google account with the same email address.</p>
+<form method="post" action="/account/google/link" class="google-link-form">
+  @Html.AntiForgeryToken()
+  <div class="form-field">
+    <label for="google-link-password">Current password</label>
+    <div class="input-wrap"><input type="password" id="google-link-password" name="password" autocomplete="current-password"
+      maxlength="128" required aria-describedby="google-link-error"></div>
+    <p class="field-error" id="google-link-error" role="alert">@Html.ValidationMessage("password")</p>
+  </div>
+  <button class="login-submit" type="submit">Continue with Google</button>
+</form>
+<p class="signup-line"><a href="/account/profile">Return to Account security</a></p>

@@ -259,6 +259,9 @@ svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-widt
 
 /* --------------------------------------------------------------- focus mode */
 
+html:has(#session-dialog[open]) { overflow: hidden; }
+#session-dialog { overscroll-behavior: contain; }
+#session-dialog .focus-controls { position: sticky; top: 0; z-index: 3; width: 100%; }
 .focus-mode {
   width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border: 0;
   background: radial-gradient(circle at 50% 30%, #1d6b4f, #0d3a2d 70%); color: #fff;
@@ -271,6 +274,7 @@ svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-widt
 .focus-inner h2 { margin-top: 8px; font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 800; letter-spacing: -.04em; }
 #session-description { max-width: 46ch; margin: 10px auto 0; color: #cfe9d6; font-size: 1.08rem; line-height: 1.55; }
 .focus-close { position: fixed; top: 22px; right: 22px; display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid #ffffff33; border-radius: 50%; background: #ffffff12; color: #fff; }
+#session-dialog .focus-controls .focus-close { position: absolute; }
 .focus-close:hover { background: #ffffff24; }
 .focus-ring { position: relative; width: min(70vw, 300px); aspect-ratio: 1; margin: 34px auto 30px; }
 .focus-ring .ring-track { stroke: #ffffff1c; stroke-width: 8; }

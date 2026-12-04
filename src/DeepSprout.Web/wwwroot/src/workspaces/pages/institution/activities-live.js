@@ -73,7 +73,7 @@ async function save(ctx, draft, publish) {
   draft.serverVersion = saved.version;
   draft.savedAt = saved.savedAt;
   if (publish) {
-    const result = await outdoorRequest(path+'/publish','POST',{version:saved.version,reason:draft.revisionReason});
+    const result = await outdoorRequest(path+'/publish','POST',{version:saved.version,reason:draft.revisionReason,organizerResponsibilityConfirmed:draft.organizerResponsibilityConfirmed === true});
     delete ctx.localUI.outdoorBuilder;
     ctx.go('organization/activities/'+id+'?published=1');
     u.toast(result.bookingSupported ? 'Activity published to Explore.' : 'Activity published with online booking unavailable.');

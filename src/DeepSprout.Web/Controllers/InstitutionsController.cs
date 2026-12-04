@@ -16,24 +16,52 @@ namespace DeepSprout.Web.Controllers;
 [Authorize]
 [Route("api/institutions")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvider clock) : ControllerBase
+public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvider clock, InstitutionEvidence evidence) : ControllerBase
 {
-    private const string ApprovalBlocked = "Approval is unavailable until email ownership and Institution evidence can be verified under an approved policy.";
+    private const int UploadRequestLimit = InstitutionEvidence.MaxBytes + 64 * 1024;
+    private const string NotVerified = "Confirm your account email before submitting an Institution application.";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private static readonly string[] Required = ["entityName", "institutionType", "sector", "founded",
-        "registrationNumber", "issuingAuthority", "description", "country", "governorate", "city",
-        "officialEmail", "phone", "representative", "position", "repPhone", "authority"];
-    private static readonly string[] Optional = ["parentBody", "goals", "size", "areasServed", "address", "website", "social"];
-    private static readonly HashSet<string> Audiences = ["Under 12", "12–14", "15–17", "18–24", "25 and older", "Parents & educators"];
-    private static readonly HashSet<string> Types = ["School", "University / college", "Youth center", "Public library",
-        "Non-profit / NGO", "Community center", "Sports club", "Cultural center", "Training center", "Other"];
+    private static readonly string[] Required = ["entityName", "institutionType", "sector", "country", "city",
+        "officialEmail", "phone", "representative", "position"];
+    private static readonly string[] Optional = ["registrationNumber", "issuingAuthority", "response"];
+    private static readonly Dictionary<string, string> Types = new()
+    {
+        ["School"] = "School licence, registration, or proof from an educational authority.",
+        ["University / college"] = "Official registration, accreditation, or equivalent institutional recognition.",
+        ["Youth center"] = "Upload a registration certificate or an official letter from the organization responsible for your center.",
+        ["Public library"] = "Official government, municipal, or operator confirmation.",
+        ["Non-profit / NGO"] = "An official NGO or association registration certificate.",
+        ["Community center"] = "Registration or confirmation from the legally responsible operator.",
+        ["Sports club"] = "Club registration or the relevant licence.",
+        ["Cultural center"] = "Official registration or proof from the operating authority.",
+        ["Training center"] = "Institution registration or the relevant training licence.",
+        ["Other"] = "Official proof that establishes the Institution’s existence for Admin review."
+    };
     private static readonly HashSet<string> Sectors = ["Government / public", "Private", "Non-profit / civil society",
         "Semi-government", "International organization", "Community or volunteer group"];
+    private static readonly Dictionary<string, string> Countries = CultureInfo.GetCultures(CultureTypes.SpecificCultures)
+        .Select(culture => new RegionInfo(culture.Name))
+        .Where(region => region.TwoLetterISORegionName.Length == 2)
+        .GroupBy(region => region.TwoLetterISORegionName)
+        .ToDictionary(group => group.Key, group => group.First().EnglishName);
+
     private IQueryable<VerificationCase> Cases => db.Set<VerificationCase>().Where(row => row.Kind == "Institution");
 
-    public sealed record ApplicationInput(Guid RequestId, Dictionary<string, string?>? Fields, string[]? AudienceAges,
-        bool Declaration, string? ExpectedVersion);
-    public sealed record DecisionInput(string? Decision, string? Reason, string? Version);
+    public sealed record ApplicationInput(Guid RequestId, Dictionary<string, string?>? Fields, bool Declaration, string? ExpectedVersion);
+    public sealed record DecisionInput(string? Decision, string? Reason, string? Version, bool InstitutionConfirmed, bool AuthorityConfirmed);
+    public sealed class UploadInput
+    {
+        public string? Application { get; set; }
+        public IFormFile? Document { get; set; }
+    }
+
+    [HttpGet("application-requirements")]
+    public async Task<IActionResult> Requirements(CancellationToken ct)
+    {
+        if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
+        return Ok(new { types = Types, sectors = Sectors, countries = Countries, maxBytes = InstitutionEvidence.MaxBytes,
+            emailConfirmed = await ConfirmedEmail(actor, ct) });
+    }
     private sealed record Claim(Dictionary<string, string> Fields, string[] AudienceAges, DateTime DeclaredAtUtc);
 
     [HttpGet("applications")]
@@ -54,23 +82,43 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
     }
 
     [HttpPost("applications")]
-    [RequestSizeLimit(49152)]
-    public Task<IActionResult> Submit(ApplicationInput input, CancellationToken ct) => Save(null, input, ct);
-
     [HttpPut("applications/{id:guid}")]
-    [RequestSizeLimit(49152)]
-    public Task<IActionResult> Resubmit(Guid id, ApplicationInput input, CancellationToken ct) => Save(id, input, ct);
-
-    private async Task<IActionResult> Save(Guid? id, ApplicationInput input, CancellationToken ct)
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(UploadRequestLimit)]
+    [RequestFormLimits(MultipartBodyLengthLimit = InstitutionEvidence.MaxBytes, ValueLengthLimit = 24576)]
+    public async Task<IActionResult> Save(Guid? id, [FromForm] UploadInput upload, CancellationToken ct)
     {
         if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
+        if (!await ConfirmedEmail(actor, ct)) return Conflict(NotVerified);
+        ApplicationInput? input;
+        try { input = JsonSerializer.Deserialize<ApplicationInput>(upload.Application ?? "", Json); }
+        catch (JsonException) { return BadRequest("Review the application fields and try again."); }
+        if (input is null) return BadRequest("Review the application fields and try again.");
         var now = PersonalRecords.Now(clock);
         var error = Validate(input, now, out var claim);
         if (error is not null) return BadRequest(error);
+
+        if (id is Guid existingId && !await Cases.AnyAsync(row => row.PublicId == existingId && row.ApplicantPersonId == actor, ct))
+            return NotFound();
+        if (Request.Form.Files.Count > 1 || (upload.Document is null && (!id.HasValue ||
+            !await Cases.AnyAsync(row => row.PublicId == id && row.ApplicantPersonId == actor && row.EvidenceFileId != null, ct))))
+            return BadRequest("Attach one official PDF or Word document.");
+        InstitutionEvidence.StagedFile? staged;
+        try { staged = upload.Document is null ? null : await evidence.Stage(upload.Document, actor, now, ct); }
+        catch (InvalidDataException ex) { return BadRequest(ex.Message); }
+        catch (IOException) { return StatusCode(503, "Evidence storage is temporarily unavailable. Try again."); }
+        catch (UnauthorizedAccessException) { return StatusCode(503, "Evidence storage is temporarily unavailable. Try again."); }
+        using (staged) return await SaveCase(id, actor, input, claim, staged, now, ct);
+    }
+
+    private async Task<IActionResult> SaveCase(Guid? id, long actor, ApplicationInput input, Claim claim,
+        InstitutionEvidence.StagedFile? staged, DateTime now, CancellationToken ct)
+    {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockApplications(ct);
         var person = await LockPerson(actor, ct);
         if (person is not { Status: "Active" }) return Unauthorized();
-        var own = Cases.Where(row => row.ApplicantPersonId == actor);
+        if (!await ConfirmedEmail(actor, ct)) return Conflict(NotVerified);
         var row = id is { } existingId
             ? await LockCase(existingId).SingleOrDefaultAsync(x => x.ApplicantPersonId == actor, ct)
             : null;
@@ -78,7 +126,6 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         if (id.HasValue)
         {
             if (row is null) return NotFound();
-            if (row.Status == "Submitted" && SameClaim(ReadClaim(row), claim)) return Ok(Summary(row));
             if (row.Status != "MoreInfo" || input.ExpectedVersion != Convert.ToBase64String(row.RowVersion))
                 return Conflict("This application changed. Open its current status before editing.");
         }
@@ -91,9 +138,19 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
                     ? Ok(Summary(existing)) : Conflict("This submission reference is already in use.");
         }
         var rowId = row?.Id ?? 0;
-        var candidates = await own.AsNoTracking().Where(x => x.Id != rowId && x.Status != "Rejected").ToListAsync(ct);
-        if (candidates.Any(x => SameInstitution(ReadClaim(x), claim)))
-            return Conflict("An application for this Institution already exists. Open its status to continue.");
+        var country = claim.Fields["country"];
+        var candidates = await (from candidate in Cases.AsNoTracking()
+            join organization in db.Organization.AsNoTracking() on candidate.OrganizationId equals organization.Id
+            where candidate.Id != rowId && candidate.Status != "Rejected" && organization.CountryCode == country &&
+                (candidate.ApplicantPersonId == actor || organization.Status == "Verified" || organization.Status == "Applied")
+            select candidate).ToListAsync(ct);
+        var ownOrganizationId = row?.OrganizationId;
+        if (candidates.Any(candidate => SameInstitution(ReadClaim(candidate), claim)) ||
+            await db.Organization.AnyAsync(existing => existing.Id != ownOrganizationId &&
+                existing.Status == "Verified" && existing.Kind == "Institution" && existing.CountryCode == country &&
+                existing.Name == claim.Fields["entityName"] && existing.HeadquartersCity == claim.Fields["city"], ct))
+            return Conflict("An application for this Institution already exists. Open your application status if you started it.");
+
 
         var org = row is null ? new Organization { Kind = "Institution", Status = "Applied", CreatedAtUtc = now }
             : await db.Set<Organization>().SingleAsync(x => x.Id == row.OrganizationId, ct);
@@ -111,22 +168,40 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
             await db.SaveChangesAsync(ct);
             row = new VerificationCase { PublicId = input.RequestId, Kind = "Institution", OrganizationId = org.Id,
                 ApplicantPersonId = actor, CreatedAtUtc = now };
-            db.Add(row);
         }
         var previousClaim = row.ClaimJson;
+        SecureFile? previousFile = null;
+        if (staged is not null)
+        {
+            previousFile = await FindEvidence(row, ct);
+            if (previousFile is not null)
+            {
+                db.Attach(previousFile);
+                previousFile.Status = "Deleted";
+                previousFile.DeletedAtUtc = now;
+            }
+            db.Add(staged.File);
+            await db.SaveChangesAsync(ct);
+            row.EvidenceFileId = staged.File.Id;
+        }
+        else if (await FindEvidence(row, ct) is not { Status: "Available" })
+            return BadRequest("Attach a replacement document that can be screened.");
         row.Status = "Submitted";
         row.ClaimJson = JsonSerializer.Serialize(claim, Json);
         row.SubmittedAtUtc = now;
         row.DecidedByPersonId = null;
         row.DecidedAtUtc = null;
         row.DecisionReason = null;
+        if (row.Id == 0) db.Add(row);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
         { return Conflict("This submission reference is already in use."); }
         AddAudit(row, actor, "Individual", before, id.HasValue ? "Resubmitted" : "Submitted", null,
             previousClaim, now);
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        await transaction.CommitAsync(CancellationToken.None);
+        if (staged is not null) staged.Committed = true;
+        if (previousFile is not null) evidence.RemoveReplacedFile(previousFile);
         return Ok(Summary(row));
     }
 
@@ -155,8 +230,11 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         if (row is null) return NotFound();
         var person = await db.Set<Person>().AsNoTracking().SingleAsync(x => x.Id == row.ApplicantPersonId, ct);
         var user = await db.Set<ApplicationUser>().AsNoTracking().SingleOrDefaultAsync(x => x.PersonId == person.Id, ct);
+        var verified = user?.EmailConfirmed == true && person.NormalizedEmail == user.NormalizedEmail;
+        var file = await FindEvidence(row, ct);
+        using var available = evidence.Open(file, row.ApplicantPersonId);
         return Ok(new { application = await Detail(row, showAdminNames: true, ct), applicant = new { name = person.DisplayName,
-            person.Status, email = user?.Email, verified = user?.EmailConfirmed == true }, approvalBlocked = ApprovalBlocked });
+            person.Status, email = user?.Email, verified }, approvalBlocked = ApprovalBlock(row, person, verified, available is not null) });
     }
 
     [HttpPost("verification/{id:guid}")]
@@ -167,6 +245,7 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
             string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 1000)
             return BadRequest("Choose a decision and provide a reason of up to 1,000 characters.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockApplications(ct);
         if (await LockPerson(actor, ct) is not { PlatformRole: "Admin", Status: "Active" }) return Forbid();
         var row = await LockCase(id).SingleOrDefaultAsync(ct);
         if (row is null) return NotFound();
@@ -175,7 +254,20 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
             row.Status == input.Decision)
             return Conflict("The application has already changed. Reload it before making a decision.");
 
-        if (input.Decision == "Approved") return Conflict(ApprovalBlocked);
+        if (input.Decision == "Approved")
+        {
+            if (!input.InstitutionConfirmed || !input.AuthorityConfirmed)
+                return BadRequest("Confirm that you verified the Institution and the applicant’s authority.");
+            var applicant = await LockPerson(row.ApplicantPersonId, ct);
+            var verified = await ConfirmedEmail(row.ApplicantPersonId, ct);
+            using var document = evidence.Open(await FindEvidence(row, ct), row.ApplicantPersonId);
+            if (ApprovalBlock(row, applicant, verified, document is not null) is { } block) return Conflict(block);
+            var claim = ReadClaim(row)!;
+            var approved = await Cases.AsNoTracking().Where(item => item.Id != row.Id && item.Status == "Approved")
+                .ToListAsync(ct);
+            if (approved.Any(item => SameInstitution(ReadClaim(item), claim)))
+                return Conflict("This Institution already has a verified record.");
+        }
         var org = await db.Set<Organization>().SingleAsync(x => x.Id == row.OrganizationId, ct);
         if (org.Status != "Applied") return Conflict("This Institution is no longer awaiting verification.");
         var now = PersonalRecords.Now(clock);
@@ -185,11 +277,69 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         row.DecidedAtUtc = now;
         row.DecisionReason = input.Reason.Trim();
         if (row.Status == "Rejected") org.Status = "Closed";
-        AddAudit(row, actor, "Admin", before, "Decision", row.DecisionReason, null, now);
+        if (row.Status == "Approved")
+        {
+            org.Status = "Verified";
+            var member = await db.OrganizationMember.Where(item => item.OrganizationId == org.Id &&
+                item.PersonId == row.ApplicantPersonId).OrderByDescending(item => item.Status == "Active")
+                .ThenByDescending(item => item.Id).FirstOrDefaultAsync(ct);
+            if (member is null)
+            {
+                member = new OrganizationMember { OrganizationId = org.Id, PersonId = row.ApplicantPersonId, CreatedAtUtc = now };
+                db.Add(member);
+            }
+            member.Status = "Active";
+            member.GrantedByPersonId = actor;
+            member.GrantedAtUtc = now;
+            member.RevokedAtUtc = null;
+            member.RevokeReason = null;
+        }
+        var checks = row.Status == "Approved" ? JsonSerializer.Serialize(new { input.InstitutionConfirmed, input.AuthorityConfirmed }, Json) : null;
+        AddAudit(row, actor, "Admin", before, "Decision", row.DecisionReason, checks, now);
+        InAppNotifications.Add(db, row.ApplicantPersonId, InAppNotifications.InstitutionVerification, row.Id,
+            "institution.verification.decision", now, status: row.Status);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Ok(Summary(row));
     }
+
+    [HttpGet("verification/{id:guid}/evidence")]
+    public async Task<IActionResult> DownloadEvidence(Guid id, CancellationToken ct)
+    {
+        if (await PersonalRecords.PlatformAdminId(db, User, ct) is null) return Forbid();
+        var row = await Cases.AsNoTracking().SingleOrDefaultAsync(item => item.PublicId == id, ct);
+        if (row is null) return NotFound();
+        var file = await FindEvidence(row, ct);
+        var stream = evidence.Open(file, row.ApplicantPersonId);
+        if (stream is null) return NotFound("This document is unavailable for review.");
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(stream, "application/octet-stream", InstitutionEvidence.DownloadName(file!));
+    }
+
+    private Task<SecureFile?> FindEvidence(VerificationCase row, CancellationToken ct) =>
+        db.SecureFile.AsNoTracking().SingleOrDefaultAsync(file => file.Id == row.EvidenceFileId &&
+            file.OwnerPersonId == row.ApplicantPersonId && file.Purpose == InstitutionEvidence.Purpose && file.DeletedAtUtc == null, ct);
+
+    private Task<bool> ConfirmedEmail(long personId, CancellationToken ct) =>
+        (from user in db.Set<ApplicationUser>()
+         join person in db.Person on user.PersonId equals person.Id
+         where person.Id == personId && person.Status == "Active" && user.EmailConfirmed &&
+             user.NormalizedEmail != null && user.NormalizedEmail == person.NormalizedEmail
+         select user.Id).AnyAsync(ct);
+
+    private static string? ApprovalBlock(VerificationCase row, Person? applicant, bool verified, bool documentAvailable)
+    {
+        if (row.Status != "Submitted") return "Approval requires a submitted application.";
+        if (applicant?.Status != "Active") return "The applicant account must be active.";
+        if (!verified) return "The applicant must confirm their account email.";
+        if (!documentAvailable) return "Approval requires an available, security-screened document.";
+        return ReadClaim(row) is { } claim && claim.DeclaredAtUtc != default ? null : "The applicant must confirm their authority.";
+    }
+
+    private Task<int> LockApplications(CancellationToken ct) => db.Database.ExecuteSqlRawAsync(
+        "DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = N'DeepSprout.InstitutionVerification', " +
+        "@LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000; " +
+        "IF @result < 0 THROW 51000, 'Institution verification is busy.', 1;", ct);
 
     [HttpGet("mine")]
     [HttpGet("mine/{id:guid}")]
@@ -242,7 +392,12 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
                     person == null ? null : person.DisplayName }).ToListAsync(ct);
         var organizationStatus = await db.Set<Organization>().Where(x => x.Id == row.OrganizationId)
             .Select(x => x.Status).SingleAsync(ct);
-        return new { summary = Summary(row), claim = ReadClaim(row), organizationStatus, history };
+        var file = await FindEvidence(row, ct);
+        using var available = evidence.Open(file, row.ApplicantPersonId);
+        var document = file is null ? null : new { name = InstitutionEvidence.DownloadName(file), file.Bytes,
+            status = available is not null ? "Available" : file.Status == "Quarantined" ? "Quarantined" : "Unavailable",
+            downloadUrl = showAdminNames && available is not null ? $"/api/institutions/verification/{row.PublicId}/evidence" : null };
+        return new { summary = Summary(row), claim = ReadClaim(row), organizationStatus, history, document };
     }
 
     private void AddAudit(VerificationCase row, long actor, string capacity, string? before, string action,
@@ -258,9 +413,16 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         catch (JsonException) { return null; }
     }
 
-    private static bool SameInstitution(Claim? saved, Claim next) => saved is not null &&
-        new[] { "country", "registrationNumber", "issuingAuthority" }.All(key =>
-            string.Equals(saved.Fields.GetValueOrDefault(key), next.Fields[key], StringComparison.OrdinalIgnoreCase));
+    private static bool SameInstitution(Claim? saved, Claim next)
+    {
+        if (saved is null) return false;
+        bool Same(string key) => string.Equals(saved.Fields.GetValueOrDefault(key), next.Fields.GetValueOrDefault(key),
+            StringComparison.OrdinalIgnoreCase);
+        if (!Same("country")) return false;
+        return (Same("entityName") && Same("city")) ||
+            (next.Fields.ContainsKey("registrationNumber") && Same("registrationNumber") &&
+                (!saved.Fields.ContainsKey("issuingAuthority") || !next.Fields.ContainsKey("issuingAuthority") || Same("issuingAuthority")));
+    }
 
     private static bool SameClaim(Claim? saved, Claim next) => saved is not null &&
         saved.Fields.Count == next.Fields.Count && next.Fields.All(field => saved.Fields.GetValueOrDefault(field.Key) == field.Value) &&
@@ -269,14 +431,13 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
     private static string? Validate(ApplicationInput input, DateTime now, out Claim claim)
     {
         var fields = new Dictionary<string, string>();
-        var ages = input.AudienceAges ?? [];
-        claim = new Claim(fields, ages, now);
+        claim = new Claim(fields, [], now);
         if (input.RequestId == Guid.Empty || !input.Declaration || input.Fields is null)
             return "Complete the application and confirm the declaration.";
         foreach (var key in Required.Concat(Optional))
         {
             var value = input.Fields.GetValueOrDefault(key)?.Trim() ?? "";
-            var max = key switch { "description" or "goals" => 2000, "officialEmail" => 254,
+            var max = key switch { "response" => 2000, "officialEmail" => 254,
                 "entityName" or "city" => 120, "phone" or "repPhone" => 40, _ => 200 };
             if (value.Length > max || (Required.Contains(key) && value.Length == 0))
                 return $"Check the {key} field. The maximum is {max} characters.";
@@ -284,20 +445,13 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         }
 
         var country = fields["country"].ToUpperInvariant();
-        if (country.Length != 2 || !CultureInfo.GetCultures(CultureTypes.SpecificCultures)
-            .Any(culture => new RegionInfo(culture.Name).TwoLetterISORegionName == country))
-            return "Enter a two-letter country code, for example JO.";
+        if (!Countries.ContainsKey(country))
+            return "Choose a country.";
         fields["country"] = country;
         if (!MailAddress.TryCreate(fields["officialEmail"], out var email) || email.Address != fields["officialEmail"])
             return "Enter a valid official email.";
-        if (!int.TryParse(fields["founded"], out var year) || year < 1900 || year > now.Year)
-            return "Enter a valid year founded.";
-        if (!Types.Contains(fields["institutionType"]) || !Sectors.Contains(fields["sector"]))
+        if (!Types.ContainsKey(fields["institutionType"]) || !Sectors.Contains(fields["sector"]))
             return "Choose an Institution type and sector.";
-        if (fields["authority"] is not ("head" or "appointed" or "letter" or "delegated") ||
-            ages.Length == 0 || ages.Length > Audiences.Count || ages.Distinct().Count() != ages.Length ||
-            ages.Any(age => !Audiences.Contains(age)))
-            return "Choose a valid Representative authority and at least one audience.";
         return null;
     }
 }

@@ -1,0 +1,176 @@
+/* Partner account and Institution verification pages */
+#app:has(.phase8-auth) {
+  min-height: 100svh;
+  background: #f7f8f2;
+}
+.phase8-auth.auth-wrap {
+  width: min(100%, 856px);
+  margin: auto;
+  padding: 32px clamp(16px, 4vw, 40px) 56px;
+  color: #173c33;
+}
+.phase8-auth .auth-top {
+  margin-bottom: 36px;
+}
+.phase8-auth .auth-intro {
+  max-width: 54ch;
+  margin: 0 0 24px;
+  text-align: left;
+}
+.phase8-auth .auth-intro h1 {
+  font-size: clamp(30px, 5vw, 46px);
+  letter-spacing: -.04em;
+  line-height: 1.12;
+}
+.phase8-auth .phase8-application {
+  padding: clamp(18px, 5vw, 36px);
+  border: 1px solid #dce5db;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 28px #173c330b;
+}
+.phase8-section + .phase8-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #dce5db;
+}
+.phase8-section h2, .phase8-section h3 {
+  margin: 0 0 12px;
+  color: #173c33;
+}
+.phase8-auth .form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+.phase8-upload {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 16px;
+  padding: 14px;
+  border: 1px dashed #adc2b5;
+  border-radius: 10px;
+  background: #f1f6f3;
+}
+.phase8-upload small {
+  color: #456057;
+}
+.phase8-upload input {
+  max-width: 100%;
+}
+.phase8-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 0 12px;
+  line-height: 1.5;
+}
+.phase8-check input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: #123f34;
+}
+.phase8-responsibility {
+  margin: 24px 0 16px;
+  padding: 12px 16px;
+  border: 1px solid #c7d9ce;
+  border-radius: 12px;
+  background: #f1f6f3;
+}
+.phase8-auth :is(dd, h1, .form-error) {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .phase8-auth .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .phase8-auth .auth-top {
+    margin-bottom: 24px;
+  }
+}
+body:has(.phase8-auth) > .skip-link:not(:focus) {
+  top: 0;
+  clip-path: inset(50%);
+}
+.phase8-auth .auth-intro > p {
+  padding-inline: 0;
+  font-size: 15px;
+}
+.phase8-auth > .panel + .panel,
+.phase8-review-grid .panel + .panel {
+  margin-top: 16px;
+}
+.phase8-application .field {
+  margin: 0;
+  color: #173c33;
+  font-size: 14px;
+  font-weight: 600;
+}
+.phase8-application .field :is(input, select, textarea),
+.phase8-application .field .iw-picker-trigger {
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 400;
+}
+.phase8-application .field input:invalid:not(:user-invalid) {
+  border-color: #c7d7ce;
+}
+.phase8-upload input::file-selector-button {
+  margin-inline-end: 8px;
+  padding: 5px 8px;
+  border: 1px solid #c7d7ce;
+  border-radius: 6px;
+  background: #edf5ef;
+  color: #173c33;
+  font: inherit;
+  cursor: pointer;
+}
+.phase8-application .actions {
+  margin-top: 16px;
+}
+.phase8-review-tabs {
+  margin-bottom: 16px;
+}
+.phase8-request-list {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.phase8-request-list .ad-request {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 20px;
+}
+.phase8-request-list h2, .phase8-request-list p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.phase8-request-list h2 a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.phase8-review-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.phase8-admin-review :is(h1, dd) {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .phase8-review-grid,
+  .phase8-request-list .ad-request {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .phase8-review-grid .panel .badge,
+  .phase8-request-list .badge {
+    justify-self: start;
+  }
+  .shell.admin:has(.phase8-admin-review, .phase8-admin-queue) .topbar > .actions :is(.workspace-select, .button.quiet.small) {
+    display: none;
+  }
+}

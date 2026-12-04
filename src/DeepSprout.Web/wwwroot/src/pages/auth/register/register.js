@@ -1,28 +1,33 @@
-import {createFloatingNetwork} from '../shared/floating-network.js';
-import {choiceMarkup,bindChoices} from './experience/entry.js';
+import {bindChoices, pathChoiceMarkup} from './experience/entry.js';
+
 const entry = document.getElementById('register-entry');
-entry.innerHTML = choiceMarkup('../../../../workspaces.html#/auth/account/');
-entry.querySelector('[data-partner-path="organization"]').href = '/workspaces.html?partner=live#/auth/application/organization';
-let world, unbindChoices;
+const formContent = document.querySelector('.register-form-content');
+const choices = document.getElementById('register-choices');
+const partnerUrl = document.getElementById('register-partner-link').href;
+const isPartner = document.body.dataset.partner === 'true';
+const openForm = !formContent.hidden;
+const initialPath = isPartner || location.hash === '#partner' ? 'partner' : 'individual';
+
+choices.innerHTML = pathChoiceMarkup({showKicker: false});
+bindChoices(choices, null, {
+  initial: initialPath,
+  individual: () => { location.hash = 'individual'; },
+  partner: () => { location.assign(partnerUrl); }
+});
+
 function showStep(moveFocus = true) {
-  const step = location.hash.slice(1), individual = step === 'individual' || (!step && document.body.dataset.openForm === 'true'), partner = step === 'partner';
-  entry.hidden = individual;
-  entry.querySelector('.register-choice-content').hidden = partner;
-  entry.querySelector('.register-partner-content').hidden = !partner;
-  document.querySelector('.register-form-content').hidden = !individual;
-  world.setMode(partner ? 'partner' : individual ? 'individual' : entry.querySelector('[aria-pressed=true]').dataset.path);
-  if (moveFocus) (individual ? document.getElementById('register-title') : entry.querySelector(partner ? '.register-partner-content h1' : '.register-choice-content h1')).focus({preventScroll:true});
+  const isForm = isPartner || location.hash === '#individual' || (!location.hash && openForm);
+  entry.hidden = isForm;
+  formContent.hidden = !isForm;
+  if (moveFocus) {
+    const heading = isForm ? document.getElementById('register-title') : choices.querySelector('h1');
+    heading.focus();
+  }
 }
-function mountExperience() {
-  world = createFloatingNetwork(document.getElementById('main'), location.hash === '#partner' ? 'partner' : 'individual');
-  unbindChoices = bindChoices(entry, world, {initial:location.hash==='#partner'?'partner':'individual',individual:()=>{location.hash='individual';},partner:()=>{location.hash='partner';},back:()=>{location.hash='choose';}});
-  showStep(false);
-}
-mountExperience();
-window.addEventListener('hashchange',()=>showStep());
-document.getElementById('change-path').addEventListener('click',()=>{location.hash='choose';});
-window.addEventListener('pagehide',()=>{world.destroy();unbindChoices();clearTimeout(toastTimer);});
-window.addEventListener('pageshow',event=>{if(event.persisted){mountExperience();submitting=false;form.querySelector('[type=submit]').disabled=false;form.removeAttribute('aria-busy');toast.hidden=true;}});
+
+showStep(false);
+window.addEventListener('hashchange', () => showStep());
+window.addEventListener('pageshow', event => { if (event.persisted) showStep(false); });
 
 const form = document.getElementById('register-form');
 const nameInput = document.getElementById('full-name');
@@ -30,14 +35,11 @@ const email = document.getElementById('email');
 const password = document.getElementById('password');
 const confirmation = document.getElementById('confirm-password');
 const terms = document.getElementById('terms');
-const toast = document.getElementById('auth-toast');
-const dialog = document.getElementById('auth-dialog');
-let toastTimer;
 
 const setError = (input, message) => {
   input.setAttribute('aria-invalid', String(Boolean(message)));
   document.getElementById(`${input.id}-error`).textContent = message;
-  if (message) { delete input.dataset.valid; world.signal('invalid'); }
+  if (message) delete input.dataset.valid;
 };
 const validate = () => {
   setError(nameInput, nameInput.value.trim() ? '' : 'Please enter your full name.');
@@ -56,7 +58,6 @@ const validate = () => {
   if (input === password && confirmation.value) confirmation.dataset.valid = String(confirmation.value === password.value);
 }));
 terms.addEventListener('change', () => setError(terms, ''));
-let submitting = false;
 form.addEventListener('submit', event => { if (!validate()) event.preventDefault(); });
 document.querySelectorAll('.password-toggle').forEach(button => button.addEventListener('click', () => {
   const input = document.getElementById(button.getAttribute('aria-controls'));
@@ -66,19 +67,9 @@ document.querySelectorAll('.password-toggle').forEach(button => button.addEventL
   button.setAttribute('aria-label', `${showing ? 'Hide' : 'Show'} ${input === confirmation ? 'confirmation password' : 'password'}`);
   input.focus();
 }));
-const openInfo = (title, message) => {
-  document.getElementById('dialog-title').textContent = title;
-  document.getElementById('dialog-message').textContent = message;
+document.querySelectorAll('[data-legal-dialog]').forEach(link => link.addEventListener('click', event => {
+  const dialog = document.getElementById(link.dataset.legalDialog);
+  if (typeof dialog?.showModal !== 'function' || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
   dialog.showModal();
-};
-document.querySelectorAll('[data-auth-action]').forEach(button => button.addEventListener('click', () => {
-  const provider = button.dataset.authAction;
-  openInfo(`Continue with ${provider}`, `${provider} account creation is not connected yet in this preview.`);
 }));
-document.querySelectorAll('[data-auth-info]').forEach(button => button.addEventListener('click', () => {
-  const label = button.dataset.authInfo;
-  openInfo(label, `${label} information is not available in this client preview yet.`);
-}));
-dialog.querySelector('.dialog-close').addEventListener('click', () => dialog.close());
-dialog.querySelector('.dialog-done').addEventListener('click', () => dialog.close());
-dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
