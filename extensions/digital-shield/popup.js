@@ -1,8 +1,23 @@
 const send=command=>chrome.runtime.sendMessage({protocol:1,id:crypto.randomUUID(),command});
+const $=id=>document.getElementById(id);
 send('popup').then(r=>{
- document.getElementById('status').textContent=r.ok?`Installed · v${r.info.version} · ${r.personId?'Connected to '+r.personId:'Not connected'}`:r.error;
- document.getElementById('capability-status').textContent=r.error|| (r.protection?`Protection ${r.protection.status} · ${r.protection.domains.join(', ')} · expiry ${new Date(r.protection.expiresAt).toLocaleTimeString()}`:'No active protection session.');
- document.getElementById('popup-observation').textContent=r.reminder?.enabled?`Shared reminder enabled · ${r.reminder.thresholdSeconds} seconds · ${r.period?.observedSeconds>0?r.period.observedSeconds.toFixed(1)+' eligible seconds observed · '+r.period.reminderState:'No browser usage data available.'}`:'Usage observation disabled / not configured.';
- document.getElementById('popup-sync').textContent=r.syncPending?'Sync Pending · local records retained until DeepSprout acknowledges them.':'Last returned records acknowledged, or no account paired.';
-});
-document.getElementById('code').onclick=async()=>{const r=await send('code');document.getElementById('pairing').value=r.code||'';document.getElementById('message').textContent=r.ok?'Code expires in five minutes and can be used once.':r.error;};
+ if(!r.ok){$('status').textContent=r.error;return;}
+ $('status').textContent=`Installed · v${r.info.version} · ${r.personId?'Connected':'Not connected yet'}`;
+ $('status').classList.toggle('is-connected',!!r.personId);
+ $('open-shield').href=r.appOrigin+'/src/pages/member/shield/shield.html';
+ $('capability-status').textContent=r.error||(r.protection?`Protection ${r.protection.status} · ${r.protection.domains.join(', ')} · ends ${new Date(r.protection.expiresAt).toLocaleTimeString()}`:'No active protection session.');
+ $('popup-observation').textContent=r.reminder?.enabled?`Shared reminder on · ${r.reminder.thresholdSeconds>=60?Math.round(r.reminder.thresholdSeconds/60)+' min':r.reminder.thresholdSeconds+' s'} · ${r.period?.observedSeconds>0?(r.period.observedSeconds/60).toFixed(1)+' eligible minutes today':'no usage observed today'}`:'Usage reminder off.';
+ $('popup-sync').textContent=r.syncPending?'Waiting for DeepSprout to save the latest records.':'';
+}).catch(e=>{$('status').textContent=e.message;});
+$('code').onclick=async()=>{
+ const r=await send('code');
+ $('pairing').value=r.code||'';$('copy').disabled=!r.code;
+ $('message').textContent=r.ok?'Code expires in five minutes and can be used once.':r.error;
+ if(r.code)$('pairing').select();
+};
+$('copy').onclick=async()=>{
+ const input=$('pairing');
+ try{await navigator.clipboard.writeText(input.value);}
+ catch{input.select();document.execCommand('copy');}
+ $('copy').textContent='Copied';setTimeout(()=>{$('copy').textContent='Copy';},1600);
+};

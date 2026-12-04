@@ -1,4 +1,4 @@
-import {VERSION, POLICY, appURL, isPerson, envelope,siteOf} from './policy.js';
+import {VERSION, POLICY, APP_ORIGIN, appURL, isPerson, envelope,siteOf} from './policy.js';
 import {protectionInput,rulesFor,expiryReason} from './protection.js';
 import {reminderInput,localPeriod,newPeriod,eligibleSeconds,contextEligible} from './observation.js';
 import {recordVerification,nextVerificationBatch} from './verification.js';
@@ -43,7 +43,8 @@ async function reconcile(s) {
         clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>serial(async()=>{const next=await read();await reconcile(next);await save(next);}),Math.max(1,Math.min(p.expiresAt-now,mono.end-performance.now())));
       }
     }
-    if(p?.status!=='Failed')s.error=null;
+    // A failed session stays recorded as Failed; its warning clears once Chrome grants the site access again.
+    if(p?.status!=='Failed'||await chrome.permissions.contains({origins:p.domains.map(d=>`*://*.${d}/*`)}))s.error=null;
   }catch(e){s.error='Rule or Permission Failure: '+e.message;if(p?.status==='Active'){p.status='Failed';history(s,p.personId,'Failed',s.error);}try{await installRules(null);}catch{} }
 }
 function authenticate(s,m,sender) {
@@ -100,7 +101,7 @@ async function handle(m,sender) {
     if(!sender.tab||!siteOf(sender.url)||sender.frameId!==0)throw new Error('Observation context denied.');
     return observe(await read(),sender);
   }
-  if (!internal && !appURL(sender.url)) throw new Error('Origin denied. Use the documented local DeepSprout address.');
+  if (!internal && !appURL(sender.url)) throw new Error('Origin denied. Open Digital Shield at '+APP_ORIGIN+'.');
   const s=await read();
   await reconcile(s);await save(s);
   const currentOwner=s.binding&&s.owners[s.binding.personId];
@@ -109,7 +110,7 @@ async function handle(m,sender) {
     if((currentOwner.observationError||null)!==observationError){currentOwner.observationError=observationError;s.sequence++;await save(s);}
   }
   if (m.command==='hello') return {info:publicInfo()};
-  if (internal && m.command==='popup') return {info:publicInfo(),personId:s.binding?.personId||null,error:s.error||currentOwner?.observationError,protection:s.protection||null,reminder:currentOwner?.reminder||null,period:currentOwner?.periods.find(p=>p.key===localPeriod().key)||null,syncPending:!!currentOwner&&currentOwner.acknowledged<s.sequence};
+  if (internal && m.command==='popup') return {info:publicInfo(),personId:s.binding?.personId||null,appOrigin:s.binding?.origin||APP_ORIGIN,error:s.error||currentOwner?.observationError,protection:s.protection||null,reminder:currentOwner?.reminder||null,period:currentOwner?.periods.find(p=>p.key===localPeriod().key)||null,syncPending:!!currentOwner&&currentOwner.acknowledged<s.sequence};
   if (internal && m.command==='code') {s.pairing={code:random(),expiresAt:Date.now()+300000};await save(s);return {code:s.pairing.code,expiresAt:s.pairing.expiresAt};}
   if(internal&&['notice','continue','return'].includes(m.command)){
     const {owner,p}=notice(s,sender);

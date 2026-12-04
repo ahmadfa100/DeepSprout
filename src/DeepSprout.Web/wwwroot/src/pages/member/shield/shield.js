@@ -171,9 +171,16 @@
    render();
   }catch{}
  }
- $('connect-form').onsubmit=e=>{
+ // Codes are pasted from the popup; drop stray spaces and capitals before the pattern check.
+ $('pairing-code').addEventListener('input',e=>{const clean=e.target.value.replace(/\s+/g,'').toLowerCase();if(clean!==e.target.value)e.target.value=clean;});
+ let pairing=false;
+ $('connect-form').onsubmit=async e=>{
   e.preventDefault();
-  run('bridge-message',()=>bridge.pair($('pairing-code').value,!!verification&&$('shield-verification-consent').checked));
+  const button=$('connect-button');if(button.disabled)return;
+  button.disabled=true;button.textContent='Connecting…';pairing=true;$('pair-message').textContent='';
+  try{await bridge.pair($('pairing-code').value,!!verification&&$('shield-verification-consent').checked);$('pairing-code').value='';}
+  catch(error){$('pair-message').textContent=error.message;}
+  finally{pairing=false;button.disabled=false;button.textContent='Connect';render();}
  };
  $('refresh-status').onclick=()=>bridge.refresh();
  $('disconnect-extension').onclick=()=>run('bridge-message',()=>bridge.command('disconnect'));
@@ -185,10 +192,92 @@
  let populated=null,protectionPopulated=null,lastLiveDomains='',lastState='';
  const thresholdLabel=seconds=>seconds<60?`${seconds} sec (short demo interval)`:`${seconds/60} min`;
  const names=domains=>domains.map(d=>SITE[d]||d).join(', ');
- const TONE={'Not Installed':'idle','Unsupported Browser':'error','Installed but Not Connected':'pending','Disconnected':'pending','Sync Pending':'pending','Connected':'ok','Reminder Active':'ok','Protection Expired':'ok','Protection Active':'live','Rule or Permission Failure':'error'};
- const STEP={'Not Installed':'install','Unsupported Browser':'install','Installed but Not Connected':'pair','Disconnected':'pair'};
- const DETAIL={'Not Installed':'Add the DeepSprout Shield extension to Chrome to start.','Unsupported Browser':'Digital Shield works in Chrome 120 or newer on a computer.','Installed but Not Connected':'The extension is installed. Paste a pairing code from its popup to connect.','Disconnected':'The extension stopped answering. Reload it, then refresh or pair again.','Sync Pending':'The extension replied, but your journal has not saved it yet. Refresh to retry.','Rule or Permission Failure':'Chrome refused the blocking rules. Check the extension’s site access, then try again.'};
+ // Every label comes from a fresh extension reply (or its absence); nothing here is read from a saved flag.
+ const LABEL={'Checking':'Checking for DeepSprout Shield…','Not Detected':'Extension not detected','Unsupported Browser':'Use Chrome on a computer','Installed but Not Connected':'Extension detected','Pairing Needed':'Extension detected · not connected','Disconnected':'Connection interrupted','Account Changed':'Account changed','Sync Pending':'Connected · saving','Connected':'Connected','Protection Expired':'Connected','Reminder Active':'Reminder active','Protection Active':'Protection active','Rule or Permission Failure':'Site access needed'};
+ const TONE={'Checking':'idle','Not Detected':'idle','Unsupported Browser':'error','Installed but Not Connected':'pending','Pairing Needed':'pending','Disconnected':'error','Account Changed':'pending','Sync Pending':'pending','Connected':'ok','Reminder Active':'ok','Protection Expired':'ok','Protection Active':'live','Rule or Permission Failure':'error'};
+ const DETAIL={'Checking':'Looking for the extension in this browser.','Not Detected':'Make sure DeepSprout Shield is enabled in Chrome, then reload the extension and this page.','Unsupported Browser':'DeepSprout Shield runs in Chrome 120 or newer on a computer. Phones and other browsers can’t use it.','Installed but Not Connected':'DeepSprout Shield answered from this browser. Connect it to your account to start.','Pairing Needed':'The extension answered, but it is no longer connected to this account. Create a new code to reconnect.','Disconnected':'The extension stopped answering this page.','Account Changed':'A different account is signed in now. Reload this page, then connect again.','Sync Pending':'The extension replied, but this browser has not saved it yet. Refresh to retry.','Rule or Permission Failure':'Chrome refused the site access the extension needs. Check its Site access setting, then refresh.'};
+ const MODE={'Checking':'checking','Not Detected':'missing','Unsupported Browser':'unsupported','Installed but Not Connected':'detected','Pairing Needed':'detected','Disconnected':'interrupted','Account Changed':'interrupted'};
+ const DUPLICATE='Two copies of DeepSprout Shield are switched on in Chrome. Remove the older copy in chrome://extensions so only one answers.';
+
+ /* ── Installation wizard ──────────────────────────────────── */
+ const wizard=$('shield-wizard'),shell=$('shield-wizard-shell'),install=$('shield-install');
+ const panels=[...wizard.querySelectorAll('[data-panel]')],jumps=[...wizard.querySelectorAll('[data-goto]')];
+ let step=1,mode=null,justPaired=false;
+ function showStep(next,focus){
+  const v=bridge.view();
+  // Step 6 is the confirmed result, so it opens only after the extension confirms pairing.
+  step=Math.max(1,Math.min(v.connected?6:5,next));
+  wizard.dataset.step=String(step);
+  panels.forEach(panel=>{panel.hidden=Number(panel.dataset.panel)!==step;});
+  const done=v.connected?5:v.installed&&mode==='detected'?4:0;
+  jumps.forEach(button=>{
+   const n=Number(button.dataset.goto);
+   button.closest('li').className=n===step?'is-current':n<=done?'is-done':'';
+   if(n===step)button.setAttribute('aria-current','step');else button.removeAttribute('aria-current');
+   button.disabled=n===6&&!v.connected;
+  });
+  $('wizard-back').disabled=step===1;
+  $('wizard-next').hidden=step===6;
+  $('wizard-next').disabled=step===5&&!v.connected;
+  const hint=$('wizard-hint');hint.replaceChildren();
+  if(step===5&&!v.connected){
+   if(mode==='missing'){const reload=document.createElement('button');reload.type='button';reload.className='sh-link';reload.dataset.reloadPage='';reload.textContent='Reload this page';hint.append('Just loaded the extension? ',reload,' so Chrome can connect it.');}
+   else hint.textContent='Connect your account to finish.';
+  }
+  $('wizard-announce').textContent=`Step ${step} of 6`;
+  if(focus)panels[step-1].querySelector('h3').focus();
+ }
+ jumps.forEach(button=>button.addEventListener('click',()=>showStep(Number(button.dataset.goto),true)));
+ $('wizard-back').onclick=()=>showStep(step-1,true);
+ $('wizard-next').onclick=()=>showStep(step+1,true);
+ function finishWizard(){if(!justPaired)return;justPaired=false;shell.dataset.guided='false';shell.open=false;$('shield-connected').hidden=mode!=='connected';showStep(1,false);}
+ document.addEventListener('click',async e=>{
+  const jump=e.target.closest('[data-jump]');
+  if(jump){e.preventDefault();finishWizard();const card=$(jump.dataset.jump);card.scrollIntoView({behavior:still.matches?'auto':'smooth',block:'start'});card.querySelector('h2').setAttribute('tabindex','-1');card.querySelector('h2').focus({preventScroll:true});return;}
+  if(e.target.closest('[data-reload-page]')){location.reload();return;}
+  if(e.target.closest('[data-refresh]')){bridge.refresh();return;}
+  const copy=e.target.closest('[data-copy]');if(!copy)return;
+  const text=[...copy.childNodes].find(node=>node.nodeType===3&&node.nodeValue.trim());
+  try{await navigator.clipboard.writeText(copy.dataset.copy);text.nodeValue='Copied';}
+  catch{const range=document.createRange();range.selectNodeContents(copy.previousElementSibling||copy);getSelection().removeAllRanges();getSelection().addRange(range);text.nodeValue='Press Ctrl+C to copy';}
+  clearTimeout(copy.reset);copy.reset=setTimeout(()=>{text.nodeValue='Copy address';},1800);
+ });
+ function applyMode(v){
+  const next=v.connected?'connected':MODE[v.state]||'missing';
+  if(next===mode)return;
+  const previous=mode;mode=next;install.dataset.mode=mode;
+  if(mode!=='connected')justPaired=false;
+  if(mode==='connected'&&(pairing||previous==='detected'))justPaired=true;
+  $('shield-connected').hidden=mode!=='connected'||justPaired;
+  $('shield-get').hidden=mode!=='missing'&&mode!=='unsupported';
+  $('shield-detected').hidden=mode!=='detected';
+  $('shield-interrupted').hidden=mode!=='interrupted';
+  shell.hidden=mode==='checking';$('shield-troubleshooting').hidden=mode==='checking';
+  // Guided modes keep the steps open; afterwards they fold into "Need help reinstalling?".
+  const guided=mode==='missing'||mode==='detected'||justPaired;
+  shell.dataset.guided=String(guided);shell.open=guided;
+  showStep(mode==='connected'?justPaired?6:1:mode==='detected'?5:mode==='missing'&&previous!=='checking'?step:1,justPaired);
+ }
+ shell.addEventListener('toggle',()=>{if(shell.dataset.guided==='true'&&!shell.open)shell.open=true;});
+ function renderConnection(v,s){
+  applyMode(v);
+  const interrupted=$('shield-interrupted');
+  interrupted.querySelector('h2').textContent=v.state==='Account Changed'?'Your account changed':'The extension stopped answering';
+  interrupted.querySelector('.sh-mini-steps').hidden=v.state==='Account Changed';
+  interrupted.querySelector('.sh-fine').textContent=v.state==='Account Changed'?'Reload this page to continue with the account that is signed in now, then connect DeepSprout Shield again.':'This usually happens after DeepSprout Shield is reloaded, turned off or removed while this page is open. Nothing on this page has been changed.';
+  $('detected-detail').textContent=v.state==='Pairing Needed'?'The extension is installed, but it is no longer connected to this account. Create a new pairing code to reconnect.':`DeepSprout Shield ${v.info?.version||''} is installed in this browser. Connect it to your account to start using it.`.replace('  ',' ');
+  if(v.connected){
+   $('connected-detail').textContent=`Extension ${v.info?.version||''} · ${v.info?.scope||''}${s?.connectedAt?' · connected '+new Date(s.connectedAt).toLocaleDateString():''}`;
+   const active=s?.protection?.status==='Active',r=s?.reminder;
+   $('chip-protection').dataset.on=String(active);
+   $('chip-protection').textContent=s?.error?'Site access needed':active?`Focus session on · until ${new Date(s.protection.expiresAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`:'Focus session off';
+   $('chip-reminder').dataset.on=String(!!r?.enabled);
+   $('chip-reminder').textContent=r?.enabled?`Reminder on · ${thresholdLabel(r.thresholdSeconds)} across ${names(r.domains)}`:'Reminder off';
+   $('wizard-done-detail').textContent=`DeepSprout Shield ${v.info?.version||''} confirmed the connection to your account. Choose what to do first.`;
+  }
+ }
  function render(){const v=bridge.view(),s=v.snapshot;
+  renderConnection(v,s);
   $('shield-verification-choice').hidden=!verification||v.connected;
   if(verification){
    $('server-shield-status').textContent=verificationActionError||v.verificationStatus||'Disposable server verification is available. An explicit choice is required to send new observations.';
@@ -197,12 +286,13 @@
     if(/paired|revoked|connected/i.test(lastVerificationStatus||''))loadVerification();
    }
   }else $('server-shield-status').textContent=policyMessage;
-  $('connection-state').textContent=v.state;
-  const box=$('shield-status');box.dataset.state=TONE[v.state]||'idle';box.dataset.step=v.connected?'use':(STEP[v.state]||'install');
+  $('connection-state').textContent=LABEL[v.state]||v.state;
+  const box=$('shield-status');box.dataset.state=TONE[v.state]||'idle';
   if(lastState!==v.state){lastState=v.state;box.classList.remove('is-changed');void box.offsetWidth;box.classList.add('is-changed');}
-  $('connection-detail').textContent=v.info?`Extension ${v.info.version} · ${v.info.scope}`:DETAIL[v.state]||'Use Chrome 120+ and the installation guide. Status comes from an actual extension reply.';
-  $('shield-setup').hidden=v.connected;$('disconnect-extension').hidden=!v.connected;
-  $('bridge-message').textContent=v.error||'';$('bridge-message').classList.toggle('is-quiet',v.state==='Not Installed');
+  $('connection-detail').textContent=v.connected&&v.state!=='Rule or Permission Failure'&&v.state!=='Sync Pending'?`Extension ${v.info.version} · ${v.info.scope}`:DETAIL[v.state]||'';
+  $('disconnect-extension').hidden=!v.connected;
+  // Raw extension errors appear only where they explain an interruption; detection states use the plain wording above.
+  $('bridge-message').textContent=v.duplicate?DUPLICATE:['Disconnected','Sync Pending','Rule or Permission Failure'].includes(v.state)?v.error||'':'';
   $('disconnect-extension').disabled=!v.connected;
   syncButtons();
   $('stop-protection').disabled=!v.connected||s?.protection?.status!=='Active';$('stop-protection').hidden=$('stop-protection').disabled;
@@ -211,6 +301,8 @@
   const seconds=s?.protection?.status==='Active'?Math.max(0,Math.ceil((s.protection.expiresAt-Date.now())/1000)):null;
   $('protection-countdown').textContent=seconds===null?'':`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
   $('protection-live-phase').textContent=seconds?'remaining':'Awaiting extension confirmation';
+  // At zero, ask the extension straight away instead of waiting for the next 10-second check.
+  if(seconds===0)bridge.refresh();
   // The live panel appears only after the extension itself reports an Active session.
   const active=s?.protection?.status==='Active';$('protection-live').hidden=!active;$('protection-card').classList.toggle('is-live',active);$('protection-form').hidden=active;
   if(active){

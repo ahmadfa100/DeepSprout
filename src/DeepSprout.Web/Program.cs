@@ -41,6 +41,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<VerificationEmail>();
 builder.Services.AddSingleton<InstitutionEvidence>();
+builder.Services.AddSingleton<ShieldExtensionPackage>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

@@ -1,6 +1,9 @@
 /* Isolated-world relay. No privileged external runtime listener or guessed extension ID. */
 (() => {
-  if (window.top !== window || !['http://127.0.0.1:8897', 'http://localhost:8897'].includes(location.origin)) return;
+  // Same exact origins as ORIGINS in policy.js. Manifest match patterns cannot restrict ports.
+  if (window.top !== window || !['https://localhost:7443', 'http://127.0.0.1:8897', 'http://localhost:8897'].includes(location.origin)) return;
+  // Lets the page notice two enabled copies of the extension answering the same request.
+  const instance = crypto.randomUUID();
   const commands = new Set(['hello', 'pair', 'status', 'ack', 'disconnect', 'protect', 'stop', 'reminder']);
   let active = 0;
   let verification = Promise.resolve();
@@ -76,7 +79,7 @@
     try { response = await chrome.runtime.sendMessage(m); }
     catch { response = {ok:false,error:'Extension disconnected. Reload the extension, then reload this page.'}; }
     finally { active--; }
-    window.postMessage({channel:'deepsprout-shield-response', protocol:1, id:m.id, ...response}, location.origin);
+    window.postMessage({channel:'deepsprout-shield-response', protocol:1, id:m.id, ...response, bridge:instance}, location.origin);
     if (response.ok && (m.verificationConsent === true && m.command === 'pair' || response.snapshot?.verification)) {
       verification = verification.then(async () => {
         const status = await verify(m,response);

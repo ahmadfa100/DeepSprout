@@ -1,6 +1,9 @@
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 export const POLICY = 'active-domain-1';
-export const ORIGINS = ['http://127.0.0.1:8897', 'http://localhost:8897'];
+// Exact DeepSprout origins. https://localhost:7443 is the DeepSprout.Web launch profile; the two
+// loopback 8897 origins remain for the existing native integration suite. Keep bridge.js in sync.
+export const ORIGINS = ['https://localhost:7443', 'http://127.0.0.1:8897', 'http://localhost:8897'];
+export const APP_ORIGIN = ORIGINS[0];
 export const SITES = ['instagram.com', 'youtube.com', 'tiktok.com', 'facebook.com', 'x.com', 'reddit.com', 'snapchat.com', 'netflix.com', 'twitch.tv', 'pinterest.com'];
 export const isPerson = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,119}$/.test(value) && value !== 'preview';
 export function appURL(value) {

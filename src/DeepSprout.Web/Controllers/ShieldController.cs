@@ -106,7 +106,7 @@ public sealed class ShieldController(DeepSproutV5DbContext db, IAntiforgery anti
             var credentialHash = Hash(input.Credential);
             if (input.InstallationId == Guid.Empty || pending is null || input.InstallationId != pending.InstallationId ||
                 now >= pending.ExpiresAtUtc || !Matches(input.Challenge, pending.Hash) || credentialHash is null ||
-                Matches(input.Credential, pending.Hash) || input.ExtensionVersion is not "0.1.0")
+                Matches(input.Credential, pending.Hash) || input.ExtensionVersion is not ("0.1.0" or "0.2.0"))
                 return BadRequest("Pairing was denied. Request a new code.");
 
             if (await db.Set<ExtensionInstallation>().AnyAsync(row => row.InstallationPublicId == input.InstallationId, ct))

@@ -1256,7 +1256,7 @@
       const full = { ...event, on: event.on || todayKey, at: personalInstant().toISOString() };
       if(full.type==='shield.sync'){
         const s=full.snapshot;
-        if(!s||s.personId!==subject||subject==='preview'||!access.person()?.individual||!Number.isSafeInteger(s.sequence)||s.sequence<0||!(/^[a-f0-9]{32}$/).test(s.installationId||'')||s.version!=='0.1.0'||s.policy!=='active-domain-1'||!Number.isFinite(s.observedAt)||Math.abs(Date.now()-s.observedAt)>120000||!Array.isArray(s.periods)||s.periods.length>62||!Array.isArray(s.history)||s.history.length>120||JSON.stringify(s).length>180000)throw new Error('Invalid Person-bound extension evidence.');
+        if(!s||s.personId!==subject||subject==='preview'||!access.person()?.individual||!Number.isSafeInteger(s.sequence)||s.sequence<0||!(/^[a-f0-9]{32}$/).test(s.installationId||'')||!['0.1.0','0.2.0'].includes(s.version)||s.policy!=='active-domain-1'||!Number.isFinite(s.observedAt)||Math.abs(Date.now()-s.observedAt)>120000||!Array.isArray(s.periods)||s.periods.length>62||!Array.isArray(s.history)||s.history.length>120||JSON.stringify(s).length>180000)throw new Error('Invalid Person-bound extension evidence.');
         // Match the domains already offered by the Shield picker and Chrome extension.
         const hosts=['instagram.com','youtube.com','tiktok.com','facebook.com','x.com','reddit.com','snapchat.com','netflix.com','twitch.tv','pinterest.com'];
         const validHosts=value=>Array.isArray(value)&&value.length>0&&value.length<=hosts.length&&new Set(value).size===value.length&&value.every(d=>hosts.includes(d));

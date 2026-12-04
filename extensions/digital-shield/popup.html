@@ -1,1 +1,15 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>DeepSprout Shield</title><link rel="stylesheet" href="popup.css"><script src="popup.js" defer></script></head><body><main><p class="eyebrow">DeepSprout · Optional browser support</p><h1>Digital Shield</h1><p id="status" role="status">Checking extension…</p><p id="capability-status"></p><p id="popup-observation"></p><p id="popup-sync"></p><p>Pair only with your own Individual account. A new pairing makes that Person the active owner in this browser profile and explicitly ends a different owner’s active protection.</p><button id="code">Create a 5-minute pairing code</button><label for="pairing">Copy into DeepSprout’s Connect form</label><input id="pairing" readonly aria-label="Pairing code"><p id="message" role="status"></p><a href="http://127.0.0.1:8897/src/pages/member/shield/shield.html" target="_blank" rel="noopener">Open Digital Shield</a><p class="small">Whole-site protection and one shared usage reminder. No mobile app coverage, Reels-only tracking or uninstall protection. Incognito is unsupported.</p></main></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>DeepSprout Shield</title><link rel="stylesheet" href="popup.css"><script src="popup.js" defer></script></head><body><main>
+<header class="brand"><img src="icons/icon-48.png" alt="" width="40" height="40"><div><p class="eyebrow">DeepSprout · Browser support</p><h1>Digital Shield</h1></div></header>
+<p id="status" class="status" role="status">Checking extension…</p>
+<section class="pair" aria-labelledby="pair-title">
+<h2 id="pair-title">Connect your account</h2>
+<p class="hint">Create a code, then paste it into <strong>Connect your account</strong> on DeepSprout’s Digital Shield page.</p>
+<button id="code" type="button">Create a 5-minute pairing code</button>
+<label for="pairing">Pairing code</label>
+<div class="code-row"><input id="pairing" readonly placeholder="Your code appears here" spellcheck="false"><button id="copy" type="button" class="secondary" disabled>Copy</button></div>
+<p id="message" role="status"></p>
+</section>
+<section class="now" aria-label="Current status"><p id="capability-status"></p><p id="popup-observation"></p><p id="popup-sync"></p></section>
+<a id="open-shield" class="open" href="https://localhost:7443/src/pages/member/shield/shield.html" target="_blank" rel="noopener">Open Digital Shield</a>
+<details><summary>About pairing and limits</summary><p>Pair only with your own Individual account. A new pairing makes that Person the active owner in this browser profile and explicitly ends a different owner’s active protection.</p><p class="small">Whole-site protection and one shared usage reminder. No mobile app coverage, Reels-only tracking or uninstall protection. Incognito is unsupported.</p></details>
+</main></body></html>

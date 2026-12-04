@@ -6314,7 +6314,7 @@ test('Shield verification pairing binds a short-lived one-use challenge and hash
   await sql(`UPDATE personal.IndividualProfile
     SET ShieldSettingsJson=JSON_MODIFY(ShieldSettingsJson,'$.verificationChallenge.ExpiresAtUtc','2000-01-01T00:00:00')
     WHERE PersonId=(SELECT Id FROM iam.Person WHERE NormalizedEmail=N'SHIELD-PAIR-OWNER@EXAMPLE.TEST')`);
-  const pair = challenge => ({installationId,challenge,credential,extensionVersion:'0.1.0'});
+  const pair = challenge => ({installationId,challenge,credential,extensionVersion:'0.2.0'});
   assert.equal((await write('/pair',pair(expired.challenge))).status,400);
   const {challenge} = await saved(await write('/challenge',request));
   assert.equal((await command(other,otherState.requestToken,shieldApi+'/pair',pair(challenge))).status,400);
@@ -6470,7 +6470,7 @@ test('Shield native Chrome pairs a real Individual, enforces protection, and ret
     page.setDefaultTimeout(12000);
     await page.goto(loopback+'/src/pages/member/shield/shield.html');
     await page.locator('#shield-verification-consent').waitFor();
-    await page.getByText('Installed but Not Connected',{exact:true}).waitFor();
+    await page.locator('#connection-state',{hasText:/^Extension detected$/}).waitFor();
     const popup = await context.newPage();
     await popup.goto(new URL('popup.html',worker.url()).href);
     await popup.locator('#code').click();
@@ -6489,7 +6489,7 @@ test('Shield native Chrome pairs a real Individual, enforces protection, and ret
     const readUsage = async () => (await (await context.request.get(loopback+shieldApi+'/usage')).json()).observations;
     assert.deepEqual(await readUsage(),[]);
     await commandShield('protect',{domains:['reddit.com'],durationSeconds:45});
-    await page.getByText('Protection Active',{exact:true}).waitFor();
+    await page.locator('#connection-state',{hasText:/^Protection active$/}).waitFor();
     const blocked = await context.newPage();
     await assert.rejects(()=>blocked.goto(site('reddit.com')),/ERR_BLOCKED_BY_CLIENT/);
     await blocked.close();
@@ -6569,7 +6569,7 @@ test('Shield native Chrome pairs a real Individual, enforces protection, and ret
     await chromeSettings.close();
     assert.equal(await worker.evaluate(()=>chrome.permissions.contains({origins:['*://*.reddit.com/*']})),false);
     await commandShield('protect',{domains:['reddit.com'],durationSeconds:30});
-    await page.getByText('Rule or Permission Failure',{exact:true}).waitFor();
+    await page.locator('#connection-state',{hasText:/^Site access needed$/}).waitFor();
     assert.deepEqual(await rules(),[]);
     await page.goto(loopback+'/src/pages/member/insights/insights.html#usage');
     const evidence = page.locator('#shield-sql-evidence');

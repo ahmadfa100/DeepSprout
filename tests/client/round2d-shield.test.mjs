@@ -28,3 +28,27 @@ test('2D-3 local timezone/day boundaries create distinct neutral reminder period
 const period=()=>{const now=Date.now(),p=newPeriod(now);return {...p,seconds:{'instagram.com':3,'youtube.com':4},observedSeconds:7,samples:7,gaps:2,firstObservation:now-10000,lastObservation:now,configVersions:['c'.repeat(32)]};};
 test('2D-3 browser projection excludes seeded/no-data/zero-coverage periods and retains honest local source and no comparisons',async()=>{const f=fixture();dispatch('demo.signin',{personId:'p-ahmad'});const a=await page(f.storage).DeepSproutAccount.load();assert.equal(a.browserUsage().available,false);const s=snapshot('p-ahmad');s.periods=[period()];a.syncShield(s,connection);assert.equal(a.browserUsage().totalSeconds,7);assert.equal(a.browserUsage().sites.length,2);assert.equal(a.browserUsage().comparison,null);assert.match(a.browserUsage().coverage,/unknown/);assert.match(a.browserUsage().source,/Browser-observed/);a.disconnectShield();assert.equal(a.browserUsage().totalSeconds,7);});
 test('2D-3 malformed site totals, date, coverage, actor and foreign session/config cannot enter a Person journal',async()=>{const f=fixture(),person=f.register('Shield Invalid'),a=await page(f.storage).DeepSproutAccount.load();for(const patch of [{seconds:{'evil.test':7}},{observedSeconds:8},{day:'2026-99-99'},{timezone:'Invalid/Zone'},{lastObservation:Date.now()+500000},{reminderState:'Completed'},{configVersions:['unknown']}]){const s=snapshot(person);s.periods=[{...period(),...patch}];assert.throws(()=>a.syncShield(s,connection),/Invalid/);}const s=snapshot(person);s.history=[{id:'x',type:'Shown',detail:'',personId:'other',at:Date.now()}];assert.throws(()=>a.syncShield(s,connection),/attributed/);s.history=[];s.reminder={domains:['youtube.com'],personId:'other',thresholdSeconds:30,enabled:true,revision:'a'.repeat(32)};assert.throws(()=>a.syncShield(s,connection),/configuration/);assert.equal(a.shield().snapshot,null);});
+import {ORIGINS,APP_ORIGIN,VERSION} from '../../extensions/digital-shield/policy.js';
+test('Shield accepts only the exact HTTPS development origin and the two loopback test origins',()=>{
+ assert.equal(APP_ORIGIN,'https://localhost:7443');
+ assert.deepEqual(ORIGINS,['https://localhost:7443','http://127.0.0.1:8897','http://localhost:8897']);
+ assert(appURL('https://localhost:7443/src/pages/member/shield/shield.html'));
+ for(const u of ['http://localhost:7443/src/pages/member/shield/shield.html','https://localhost:7444/src/pages/member/shield/shield.html','https://127.0.0.1:7443/src/pages/member/shield/shield.html','https://localhost:7443/shield.html','https://localhost:7443/workspaces.html','https://user:pass@localhost:7443/src/pages/member/shield/shield.html','https://localhost.evil.test:7443/src/pages/member/shield/shield.html','https://evil.test/src/pages/member/shield/shield.html'])assert(!appURL(u),u);
+});
+test('Shield bridge, manifest and package agree on origins, routes, version and runtime files',()=>{
+ const dir=new URL('../../extensions/digital-shield/',import.meta.url),m=JSON.parse(fs.readFileSync(new URL('manifest.json',dir)));
+ const bridge=fs.readFileSync(new URL('bridge.js',dir),'utf8');
+ assert.ok(bridge.includes(JSON.stringify(ORIGINS).replaceAll('"',"'").replaceAll(',',', ')),'bridge.js lists exactly the policy origins');
+ assert.equal(m.version,VERSION);
+ const [relay]=m.content_scripts;
+ assert.deepEqual(relay.js,['bridge.js']);
+ // Match patterns cannot carry ports; each pattern must cover one policy origin's host and scheme on the member route only.
+ assert.deepEqual(relay.matches,['https://localhost/src/pages/member/*','http://127.0.0.1/src/pages/member/*','http://localhost/src/pages/member/*']);
+ for(const origin of ORIGINS){const u=new URL(origin);assert(relay.matches.includes(`${u.protocol}//${u.hostname}/src/pages/member/*`),origin);}
+ const files=[m.background.service_worker,m.action.default_popup,...Object.values(m.icons),...Object.values(m.action.default_icon),...m.content_scripts.flatMap(s=>s.js),'popup.js','popup.css','reminder.html','reminder.js','reminder.css'];
+ for(const file of files)assert(fs.existsSync(new URL(file,dir)),file);
+ const project=fs.readFileSync(new URL('../../src/DeepSprout.Web/DeepSprout.Web.csproj',import.meta.url),'utf8');
+ assert.match(project,/digital-shield\/manifest\.json;.*\*\.js;.*\*\.html;.*\*\.css/);
+ assert.match(project,/digital-shield\/icons\/\*\.png/);
+ assert.doesNotMatch(project,/digital-shield\/(README|package\.json|\*\*)/);
+});

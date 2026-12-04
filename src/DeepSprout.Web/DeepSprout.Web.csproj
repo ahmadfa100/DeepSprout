@@ -14,6 +14,12 @@
     <ProjectReference Include="../DeepSprout.Application/DeepSprout.Application.csproj" />
     <ProjectReference Include="../DeepSprout.Infrastructure/DeepSprout.Infrastructure.csproj" />
   </ItemGroup>
+  <!-- Digital Shield: copy only the Chrome runtime files into the build output.
+       ShieldExtensionPackage zips that folder for /downloads/deepsprout-shield.zip. -->
+  <ItemGroup>
+    <None Include="../../extensions/digital-shield/manifest.json;../../extensions/digital-shield/*.js;../../extensions/digital-shield/*.html;../../extensions/digital-shield/*.css" Link="DigitalShield/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../extensions/digital-shield/icons/*.png" Link="DigitalShield/icons/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="DeepSprout.GeminiVerification" />
   </ItemGroup>

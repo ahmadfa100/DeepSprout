@@ -1,3 +1,5 @@
+@using DeepSprout.Web.Services
+@inject ShieldExtensionPackage ShieldPackage
 <!doctype html>
 <html lang="en">
 <head>
@@ -14,14 +16,14 @@
   <link rel="stylesheet" href="../../../../src/layouts/member-layout/member-layout.css">
   <link rel="stylesheet" href="../../../../src/styles/page-hero.css?v=20261014-1">
   <link rel="stylesheet" href="../../../../src/styles/individual-ui.css">
-  <link rel="stylesheet" href="shield.css?v=20261122-1">
+  <link rel="stylesheet" href="shield.css?v=20261204-1">
   
   <script src="../../../js/data/personal-access.js" defer></script>
   <script src="../../../../src/js/data/account.js" defer></script>
   <script src="../../../../src/layouts/member-layout/member-layout.js" defer></script>
   <script src="../../../js/data/shield-bridge.js" defer></script>
   <script src="../../../../src/js/ui/individual-ui.js" defer></script>
-  <script src="shield.js?v=20261101-1" defer></script>
+  <script src="shield.js?v=20261204-1" defer></script>
 </head>
 <body data-page="shield" data-root="../../../../">
   <div data-site-header></div>
@@ -43,6 +45,13 @@
       <symbol id="sh-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
       <symbol id="sh-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
       <symbol id="sh-plus" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></symbol>
+      <symbol id="sh-download" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></symbol>
+      <symbol id="sh-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+      <symbol id="sh-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"/></symbol>
+      <symbol id="sh-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/></symbol>
+      <symbol id="sh-puzzle" viewBox="0 0 24 24"><path d="M10 4.5a2 2 0 1 1 4 0V6h4v4h-1.5a2 2 0 1 0 0 4H18v4.5h-4.5V17a2 2 0 1 0-4 0v1.5H5V14h1.5a2 2 0 1 0 0-4H5V6h5V4.5Z"/></symbol>
+      <symbol id="sh-pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 5 3 3H7l3-3-1-5Zm3 8v8"/></symbol>
+      <symbol id="sh-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
       <symbol id="sh-basket" viewBox="0 0 24 24"><path d="M3 10h18l-1.8 9.2a2 2 0 0 1-2 1.6H6.8a2 2 0 0 1-2-1.6L3 10Zm4.5 0L11 4m5.5 6L13 4M9 14v3m6-3v3"/></symbol>
     </svg>
 
@@ -51,28 +60,198 @@
         <span class="sh-status-orb" aria-hidden="true"><svg><use href="#sh-shield"/></svg></span>
         <div class="sh-status-copy">
           <p class="sh-kicker" id="connection-title">Browser connection</p>
-          <p class="sh-state" id="connection-state" role="status" aria-live="polite">Checking extension…</p>
+          <p class="sh-state" id="connection-state" role="status" aria-live="polite">Checking for DeepSprout Shield…</p>
           <p class="sh-detail" id="connection-detail"></p>
         </div>
-        <div class="sh-status-actions"><button type="button" class="sh-quiet" id="refresh-status">Refresh status</button><button type="button" class="sh-quiet" id="disconnect-extension" disabled>Disconnect account</button></div>
-      </div>
-      <ol class="sh-steps" aria-label="Setup">
-        <li data-step="install"><span><svg aria-hidden="true"><use href="#sh-check"/></svg></span>Install the extension</li>
-        <li data-step="pair"><span><svg aria-hidden="true"><use href="#sh-check"/></svg></span>Pair it with your account</li>
-        <li data-step="use"><span><svg aria-hidden="true"><use href="#sh-check"/></svg></span>Protect or set a reminder</li>
-      </ol>
-      <div class="sh-setup" id="shield-setup">
-        <details id="installation-guide" class="sh-guide"><summary>Installation guide · Chrome 120+</summary><ol><li>Open the repository folder <code>extensions/digital-shield</code>.</li><li>In Chrome, open <code>chrome://extensions</code>, enable Developer mode and choose <strong>Load unpacked</strong>. Select that folder containing manifest.json. Extract any ZIP first.</li><li>Use this site at <code>http://127.0.0.1:8897</code> or <code>http://localhost:8897</code>. Other origins and incognito are unsupported.</li><li>Open the extension popup, create a pairing code and paste it below. Pair only with your own active Individual account.</li></ol><p>After an extension update or reload, reload this page. If permissions were removed, restore site access in Chrome’s extension details, then use Refresh status. Removing the extension, other browsers and other devices bypass protection.</p><a href="https://github.com/ahmadfa100/DeepSprout/tree/main/extensions/digital-shield">Setup, privacy and troubleshooting</a></details>
-        <form id="connect-form" class="sh-pair"><label for="pairing-code">Pairing code from the extension popup</label><div class="shield-row"><input id="pairing-code" autocomplete="off" spellcheck="false" maxlength="32" minlength="32" required pattern="[a-f0-9]{32}" placeholder="32-character code"><button type="submit" class="ds-btn">Connect extension</button></div></form>
+        <div class="sh-status-actions"><button type="button" class="sh-quiet" id="refresh-status"><svg aria-hidden="true"><use href="#sh-refresh"/></svg>Refresh connection</button><button type="button" class="sh-quiet" id="disconnect-extension" disabled hidden>Disconnect account</button></div>
       </div>
       <p class="sh-message" id="bridge-message" role="status" aria-live="polite"></p>
-      <p class="sh-message" id="server-shield-status" role="status">Server sync is pending privacy approval. Extension protection and observations stay in this browser.</p>
-      <p class="sh-message" id="server-shield-settings" hidden></p>
-      <label class="shield-check" id="shield-verification-choice" hidden>
-        <input type="checkbox" id="shield-verification-consent" form="connect-form">
-        Connect this extension to the disposable verification database and send new selected-site observations.
-      </label>
+      <p class="sh-message is-quiet" id="server-shield-status" role="status">Server sync is pending privacy approval. Extension protection and observations stay in this browser.</p>
+      <p class="sh-message is-quiet" id="server-shield-settings" hidden></p>
       <div id="shield-verification-installations"></div>
+    </section>
+
+    <section class="sh-install" id="shield-install" aria-label="Set up DeepSprout Shield" data-mode="checking">
+      <div class="sh-connected" id="shield-connected" hidden>
+        <span class="sh-connected-mark" aria-hidden="true"><svg><use href="#sh-check"/></svg></span>
+        <div class="sh-connected-copy">
+          <h2 id="connected-title">DeepSprout Shield is connected</h2>
+          <p class="sh-fine" id="connected-detail"></p>
+          <ul class="sh-chips" aria-label="What the extension reports right now"><li id="chip-protection" data-on="false">Focus session off</li><li id="chip-reminder" data-on="false">Reminder off</li></ul>
+        </div>
+        <div class="sh-connected-actions"><a class="ds-btn" data-size="sm" href="#protection-card" data-jump="protection-card">Start a focus session</a><a class="ds-btn" data-variant="secondary" data-size="sm" href="#reminder-card" data-jump="reminder-card">Set a usage reminder</a></div>
+      </div>
+
+      <div class="sh-interrupted" id="shield-interrupted" hidden>
+        <h2>The extension stopped answering</h2>
+        <p class="sh-fine">This usually happens after DeepSprout Shield is reloaded, turned off or removed while this page is open. Nothing on this page has been changed.</p>
+        <ol class="sh-mini-steps"><li>Open <code>chrome://extensions</code> <button type="button" class="sh-copy" data-copy="chrome://extensions"><svg aria-hidden="true"><use href="#sh-copy"/></svg>Copy address</button></li><li>Make sure <strong>DeepSprout Digital Shield</strong> is switched on, then press its reload icon <svg class="sh-inline-icon" aria-hidden="true"><use href="#sh-refresh"/></svg>.</li><li>Come back and reload this page.</li></ol>
+        <div class="sh-row-actions"><button type="button" class="ds-btn" data-size="sm" data-reload-page>Reload this page</button><button type="button" class="ds-btn" data-variant="secondary" data-size="sm" data-refresh>Refresh connection</button></div>
+      </div>
+
+      <div class="sh-get" id="shield-get" hidden>
+        <div class="sh-get-copy">
+          <p class="sh-kicker">Chrome extension</p>
+          <h2>Get DeepSprout Shield</h2>
+          <p class="sh-lede">Block distracting websites and get gentle reminders about your browsing time.</p>
+          <div class="sh-get-actions">
+            @if (ShieldPackage.Available)
+            {
+              <a class="ds-btn sh-download" href="@ShieldExtensionPackage.DownloadPath" download data-download>Download extension <svg aria-hidden="true"><use href="#sh-download"/></svg></a>
+            }
+            else
+            {
+              <span class="sh-unavailable">The extension download is not included in this build.</span>
+            }
+            <p class="sh-get-meta">Chrome desktop · Free · Local browser protection</p>
+          </div>
+          <p class="sh-fine" id="shield-get-note">For Chrome on a Windows, Mac, Linux or ChromeOS computer. Chrome on phones and phone apps can’t use extensions.@if (ShieldPackage.Available) {<span> Version @ShieldPackage.Version · ZIP · @(Math.Max(1, ShieldPackage.Zip.Length / 1024)) KB.</span>}</p>
+        </div>
+        <div class="sh-get-art" aria-hidden="true">
+          <div class="art-window"><div class="art-window-bar"><span class="art-dots"><i></i><i></i><i></i></span><span class="art-url">localhost:7443</span><span class="art-ext-icon"><img src="../../../../assets/home-kit/icons/brand-sprout-logo.svg" alt=""></span></div>
+            <div class="art-window-body"><span class="art-shield"><svg><use href="#sh-shield"/></svg></span><span class="art-line"></span><span class="art-line is-short"></span><span class="art-pill">Focus on · 25:00</span></div></div>
+        </div>
+      </div>
+
+      <div class="sh-detected" id="shield-detected" hidden>
+        <span class="sh-detected-mark" aria-hidden="true"><svg><use href="#sh-plug"/></svg></span>
+        <div><h2>Almost there: connect your account</h2><p class="sh-fine" id="detected-detail">DeepSprout Shield is installed in this browser. Connect it to your account to start using it.</p></div>
+      </div>
+
+      <details class="sh-wizard-shell" id="shield-wizard-shell" open>
+        <summary>Need help reinstalling?</summary>
+        <div class="sh-wizard" id="shield-wizard" data-step="1">
+          <ol class="sh-wiz-steps" aria-label="Installation steps">
+            <li><button type="button" data-goto="1"><span class="sh-wiz-dot"><span>1</span><svg aria-hidden="true"><use href="#sh-check"/></svg></span><span class="sh-wiz-label">Download</span></button></li>
+            <li><button type="button" data-goto="2"><span class="sh-wiz-dot"><span>2</span><svg aria-hidden="true"><use href="#sh-check"/></svg></span><span class="sh-wiz-label">Open extensions</span></button></li>
+            <li><button type="button" data-goto="3"><span class="sh-wiz-dot"><span>3</span><svg aria-hidden="true"><use href="#sh-check"/></svg></span><span class="sh-wiz-label">Developer mode</span></button></li>
+            <li><button type="button" data-goto="4"><span class="sh-wiz-dot"><span>4</span><svg aria-hidden="true"><use href="#sh-check"/></svg></span><span class="sh-wiz-label">Load</span></button></li>
+            <li><button type="button" data-goto="5"><span class="sh-wiz-dot"><span>5</span><svg aria-hidden="true"><use href="#sh-check"/></svg></span><span class="sh-wiz-label">Connect</span></button></li>
+            <li><button type="button" data-goto="6"><span class="sh-wiz-dot"><span>6</span><svg aria-hidden="true"><use href="#sh-check"/></svg></span><span class="sh-wiz-label">Done</span></button></li>
+          </ol>
+          <p class="sh-visually-hidden" id="wizard-announce" aria-live="polite"></p>
+
+          <section class="sh-wiz-panel" data-panel="1" aria-labelledby="wiz-title-1">
+            <div class="sh-wiz-text">
+              <p class="sh-wiz-count">Step 1 of 6</p>
+              <h3 id="wiz-title-1" tabindex="-1">Download DeepSprout Shield</h3>
+              <p>Download the extension file, then extract the ZIP to a folder on your computer.</p>
+              <ul class="sh-tips"><li><strong>Windows:</strong> right-click the ZIP and choose <em>Extract All…</em></li><li><strong>Mac:</strong> double-click the ZIP.</li><li>Keep the extracted <strong>deepsprout-shield</strong> folder somewhere permanent, like Documents. Chrome loads the extension from it.</li></ul>
+              @if (ShieldPackage.Available)
+              {
+                <a class="ds-btn" data-size="sm" href="@ShieldExtensionPackage.DownloadPath" download data-download>Download DeepSprout Shield <svg aria-hidden="true"><use href="#sh-download"/></svg></a>
+              }
+            </div>
+            <figure class="sh-art" aria-hidden="true">
+              <div class="art-unzip">
+                <div class="art-zip"><span class="art-zip-teeth"></span><b>ZIP</b><small>deepsprout-shield.zip</small></div>
+                <span class="art-flow"><svg><use href="#sh-arrow"/></svg><small>Extract</small></span>
+                <div class="art-folder"><span class="art-folder-name"><svg><use href="#sh-folder"/></svg>deepsprout-shield</span><ul><li class="is-key">manifest.json</li><li>worker.js</li><li>popup.html</li><li>icons</li></ul></div>
+              </div>
+            </figure>
+          </section>
+
+          <section class="sh-wiz-panel" data-panel="2" aria-labelledby="wiz-title-2" hidden>
+            <div class="sh-wiz-text">
+              <p class="sh-wiz-count">Step 2 of 6</p>
+              <h3 id="wiz-title-2" tabindex="-1">Open your extensions</h3>
+              <p>Copy this address, paste it into Chrome’s address bar and press Enter.</p>
+              <div class="sh-address"><code>chrome://extensions</code><button type="button" class="sh-copy" data-copy="chrome://extensions"><svg aria-hidden="true"><use href="#sh-copy"/></svg>Copy address</button></div>
+              <p class="sh-fine">Websites can’t open Chrome’s settings pages for you, so this step is done by hand. You can also use Chrome’s menu ⋮ → Extensions → Manage Extensions.</p>
+            </div>
+            <figure class="sh-art" aria-hidden="true">
+              <div class="art-browser">
+                <div class="art-browser-top"><span class="art-dots"><i></i><i></i><i></i></span><span class="art-tab">New Tab</span></div>
+                <div class="art-omnibox is-target"><svg><use href="#sh-search"/></svg><span class="art-typed">chrome://extensions</span><span class="art-caret"></span></div>
+                <div class="art-browser-body"><span class="art-line"></span><span class="art-line is-short"></span></div>
+              </div>
+            </figure>
+          </section>
+
+          <section class="sh-wiz-panel" data-panel="3" aria-labelledby="wiz-title-3" hidden>
+            <div class="sh-wiz-text">
+              <p class="sh-wiz-count">Step 3 of 6</p>
+              <h3 id="wiz-title-3" tabindex="-1">Enable Developer Mode</h3>
+              <p>Turn on Developer mode in the top-right corner of the Chrome Extensions page.</p>
+              <p class="sh-fine">This lets Chrome load an extension from a folder on your computer. Leave it on while you use DeepSprout Shield.</p>
+            </div>
+            <figure class="sh-art" aria-hidden="true">
+              <div class="art-browser">
+                <div class="art-browser-top"><span class="art-dots"><i></i><i></i><i></i></span><span class="art-tab">Extensions</span></div>
+                <div class="art-ext-head"><span class="art-ext-title">Extensions</span><span class="art-search"></span><span class="art-devmode is-target">Developer mode <span class="art-toggle is-on"></span></span></div>
+                <div class="art-browser-body"><span class="art-card"></span><span class="art-card"></span></div>
+              </div>
+            </figure>
+          </section>
+
+          <section class="sh-wiz-panel" data-panel="4" aria-labelledby="wiz-title-4" hidden>
+            <div class="sh-wiz-text">
+              <p class="sh-wiz-count">Step 4 of 6</p>
+              <h3 id="wiz-title-4" tabindex="-1">Load DeepSprout Shield</h3>
+              <p>Click <strong>Load unpacked</strong> and select the extracted folder containing manifest.json.</p>
+              <ul class="sh-tips"><li>Select the <strong>deepsprout-shield folder</strong> itself, then click <em>Select Folder</em>. Don’t pick manifest.json or the ZIP.</li><li>The window may look empty inside the folder. That’s normal: Chrome is choosing a folder, so it hides the files.</li><li><strong>DeepSprout Digital Shield</strong> then appears in your list of extensions.</li></ul>
+            </div>
+            <figure class="sh-art" aria-hidden="true">
+              <div class="art-browser">
+                <div class="art-browser-top"><span class="art-dots"><i></i><i></i><i></i></span><span class="art-tab">Extensions</span></div>
+                <div class="art-ext-head"><span class="art-ext-title">Extensions</span><span class="art-search"></span><span class="art-devmode">Developer mode <span class="art-toggle is-on"></span></span></div>
+                <div class="art-ext-tools"><span class="art-tool is-target">Load unpacked</span><span class="art-tool">Pack extension</span><span class="art-tool">Update</span></div>
+                <div class="art-dialog"><p class="art-dialog-title">Select the extension directory</p><div class="art-dialog-row is-picked"><svg><use href="#sh-folder"/></svg>deepsprout-shield</div><div class="art-dialog-row"><svg><use href="#sh-folder"/></svg>Downloads</div><span class="art-dialog-button">Select Folder</span></div>
+              </div>
+            </figure>
+          </section>
+
+          <section class="sh-wiz-panel" data-panel="5" aria-labelledby="wiz-title-5" hidden>
+            <div class="sh-wiz-text">
+              <p class="sh-wiz-count">Step 5 of 6</p>
+              <h3 id="wiz-title-5" tabindex="-1">Connect your account</h3>
+              <p>Open the DeepSprout Shield extension from Chrome’s Extensions menu and generate a pairing code.</p>
+              <ol class="sh-mini-steps"><li>Click the puzzle-piece icon <svg class="sh-inline-icon" aria-hidden="true"><use href="#sh-puzzle"/></svg> next to Chrome’s address bar, then <strong>DeepSprout Digital Shield</strong>. Pin it to keep it handy.</li><li>Choose <strong>Create a 5-minute pairing code</strong>, then <strong>Copy</strong>.</li><li>Paste the code here and connect.</li></ol>
+              <form id="connect-form" class="sh-pair"><label for="pairing-code">Pairing code</label><div class="shield-row"><input id="pairing-code" autocomplete="off" spellcheck="false" maxlength="32" minlength="32" required pattern="[a-f0-9]{32}" placeholder="Paste the 32-character code" aria-describedby="pair-message"><button type="submit" class="ds-btn" data-size="sm" id="connect-button">Connect</button></div>
+                <label class="shield-check" id="shield-verification-choice" hidden><input type="checkbox" id="shield-verification-consent"> Connect this extension to the disposable verification database and send new selected-site observations.</label>
+              </form>
+              <p class="sh-message" id="pair-message" role="status" aria-live="polite"></p>
+            </div>
+            <figure class="sh-art" aria-hidden="true">
+              <div class="art-browser">
+                <div class="art-browser-top"><span class="art-dots"><i></i><i></i><i></i></span><span class="art-tab">Digital Shield</span></div>
+                <div class="art-toolbar"><span class="art-omnibox-small">localhost:7443</span><span class="art-puzzle is-target"><svg><use href="#sh-puzzle"/></svg></span></div>
+                <div class="art-stage"><div class="art-menu"><p>Extensions</p><div class="art-menu-row"><img src="../../../../assets/home-kit/icons/brand-sprout-logo.svg" alt="">DeepSprout Digital Shield<svg><use href="#sh-pin"/></svg></div></div>
+                <div class="art-popup"><p class="art-popup-title">Digital Shield</p><span class="art-popup-button">Create a 5-minute pairing code</span><span class="art-popup-code">3f9c…a71e<b>Copy</b></span></div></div>
+              </div>
+            </figure>
+          </section>
+
+          <section class="sh-wiz-panel sh-wiz-done" data-panel="6" aria-labelledby="wiz-title-6" hidden>
+            <div class="sh-wiz-text">
+              <p class="sh-wiz-count">Step 6 of 6</p>
+              <h3 id="wiz-title-6" tabindex="-1">You’re all set!</h3>
+              <p id="wizard-done-detail">DeepSprout Shield confirmed the connection to your account.</p>
+              <div class="sh-row-actions"><a class="ds-btn" data-size="sm" href="#protection-card" data-jump="protection-card">Start a focus session</a><a class="ds-btn" data-variant="secondary" data-size="sm" href="#reminder-card" data-jump="reminder-card">Set a usage reminder</a></div>
+            </div>
+            <figure class="sh-art" aria-hidden="true"><div class="art-done"><span class="art-done-ring"><svg><use href="#sh-check"/></svg></span></div></figure>
+          </section>
+
+          <div class="sh-wiz-nav">
+            <button type="button" class="ds-btn" data-variant="secondary" data-size="sm" id="wizard-back">Back</button>
+            <p class="sh-fine" id="wizard-hint"></p>
+            <button type="button" class="ds-btn" data-size="sm" id="wizard-next">Next <svg aria-hidden="true"><use href="#sh-arrow"/></svg></button>
+          </div>
+        </div>
+      </details>
+
+      <details class="sh-trouble" id="shield-troubleshooting">
+        <summary>Troubleshooting</summary>
+        <dl>
+          <dt>“Extension not detected”</dt><dd>Open <code>chrome://extensions</code> and check that DeepSprout Digital Shield is switched on. Press its reload icon, then reload this page. Chrome connects the extension to a page only when the page loads.</dd>
+          <dt>“Manifest file is missing or unreadable”</dt><dd>Chrome was given the wrong folder. Extract the ZIP first, then choose the folder that directly contains <code>manifest.json</code>, not the ZIP and not a folder above it.</dd>
+          <dt>Use this exact address</dt><dd>Open DeepSprout at <code>https://localhost:7443</code>. Other addresses, other ports and Incognito windows can’t talk to the extension.</dd>
+          <dt>Two copies installed</dt><dd>If you loaded the extension twice, remove the older copy in <code>chrome://extensions</code> so only one answers.</dd>
+          <dt>Blocking or reminders say site access is needed</dt><dd>In <code>chrome://extensions</code>, open the extension’s <em>Details</em> and set <em>Site access</em> to <em>On all sites</em>. The extension can only ever reach the ten apps listed on this page.</dd>
+          <dt>Updating to a new version</dt><dd>Download the ZIP again, replace the files in your deepsprout-shield folder, press the reload icon on the extension and reload this page. Your pairing stays.</dd>
+          <dt>Limits</dt><dd>Protection covers whole websites in this Chrome profile only. Other browsers, other devices, phone apps and removing the extension bypass it.</dd>
+        </dl>
+      </details>
     </section>
 
     <div class="shield-features">

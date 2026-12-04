@@ -4,11 +4,14 @@ Two capabilities only: **Manual Website Protection** and **Shared Website Usage 
 
 ## Install and pair
 
-1. Start the MVC site: `dotnet run --project src/DeepSprout.Web --urls http://127.0.0.1:8897` from the repository root.
-2. Open Chrome 120 or newer, navigate to `chrome://extensions`, enable **Developer mode**, select **Load unpacked**, and choose this `digital-shield` directory containing `manifest.json`. If supplied as ZIP, **extract it first**; Chrome cannot load the ZIP with Load unpacked.
-3. Open `http://127.0.0.1:8897/src/pages/member/shield/shield.html` and sign in/register an active Individual. `http://localhost:8897` is also allowed. These are distinct browser storage origins; use one consistently.
-4. Open the installed extension's popup using Chrome's extensions menu. Create a five-minute pairing code, copy it into **Connect extension** on Shield. Codes are random, one-use and expire. No fixed extension ID is needed.
-5. Review scope and selected domains before starting protection or enabling the reminder.
+1. Run the **DeepSprout.Web** launch profile. It serves `https://localhost:7443`.
+2. Sign in as an active Individual and open **Digital Shield** (`https://localhost:7443/src/pages/member/shield/shield.html`).
+3. Choose **Download extension**. The ZIP comes from `GET /downloads/deepsprout-shield.zip` and holds only the runtime files of the extension version built with the site. Extract it; `manifest.json` is at the root of the extracted `deepsprout-shield` folder.
+4. In Chrome 120 or newer, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and select that folder (not the ZIP). Developers can load this repository folder instead.
+5. Reload the Shield page. It reports **Extension detected**. Open the extension from Chrome's puzzle-piece menu, create a five-minute pairing code, copy it and paste it in step 5 of the page's guide. Codes are random, one-use and expire. No fixed extension ID is needed.
+6. The page shows **You're all set!** only after the extension confirms the pairing. Review scope and selected domains before starting protection or enabling the reminder.
+
+The page cannot install the extension: it is not published in the Chrome Web Store, so Chrome requires Load unpacked. `https://localhost:7443` and the older loopback test origins `http://127.0.0.1:8897` and `http://localhost:8897` are distinct browser storage origins; pair on the one you use.
 
 Only one Person/origin is actively bound in a browser profile. Pair only to your own account. A new pairing explicitly switches ownership; historical local records remain under their original Person. Local pairing is a demonstration consent boundary, **not authenticated production identity**. Code on the same allowed site origin can impersonate its user if that site is compromised. Extension/local storage is not tamper-resistant.
 
@@ -19,19 +22,19 @@ Only one Person/origin is actively bound in a browser profile. Pair only to your
 - `alarms`: expiry and observation reconciliation when the worker wakes.
 - `idle`: exclude Chrome-reported idle/locked activity.
 - Host access: Instagram, YouTube, TikTok, Facebook, X, Reddit, Snapchat, Netflix, Twitch and Pinterest (and their subdomains). The tab API can identify these granted hosts; there is no broad `tabs`, `history`, `<all_urls>`, scripting or remote-code permission.
-- A static content script relays messages only on member routes at the two exact local origins above. Manifest match patterns cannot express ports; the content script **and** worker reject other ports/origins. No external runtime message listener is exposed. Incognito is disabled.
+- A static content script relays messages only on member routes at the exact origins `https://localhost:7443`, `http://127.0.0.1:8897` and `http://localhost:8897` (`ORIGINS` in `policy.js`, repeated in `bridge.js`). Manifest match patterns cannot express ports; the content script **and** worker reject other ports/origins. No external runtime message listener is exposed. Incognito is disabled.
 
 Shield cannot distinguish Reels/Shorts from other activity on the domain, detect genuine attention, track apps/other devices/browsers, prevent uninstall or provide clinical evidence. Private telemetry is not written to partner/organization records. It never grants a Garden reward.
 
 ## Troubleshooting
 
-After Load unpacked, extension reload or upgrade, reload the DeepSprout page. An old content-script context becomes disconnected; it must never imply that a cached countdown proves live enforcement. If pairing expired, create a new code. If another account/origin replaced the binding, pair again explicitly.
+The Shield page distinguishes **Extension not detected** (no reply from this browser), **Extension detected** (installed, not paired to this account), **Connected**, **Protection active**, **Reminder active**, **Connection interrupted** (a reply stopped or was refused), **Site access needed** and **Account changed**. If two enabled copies answer, the page asks you to remove one. After Load unpacked, extension reload or upgrade, reload the DeepSprout page. An old content-script context becomes disconnected; it must never imply that a cached countdown proves live enforcement. If pairing expired, create a new code. If another account/origin replaced the binding, pair again explicitly.
 
 Use **Refresh status** after restoring site access in Chrome extension details. A rule/permission failure is shown without claiming protection active. **Sync Pending** means a journal write or acknowledgement failed; retry after fixing local storage or reloading stale journal tabs. Extension-local evidence remains available until acknowledged and on subsequent status requests. Disconnecting the member page does not erase history.
 
 For automated verification use the installed Playwright **Chrome for Testing**, with a fresh persistent test profile and `--load-extension`; consumer Chrome can restrict that automation flag. The normal user Chrome profile must never be cleared or reused. See the Round 2D implementation report for actual tested versions, coverage and residual limitations.
 
-## Enforcement and time policy (v0.1.0)
+## Enforcement and time policy (v0.2.0)
 
 Supported root domains are **instagram.com, youtube.com, tiktok.com, facebook.com, x.com, reddit.com, snapchat.com, netflix.com, twitch.tv, pinterest.com**. Whole hostnames and their subdomains match, on HTTP/HTTPS and any port; `notyoutube.com` and `youtube.com.evil.test` do not match. The native MV3 `declarativeNetRequest` action is **block**, with `requestDomains` and `main_frame`/`sub_frame` resource types. Chrome displays its native `ERR_BLOCKED_BY_CLIENT` navigation result. Already loaded documents/media are not retroactively closed; reload/navigate for enforcement. DeepSprout's local origin is never a selectable blocking target.
 
@@ -66,6 +69,10 @@ The verification queue starts with new eligible observations after pairing. It s
 Before any production collection, the owner must approve the specific consent notice and choice, the data fields and purpose, retention duration, revocation and deletion, installation replacement, and cross-device behavior. A deployed HTTPS origin and distribution/pairing configuration also need approval. The disposable opt-in and local demo bounds are not production policy.
 
 ## Reproduce acceptance
+
+`tests/shield-https-verification.mjs` drives the downloaded ZIP in an isolated Chromium profile against a running site (default `https://localhost:7443`; run the site with a disposable V5 database and `Smtp__Host=` empty): download and extraction, HTTPS pairing, native blocking and expiry, the shared reminder with Continue Anyway and Back to DeepSprout, and negative cases. Run it with `node --use-system-ca tests/shield-https-verification.mjs`.
+
+Older suites:
 
 From the repository root with Playwright and Chrome for Testing installed:
 
