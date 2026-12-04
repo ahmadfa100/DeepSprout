@@ -1,6 +1,6 @@
-# Persistence contract: current UI → approved 58-table design
+# Persistence contract: current UI → approved V5 design (61 tables)
 
-**Status:** current storage and integration boundary. Target schema: [v5-lean-2](README.md).
+**Status:** current storage and integration boundary. Target schema: [v5-lean-3](README.md).
 
 ## 1. What runs today
 
@@ -25,6 +25,7 @@ A listed table is the approved mapping. “Fits” identifies a browser-local wo
 | Workflow (UI) | Browser source today | Approved tables | Fit |
 |---|---|---|---|
 | Register, sign in, workspace switch | Local workspace selection | `iam.Person` and ASP.NET Core Identity framework tables, `iam.ConsentRecord` | Individual registration and session use SQL. Partner workspace switching is local. |
+| DeepSprout Plus subscription (Stripe Sandbox) | None: Pricing posts only the plan choice | `billing.Subscription`, `billing.Payment`, `billing.WebhookEvent` (v5-lean-3) | SQL-backed. Only a signed Stripe webhook activates Plus or records a payment; see [Phase 9](../../implementation/phase-9-stripe-subscriptions.md) |
 | Six-question Quick Setup | journal `setup.save`, mirror draft | `personal.IndividualProfile.SetupAnswersJson` + `SetupAnswersVersion`, `GoalCode` | SQL-backed (§3) |
 | Onboarding stage, Journey Level 1 | mirror `onboarding.*` | `IndividualProfile.OnboardingStage`, `JourneyLevel` | SQL-backed (§3) |
 | Preliminary Week 1 plan | journal `onboarding.preview` | `recovery.RecoveryCycle` (Status `Preview`) + `recovery.PlanRevision` (Status `Draft`, ChangeKind `Initial`, `PlanJson`) | SQL-backed (§3) |

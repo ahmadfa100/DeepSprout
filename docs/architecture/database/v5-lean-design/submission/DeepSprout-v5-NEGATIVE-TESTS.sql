@@ -268,6 +268,72 @@ BEGIN TRY
   REVERT; INSERT #r VALUES (N'T40 retired history stays readable', N'ACCEPT', CASE WHEN @n > 0 THEN N'PASS' ELSE N'FAIL' END, CONCAT(@n, N' historical rows readable'));
 END TRY BEGIN CATCH IF USER_NAME() = N'ds_app_demo' REVERT; INSERT #r VALUES (N'T40 retired history stays readable', N'ACCEPT', N'FAIL', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
 GO
+-- T41–T51 v5-lean-3 billing (Phase 9 Stripe Sandbox): one live subscription per person, unique Stripe ids, paid invoices ---------------
+BEGIN TRY BEGIN TRAN;
+  DECLARE @p bigint = (SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com');
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripePriceId, UnitAmountMinor) VALUES (@p, N'Monthly', N'Pending', 'cus_test_a', 'price_test_m', 399);
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripePriceId, UnitAmountMinor) VALUES (@p, N'Annual', N'Pending', 'cus_test_a', 'price_test_y', 2999);
+  ROLLBACK; INSERT #r VALUES (N'T41 second live subscription for one person', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T41 second live subscription for one person', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  DECLARE @p bigint = (SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com');
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripeSubscriptionId, StripePriceId, UnitAmountMinor, EndedAtUtc) VALUES (@p, N'Monthly', N'Cancelled', 'cus_test_a', 'sub_test_old', 'price_test_m', 399, SYSUTCDATETIME());
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripeSubscriptionId, StripePriceId, UnitAmountMinor) VALUES (@p, N'Annual', N'Active', 'cus_test_a', 'sub_test_new', 'price_test_y', 2999);
+  ROLLBACK; INSERT #r VALUES (N'T42 new subscription after an ended one keeps history', N'ACCEPT', N'PASS', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T42 new subscription after an ended one keeps history', N'ACCEPT', N'FAIL', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripeSubscriptionId, StripePriceId, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Monthly', N'Active', 'cus_test_a', 'sub_test_same', 'price_test_m', 399);
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripeSubscriptionId, StripePriceId, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'sami.student@example.com'), N'Monthly', N'Active', 'cus_test_b', 'sub_test_same', 'price_test_m', 399);
+  ROLLBACK; INSERT #r VALUES (N'T43 one Stripe subscription bound to two people', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T43 one Stripe subscription bound to two people', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripeSubscriptionId, StripePriceId, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Monthly', N'Active', 'cus_test_a', 'sub_test_pay', 'price_test_m', 399);
+  DECLARE @s bigint = SCOPE_IDENTITY();
+  INSERT billing.Payment (SubscriptionId, StripeInvoiceId, Status, AmountMinor, InvoiceCreatedAtUtc, PaidAtUtc) VALUES (@s, 'in_test_1', N'Paid', 399, SYSUTCDATETIME(), SYSUTCDATETIME());
+  INSERT billing.Payment (SubscriptionId, StripeInvoiceId, Status, AmountMinor, InvoiceCreatedAtUtc, PaidAtUtc) VALUES (@s, 'in_test_1', N'Paid', 399, SYSUTCDATETIME(), SYSUTCDATETIME());
+  ROLLBACK; INSERT #r VALUES (N'T44 the same Stripe invoice recorded twice', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T44 the same Stripe invoice recorded twice', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripeSubscriptionId, StripePriceId, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Monthly', N'Active', 'cus_test_a', 'sub_test_paid', 'price_test_m', 399);
+  INSERT billing.Payment (SubscriptionId, StripeInvoiceId, Status, AmountMinor, InvoiceCreatedAtUtc) VALUES (SCOPE_IDENTITY(), 'in_test_2', N'Paid', 399, SYSUTCDATETIME());
+  ROLLBACK; INSERT #r VALUES (N'T45 Paid invoice without a paid time', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T45 Paid invoice without a paid time', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripePriceId, UnitAmountMinor) VALUES (-42, N'Monthly', N'Pending', 'cus_test_x', 'price_test_m', 399);
+  ROLLBACK; INSERT #r VALUES (N'T46 subscription for a person who does not exist', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T46 subscription for a person who does not exist', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.WebhookEvent (StripeEventId, EventType, StripeCreatedAtUtc, ReceivedAtUtc) VALUES ('evt_test_1', 'invoice.paid', SYSUTCDATETIME(), SYSUTCDATETIME());
+  INSERT billing.WebhookEvent (StripeEventId, EventType, StripeCreatedAtUtc, ReceivedAtUtc) VALUES ('evt_test_1', 'invoice.paid', SYSUTCDATETIME(), SYSUTCDATETIME());
+  ROLLBACK; INSERT #r VALUES (N'T47 the same Stripe event stored twice', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T47 the same Stripe event stored twice', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripePriceId, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Monthly', N'Active', 'cus_test_a', 'price_test_m', 399);
+  ROLLBACK; INSERT #r VALUES (N'T48 Active subscription without a Stripe subscription', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T48 Active subscription without a Stripe subscription', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripePriceId, Currency, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Monthly', N'Pending', 'cus_test_a', 'price_test_m', 'EUR', 399);
+  ROLLBACK; INSERT #r VALUES (N'T49 non-USD subscription', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T49 non-USD subscription', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripePriceId, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Weekly', N'Pending', 'cus_test_a', 'price_test_w', 99);
+  ROLLBACK; INSERT #r VALUES (N'T50 unapproved plan interval', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T50 unapproved plan interval', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.WebhookEvent (StripeEventId, EventType, StripeCreatedAtUtc, Status, ReceivedAtUtc) VALUES ('evt_test_2', 'invoice.paid', SYSUTCDATETIME(), N'Processed', SYSUTCDATETIME());
+  ROLLBACK; INSERT #r VALUES (N'T51 event marked Processed without a processed time', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T51 event marked Processed without a processed time', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
 SELECT Id, Test, Expect, Result, Detail FROM #r ORDER BY Id;
 SELECT SUM(CASE WHEN Result = N'PASS' THEN 1 ELSE 0 END) AS Passed, SUM(CASE WHEN Result = N'FAIL' THEN 1 ELSE 0 END) AS Failed, SUM(CASE WHEN Result = N'INFO' THEN 1 ELSE 0 END) AS Info FROM #r;
 GO

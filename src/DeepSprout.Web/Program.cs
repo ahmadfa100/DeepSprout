@@ -42,6 +42,8 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<VerificationEmail>();
 builder.Services.AddSingleton<InstitutionEvidence>();
 builder.Services.AddSingleton<ShieldExtensionPackage>();
+// Stripe Sandbox subscriptions (Phase 9). Refuses live keys; missing keys show an honest "unavailable" state.
+builder.Services.AddSingleton<StripeBilling>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -55,9 +57,21 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("verification-code", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value ?? "anonymous",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(15) }));
+    // Starting Checkout calls Stripe; a person gets a few attempts per ten minutes.
+    options.AddPolicy("billing-checkout", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(10) }));
     options.OnRejected = async (context, ct) =>
     {
         context.HttpContext.Response.ContentType = "text/html; charset=utf-8";
+        if (context.HttpContext.Request.Path.StartsWithSegments("/billing"))
+        {
+            await context.HttpContext.Response.WriteAsync("<!doctype html><meta name=viewport content=\"width=device-width\">" +
+                "<title>Please wait — DeepSprout</title><body style=\"font:16px/1.5 system-ui;max-width:420px;margin:15vh auto;padding:0 20px;color:#173c33\">" +
+                "<h1 style=\"font-size:24px\">Too many checkout attempts.</h1><p>Nothing was charged. Please try again in a few minutes.</p>" +
+                "<p><a href=\"/src/pages/public/pricing/pricing.html\" style=\"color:#123f34\">Return to Pricing</a></p></body>", ct);
+            return;
+        }
         await context.HttpContext.Response.WriteAsync("<!doctype html><meta name=viewport content=\"width=device-width\">" +
             "<title>Please wait — DeepSprout</title><body style=\"font:16px/1.5 system-ui;max-width:420px;margin:15vh auto;padding:0 20px;color:#173c33\">" +
             "<h1 style=\"font-size:24px\">Too many email verification attempts.</h1><p>Please try again later.</p>" +
@@ -260,11 +274,13 @@ app.UseEndpoints(endpoints =>
     endpoints.MapControllerRoute("account-logout", "account/logout", new { controller = "Account", action = "Logout" });
     endpoints.MapControllerRoute("account-session", "account/session", new { controller = "Account", action = "Session" });
     endpoints.MapControllerRoute("account-profile", "account/profile", new { controller = "Account", action = "Profile" });
+    endpoints.MapControllerRoute("pricing", "src/pages/public/pricing/pricing.html", new { controller = "Billing", action = "Pricing" });
 
     var number = 0;
     foreach (var path in pages.Paths)
     {
-        if (path is "src/pages/auth/login/login.html" or "src/pages/auth/register/register.html") continue;
+        if (path is "src/pages/auth/login/login.html" or "src/pages/auth/register/register.html"
+            or "src/pages/public/pricing/pricing.html") continue;
         var protectedPage = path.StartsWith("src/pages/member/", StringComparison.OrdinalIgnoreCase)
             || path is "dashboard.html" or "profile.html" or "community.html" or "explore.html"
                 or "garden.html" or "insights.html" or "onboarding.html"

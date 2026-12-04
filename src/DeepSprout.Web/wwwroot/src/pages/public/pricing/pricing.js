@@ -20,16 +20,41 @@ const differencesButton = document.getElementById('differences-toggle');
 differencesButton.addEventListener('click', () => {
   const showDifferences = differencesButton.getAttribute('aria-pressed') !== 'true';
   differencesButton.setAttribute('aria-pressed', String(showDifferences));
-  differencesButton.textContent = showDifferences ? 'Show all features' : 'Show proposal details';
+  differencesButton.textContent = showDifferences ? 'Show all features' : 'Show differences only';
   comparison.classList.toggle('differences-only', showDifferences);
 });
 
-const planDialog = document.getElementById('plan-dialog');
-const dialogTitle = document.getElementById('dialog-title');
-document.querySelectorAll('[data-plan]').forEach(button=>{
-  button.addEventListener('click',()=>{
-    dialogTitle.textContent = button.closest('.plan-card').querySelector('h2').textContent;
-    planDialog.showModal();
+// Checkout: one submission at a time. The server also refuses a second live subscription.
+const checkoutButtons = [...document.querySelectorAll('[data-checkout]')];
+const resetCheckout = () => checkoutButtons.forEach(button => {
+  button.disabled = false;
+  button.removeAttribute('aria-busy');
+  if (button.dataset.label) button.firstChild.textContent = button.dataset.label;
+});
+document.querySelectorAll('.checkout-form').forEach(form => {
+  form.addEventListener('submit', event => {
+    if (form.dataset.sent === 'true') { event.preventDefault(); return; }
+    form.dataset.sent = 'true';
+    checkoutButtons.forEach(button => {
+      button.dataset.label = button.firstChild.textContent;
+      button.disabled = true;
+    });
+    const button = form.querySelector('[data-checkout]');
+    button.setAttribute('aria-busy', 'true');
+    button.firstChild.textContent = 'Opening secure checkout… ';
   });
 });
-planDialog.addEventListener('click', event => { if (event.target === planDialog) planDialog.close(); });
+// Returning with the browser's Back button from Stripe restores a cached page: make the buttons usable again.
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) return;
+  document.querySelectorAll('.checkout-form').forEach(form => { delete form.dataset.sent; });
+  resetCheckout();
+});
+
+// After sign-in the page returns with ?plan=monthly|annual: bring that plan into view.
+const selected = document.querySelector('.plan-card.is-selected');
+if (selected) {
+  selected.classList.add('visible');
+  selected.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  selected.querySelector('[data-checkout], a.plan-button')?.focus({ preventScroll: true });
+}

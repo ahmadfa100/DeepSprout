@@ -31,6 +31,8 @@ Start here. Each question has exactly one current answer; anything not listed as
 
 ## Dated implementation records
 
+- [Phase 9 Stripe Sandbox subscriptions, 4 December 2026](implementation/phase-9-stripe-subscriptions.md): setup, three billing tables, Checkout, webhook, Admin reporting and tests
+
 - [Supervisor Attendance Management Center, 8 November 2026](implementation/attendance-management-center.md), with its canonical route and the 9 November rendering fix
 - [Onboarding 2.0 reconciliation, 7 November 2026](implementation/onboarding2-reconciliation-report.md)
 - [Partner workspaces v4.1 redesign, 6 November 2026](implementation/partner-workspaces-v41-redesign.md)

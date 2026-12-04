@@ -28,7 +28,7 @@ const base=process.env.BASE_URL||'http://127.0.0.1:8765';
   assert(await page.locator('tr').filter({hasText:'test-payment'}).isVisible());
   await page.evaluate(async()=>{const {read,write}=await import('/src/admin/store.js');const d=read();d.subscriptions=[];d.payments=[];write(d);});
   await page.goto(base+'/admin.html?legacy=1#/reports');await page.getByRole('heading',{name:'Subscriptions & Revenue',exact:true}).waitFor();
-  await page.goto(base+'/src/pages/public/pricing/pricing.html');await page.locator('[data-plan=annual]').click();assert.equal(await page.locator('#dialog-price').innerText(),'$29.99 per year');await page.keyboard.press('Escape');
+  await page.goto(base+'/src/pages/public/pricing/pricing.html');assert.equal((await page.locator('#plan-annual .price').innerText()).replace(/s+/g,' '),'$29.99 / year');
   // Same account record is visible in the member profile and Admin Users.
   await page.goto(base+'/src/pages/member/profile/profile.html?account=empty');await page.locator('#profile-state').filter({hasText:'No plan'}).waitFor();
   await page.locator('#name').fill('Integration Member');await page.locator('#email').fill('integration@example.test');await page.locator('#save-account').click();

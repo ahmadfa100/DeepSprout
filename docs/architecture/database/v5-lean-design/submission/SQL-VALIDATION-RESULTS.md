@@ -58,3 +58,15 @@ Executed with `sqlcmd` and `dotnet ef` against SQL Server 2025 Developer (17.0.1
 | Clone of `DeepSprout_V5_Demo`: `adopt-v5-baseline.sql`, then EF upgrade | adopted; upgraded; row counts unchanged in every table except `ops.AuditEvent` (+2 audit rows for the re-homed Provider organization and case) |
 | Same clone: rollback to `V5Baseline`, then upgrade again | v5-lean-1 fingerprint `0x4E7EA1C78201945D95F7FE1C5FFF06AB89BAD15634DC30352C8DA007C5394DE4` restored with the Provider kinds; upgrade repeated successfully |
 | Guards | M1-shaped database refused (51100); unversioned setup answers refused before any change (51112); rollback with an Onboarding 2.0 profile refused (51120); adoption of a non-matching schema refused (51201) |
+
+## v5-lean-3 billing tables (4 December 2026, Phase 9)
+
+Executed with `sqlcmd` on a disposable copy: the generated `DeepSprout-v5-FULL-Database.sql` and `DeepSprout-v5-NEGATIVE-TESTS.sql` were run with the database name rewritten to a new, uniquely named database, which was dropped afterwards. `DeepSprout_V5_Demo` was not touched.
+
+| Check | Outcome |
+|---|---|
+| Tables created | **61** in **19** schemas (58 unchanged + `billing.Subscription`, `billing.Payment`, `billing.WebhookEvent`) |
+| Negative and behaviour tests | 51 rows: **50 PASS, 0 FAIL, 1 INFO** (T26 is the existing informational row) |
+| EF migrations on a fresh database | `V5Baseline`, `V5Lean2Onboarding2AndV41`, `IdentityFramework`, `V5Lean3StripeBilling`: 61 application tables + 7 Identity tables |
+| `V5Lean3StripeBilling` Down with billing rows present | Refused (51130); no row or table lost |
+| `V5Lean3StripeBilling` Down on empty billing tables, then Up again | 58 → 61 application tables; earlier rows kept |

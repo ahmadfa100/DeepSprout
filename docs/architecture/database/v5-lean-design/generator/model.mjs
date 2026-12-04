@@ -1,5 +1,6 @@
 // DeepSprout v5 lean model. Source of truth for the generated documents.
 // Each table derives from exactly one v4 table (`base`); `take` copies columns from another v4 table that v5 absorbs.
+// An owner-approved addition has `base: null` and an `approved` note; all of its columns are listed in `add`.
 // build.mjs only READS the frozen v4 table set in generator/base/v4-schema.json.
 //
 // Column tuple: [name, sqlType, nullable, default, note]
@@ -7,7 +8,7 @@
 // ck tuple:     [name, expression]
 
 export const META = {
-  version: 'v5-lean-2',
+  version: 'v5-lean-3',
   rules: [
     'Every table keeps Id and CreatedAtUtc; UpdatedAtUtc is removed everywhere; RowVersion exists only on tables that are edited or contended by several actors (rv: true).',
     'Only single-column FKs. v4 composite ownership FKs (85) are replaced by C# checks inside the command that writes the row.',
@@ -15,6 +16,7 @@ export const META = {
     'No triggers and no stored procedures. Capacity and supervisor-cap rules run in a C# transaction that first takes an UPDLOCK on the parent row.',
     'Critical one-of-a-kind rules stay in the database as (filtered) UNIQUE indexes.',
     'v5-lean-2 (8 November 2026) applies Onboarding 2.0 and the 4 November v4.1 decisions without changing the 58-table boundary. Retired concepts keep their tables and legacy values only to preserve history; retired tables are read-only to the application role (DENY INSERT, UPDATE, DELETE).',
+    'v5-lean-3 (4 December 2026, Phase 9) adds exactly three owner-approved billing tables (billing.Subscription, billing.Payment, billing.WebhookEvent) for the Stripe Sandbox subscription demonstration: 58 + 3 = 61 application tables. No earlier table changes. billing.Subscription keeps UpdatedAtUtc because the owner asked for it; Stripe webhooks rewrite its lifecycle.',
   ],
 };
 
@@ -662,6 +664,104 @@ export const TABLES = [
     feature: 'All attachments; download is authorized through the owning record.',
     why: 'One place for the download-authorization rule.',
   },
+
+  // ───────────────────────────── billing (Phase 9, owner-approved additions) ─────────────────────────────
+  {
+    n: 'billing.Subscription', base: null, approved: 'Owner approval, Phase 9 (4 December 2026): Stripe Sandbox subscriptions.', rv: false,
+    add: [
+      ['Id', 'bigint', false, 'IDENTITY(1,1)', ''],
+      ['PersonId', 'bigint', false, null, 'The signed-in person who started Checkout. Resolved on the server, never sent by the browser.'],
+      ['PlanInterval', 'nvarchar(12)', false, null, 'DeepSprout Plus plan: Monthly or Annual.'],
+      ['Status', 'nvarchar(16)', false, "'Pending'", 'Pending = Checkout started. Later values follow the Stripe subscription status (incomplete, active, past_due, unpaid, paused, canceled, incomplete_expired). Expired also covers a Checkout that ended without paying.'],
+      ['StripeCustomerId', 'varchar(255)', false, null, 'Stripe Customer (cus_...) that DeepSprout created for this person.'],
+      ['StripeCheckoutSessionId', 'varchar(255)', true, null, 'Stripe Checkout Session (cs_...) that started this subscription.'],
+      ['StripeSubscriptionId', 'varchar(255)', true, null, 'Stripe Subscription (sub_...). Set only from a signed webhook after Stripe confirms it.'],
+      ['StripePriceId', 'varchar(255)', false, null, 'Configured Stripe Price (price_...) chosen by the server from the plan.'],
+      ['Currency', 'char(3)', false, "'USD'", 'ISO currency of the price.'],
+      ['UnitAmountMinor', 'int', false, null, 'Price per billing interval in cents (399 monthly, 2999 annual). Integer, never floating point.'],
+      ['CurrentPeriodStartUtc', 'datetime2(3)', true, null, 'Start of the paid period reported by Stripe.'],
+      ['CurrentPeriodEndUtc', 'datetime2(3)', true, null, 'Renewal date, or the last day of access when cancellation is scheduled.'],
+      ['CancelAtPeriodEnd', 'bit', false, '0', 'True when the person scheduled cancellation at the end of the period.'],
+      ['CancelAtUtc', 'datetime2(3)', true, null, 'When Stripe will end the subscription, if scheduled.'],
+      ['CanceledAtUtc', 'datetime2(3)', true, null, 'When cancellation was requested.'],
+      ['EndedAtUtc', 'datetime2(3)', true, null, 'When the subscription actually ended.'],
+      ['CreatedAtUtc', 'datetime2(3)', false, 'SYSUTCDATETIME()', ''],
+      ['UpdatedAtUtc', 'datetime2(3)', false, 'SYSUTCDATETIME()', 'Last time a webhook or the person changed this row.'],
+    ],
+    fk: [['PersonId', 'iam.Person']],
+    uq: [
+      [['StripeSubscriptionId'], 'StripeSubscriptionId IS NOT NULL'],
+      [['StripeCheckoutSessionId'], 'StripeCheckoutSessionId IS NOT NULL'],
+      [['PersonId'], "Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused')"],
+    ],
+    ix: [[['PersonId', 'CreatedAtUtc']], [['StripeCustomerId']]],
+    ck: [
+      ['CK_Subscription_PlanInterval', "PlanInterval IN ('Monthly','Annual')"],
+      ['CK_Subscription_Status', "Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused','Cancelled','Expired')"],
+      ['CK_Subscription_Currency', "Currency IN ('USD')"],
+      ['CK_Subscription_Amount', 'UnitAmountMinor > 0'],
+      ['CK_Subscription_Linked', "Status IN ('Pending','Expired') OR StripeSubscriptionId IS NOT NULL"],
+    ],
+    purpose: 'One DeepSprout Plus subscription of one person in Stripe Sandbox and its lifecycle. Ended subscriptions stay as history; a person has at most one live subscription.',
+    ar: 'اشتراك DeepSprout Plus لشخص واحد في بيئة Stripe التجريبية ودورة حياته.',
+    feature: 'Pricing checkout, My Subscription, cancellation at period end, Admin → Sandbox Billing.',
+    why: 'Own lifecycle driven by signed Stripe webhooks. The filtered unique index stops a second live subscription for the same person.',
+  },
+  {
+    n: 'billing.Payment', base: null, approved: 'Owner approval, Phase 9 (4 December 2026): Stripe Sandbox subscriptions.', rv: false,
+    add: [
+      ['Id', 'bigint', false, 'IDENTITY(1,1)', ''],
+      ['SubscriptionId', 'bigint', false, null, 'Subscription the invoice belongs to.'],
+      ['StripeInvoiceId', 'varchar(255)', false, null, 'Stripe Invoice (in_...). One invoice is one row, whichever events describe it.'],
+      ['StripePaymentIntentId', 'varchar(255)', true, null, 'Stripe PaymentIntent (pi_...) when Stripe reports one. No card data is stored.'],
+      ['Status', 'nvarchar(12)', false, null, 'Paid = Stripe marked the invoice paid. Failed = the latest payment attempt failed.'],
+      ['BillingReason', 'nvarchar(40)', true, null, 'Stripe billing reason, for example subscription_create or subscription_cycle (renewal).'],
+      ['AmountMinor', 'int', false, null, 'Amount in cents: paid amount for Paid, amount due for Failed.'],
+      ['Currency', 'char(3)', false, "'USD'", 'ISO currency of the invoice.'],
+      ['InvoiceCreatedAtUtc', 'datetime2(3)', false, null, 'When Stripe created the invoice.'],
+      ['PaidAtUtc', 'datetime2(3)', true, null, 'When Stripe marked the invoice paid.'],
+      ['CreatedAtUtc', 'datetime2(3)', false, 'SYSUTCDATETIME()', ''],
+    ],
+    fk: [['SubscriptionId', 'billing.Subscription']],
+    uq: [[['StripeInvoiceId'], null]],
+    ix: [[['Status', 'PaidAtUtc']]],
+    ck: [
+      ['CK_Payment_Status', "Status IN ('Paid','Failed')"],
+      ['CK_Payment_Currency', "Currency IN ('USD')"],
+      ['CK_Payment_Amount', 'AmountMinor >= 0'],
+      ['CK_Payment_Paid', "(Status = 'Paid' AND PaidAtUtc IS NOT NULL) OR (Status <> 'Paid' AND PaidAtUtc IS NULL)"],
+    ],
+    purpose: 'One Stripe Sandbox invoice of a subscription: paid or failed. Only Paid rows count as collected demo revenue.',
+    ar: 'فاتورة Stripe تجريبية واحدة للاشتراك، مدفوعة أو فاشلة.',
+    feature: 'My Subscription payment history, Admin → Sandbox Billing collected amount and recent payments.',
+    why: 'Many invoices per subscription (first payment and renewals). The unique invoice id makes repeated webhooks harmless.',
+  },
+  {
+    n: 'billing.WebhookEvent', base: null, approved: 'Owner approval, Phase 9 (4 December 2026): Stripe Sandbox subscriptions.', rv: false,
+    add: [
+      ['Id', 'bigint', false, 'IDENTITY(1,1)', ''],
+      ['StripeEventId', 'varchar(255)', false, null, 'Stripe Event (evt_...). Unique, so a repeated delivery is recognised.'],
+      ['EventType', 'varchar(100)', false, null, 'Stripe event type, for example invoice.paid.'],
+      ['StripeCreatedAtUtc', 'datetime2(3)', false, null, 'When Stripe created the event.'],
+      ['Status', 'nvarchar(12)', false, "'Received'", 'Processed and Ignored are final. Failed stays retryable: Stripe delivers it again.'],
+      ['DeliveryCount', 'int', false, '1', 'How many signed deliveries of this event arrived.'],
+      ['ReceivedAtUtc', 'datetime2(3)', false, null, 'Latest signed delivery.'],
+      ['ProcessedAtUtc', 'datetime2(3)', true, null, 'When processing committed.'],
+      ['ErrorCategory', 'nvarchar(40)', true, null, 'Short safe reason (for example StripeApiError or UnknownSubscription). Never the payload.'],
+      ['CreatedAtUtc', 'datetime2(3)', false, 'SYSUTCDATETIME()', 'First delivery.'],
+    ],
+    uq: [[['StripeEventId'], null]],
+    ix: [[['Status', 'ReceivedAtUtc']]],
+    ck: [
+      ['CK_WebhookEvent_Status', "Status IN ('Received','Processed','Ignored','Failed')"],
+      ['CK_WebhookEvent_Deliveries', 'DeliveryCount >= 1'],
+      ['CK_WebhookEvent_Processed', "(Status IN ('Processed','Ignored') AND ProcessedAtUtc IS NOT NULL) OR (Status IN ('Received','Failed') AND ProcessedAtUtc IS NULL)"],
+    ],
+    purpose: 'One signed Stripe webhook event and whether DeepSprout processed it. No raw payload or payment details are stored.',
+    ar: 'حدث Stripe موقّع واحد وحالة معالجته، دون حفظ محتواه.',
+    feature: 'POST /api/billing/stripe-webhook idempotency and retry visibility, Admin → Sandbox Billing.',
+    why: 'Stripe can repeat, delay or reorder events. The unique event id and the processing status make each event safe to receive more than once.',
+  },
 ];
 
 // v4 tables that do not survive as a table. dest = where the information goes.
@@ -699,11 +799,11 @@ export const MERGES = {
 
 // Features deferred in v4 and still deferred (not part of the 87).
 export const DEFERRED = [
-  ['commercial.PlanVersion', 'Commercial subscriptions deferred by owner'],
-  ['commercial.PlanFeature', 'Commercial subscriptions deferred by owner'],
-  ['commercial.Subscription', 'Commercial subscriptions deferred by owner'],
-  ['commercial.EntitlementAllocation', 'Commercial subscriptions deferred by owner'],
-  ['commercial.UsageLedger', 'Commercial subscriptions deferred by owner'],
+  ['commercial.PlanVersion', 'Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead'],
+  ['commercial.PlanFeature', 'Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead'],
+  ['commercial.Subscription', 'Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead'],
+  ['commercial.EntitlementAllocation', 'Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead'],
+  ['commercial.UsageLedger', 'Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead'],
   ['community.JointGoal', 'Community Challenge / Joint Goals excluded by owner'],
   ['community.JointGoalMember', 'Community Challenge / Joint Goals excluded by owner'],
   ['community.JointGoalCheckIn', 'Community Challenge / Joint Goals excluded by owner'],

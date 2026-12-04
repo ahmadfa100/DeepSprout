@@ -1741,3 +1741,101 @@ Every uploaded private file (verification proofs, excuses, incident files, submi
 
 ---
 
+## Schema `billing`
+
+### `billing.Subscription`
+
+One DeepSprout Plus subscription of one person in Stripe Sandbox and its lifecycle. Ended subscriptions stay as history; a person has at most one live subscription.
+
+*اشتراك DeepSprout Plus لشخص واحد في بيئة Stripe التجريبية ودورة حياته.*
+
+| Column | Type | Null | Default | Note |
+|---|---|:-:|---|---|
+| Id (PK) | bigint |  | IDENTITY(1,1) |  |
+| PersonId | bigint |  |  | The signed-in person who started Checkout. Resolved on the server, never sent by the browser. · FK → iam.Person |
+| PlanInterval | nvarchar(12) |  |  | DeepSprout Plus plan: Monthly or Annual. · Values: Monthly, Annual |
+| Status | nvarchar(16) |  | 'Pending' | Pending = Checkout started. Later values follow the Stripe subscription status (incomplete, active, past_due, unpaid, paused, canceled, incomplete_expired). Expired also covers a Checkout that ended without paying. · Values: Pending, Incomplete, Active, PastDue, Unpaid, Paused, Cancelled, Expired |
+| StripeCustomerId | varchar(255) |  |  | Stripe Customer (cus_...) that DeepSprout created for this person. |
+| StripeCheckoutSessionId | varchar(255) | Y |  | Stripe Checkout Session (cs_...) that started this subscription. |
+| StripeSubscriptionId | varchar(255) | Y |  | Stripe Subscription (sub_...). Set only from a signed webhook after Stripe confirms it. |
+| StripePriceId | varchar(255) |  |  | Configured Stripe Price (price_...) chosen by the server from the plan. |
+| Currency | char(3) |  | 'USD' | ISO currency of the price. · Values: USD |
+| UnitAmountMinor | int |  |  | Price per billing interval in cents (399 monthly, 2999 annual). Integer, never floating point. |
+| CurrentPeriodStartUtc | datetime2(3) | Y |  | Start of the paid period reported by Stripe. |
+| CurrentPeriodEndUtc | datetime2(3) | Y |  | Renewal date, or the last day of access when cancellation is scheduled. |
+| CancelAtPeriodEnd | bit |  | 0 | True when the person scheduled cancellation at the end of the period. |
+| CancelAtUtc | datetime2(3) | Y |  | When Stripe will end the subscription, if scheduled. |
+| CanceledAtUtc | datetime2(3) | Y |  | When cancellation was requested. |
+| EndedAtUtc | datetime2(3) | Y |  | When the subscription actually ended. |
+| CreatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() |  |
+| UpdatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() | Last time a webhook or the person changed this row. |
+
+**Unique:** `(StripeSubscriptionId)` WHERE StripeSubscriptionId IS NOT NULL · `(StripeCheckoutSessionId)` WHERE StripeCheckoutSessionId IS NOT NULL · `(PersonId)` WHERE Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused')
+
+**CHECK:** `CK_Subscription_Amount`: UnitAmountMinor > 0
+
+**Indexes:** (PersonId, CreatedAtUtc) · (StripeCustomerId)
+
+**Used by:** Pricing checkout, My Subscription, cancellation at period end, Admin → Sandbox Billing.
+
+---
+
+### `billing.Payment`
+
+One Stripe Sandbox invoice of a subscription: paid or failed. Only Paid rows count as collected demo revenue.
+
+*فاتورة Stripe تجريبية واحدة للاشتراك، مدفوعة أو فاشلة.*
+
+| Column | Type | Null | Default | Note |
+|---|---|:-:|---|---|
+| Id (PK) | bigint |  | IDENTITY(1,1) |  |
+| SubscriptionId | bigint |  |  | Subscription the invoice belongs to. · FK → billing.Subscription |
+| StripeInvoiceId | varchar(255) |  |  | Stripe Invoice (in_...). One invoice is one row, whichever events describe it. |
+| StripePaymentIntentId | varchar(255) | Y |  | Stripe PaymentIntent (pi_...) when Stripe reports one. No card data is stored. |
+| Status | nvarchar(12) |  |  | Paid = Stripe marked the invoice paid. Failed = the latest payment attempt failed. · Values: Paid, Failed |
+| BillingReason | nvarchar(40) | Y |  | Stripe billing reason, for example subscription_create or subscription_cycle (renewal). |
+| AmountMinor | int |  |  | Amount in cents: paid amount for Paid, amount due for Failed. |
+| Currency | char(3) |  | 'USD' | ISO currency of the invoice. · Values: USD |
+| InvoiceCreatedAtUtc | datetime2(3) |  |  | When Stripe created the invoice. |
+| PaidAtUtc | datetime2(3) | Y |  | When Stripe marked the invoice paid. |
+| CreatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() |  |
+
+**Unique:** `(StripeInvoiceId)`
+
+**CHECK:** `CK_Payment_Amount`: AmountMinor >= 0 · `CK_Payment_Paid`: (Status = 'Paid' AND PaidAtUtc IS NOT NULL) OR (Status <> 'Paid' AND PaidAtUtc IS NULL)
+
+**Indexes:** (Status, PaidAtUtc)
+
+**Used by:** My Subscription payment history, Admin → Sandbox Billing collected amount and recent payments.
+
+---
+
+### `billing.WebhookEvent`
+
+One signed Stripe webhook event and whether DeepSprout processed it. No raw payload or payment details are stored.
+
+*حدث Stripe موقّع واحد وحالة معالجته، دون حفظ محتواه.*
+
+| Column | Type | Null | Default | Note |
+|---|---|:-:|---|---|
+| Id (PK) | bigint |  | IDENTITY(1,1) |  |
+| StripeEventId | varchar(255) |  |  | Stripe Event (evt_...). Unique, so a repeated delivery is recognised. |
+| EventType | varchar(100) |  |  | Stripe event type, for example invoice.paid. |
+| StripeCreatedAtUtc | datetime2(3) |  |  | When Stripe created the event. |
+| Status | nvarchar(12) |  | 'Received' | Processed and Ignored are final. Failed stays retryable: Stripe delivers it again. · Values: Received, Processed, Ignored, Failed |
+| DeliveryCount | int |  | 1 | How many signed deliveries of this event arrived. |
+| ReceivedAtUtc | datetime2(3) |  |  | Latest signed delivery. |
+| ProcessedAtUtc | datetime2(3) | Y |  | When processing committed. |
+| ErrorCategory | nvarchar(40) | Y |  | Short safe reason (for example StripeApiError or UnknownSubscription). Never the payload. |
+| CreatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() | First delivery. |
+
+**Unique:** `(StripeEventId)`
+
+**CHECK:** `CK_WebhookEvent_Deliveries`: DeliveryCount >= 1 · `CK_WebhookEvent_Processed`: (Status IN ('Processed','Ignored') AND ProcessedAtUtc IS NOT NULL) OR (Status IN ('Received','Failed') AND ProcessedAtUtc IS NULL)
+
+**Indexes:** (Status, ReceivedAtUtc)
+
+**Used by:** POST /api/billing/stripe-webhook idempotency and retry visibility, Admin → Sandbox Billing.
+
+---
+

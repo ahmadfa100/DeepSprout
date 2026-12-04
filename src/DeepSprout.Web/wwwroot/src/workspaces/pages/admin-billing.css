@@ -1,0 +1,6 @@
+/* Platform Admin → Sandbox Billing. Loaded by admin-billing.js. */
+.billing-sandbox-ribbon { display: inline-flex; align-items: center; gap: 8px; margin: 4px 0 18px; padding: 8px 14px; border: 1px dashed #d9b45a; border-radius: 999px; color: #7a5810; background: #fff8e6; font-size: .8rem; font-weight: 700; }
+.billing-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700; white-space: nowrap; }
+.billing-badge.is-good { color: #136a44; background: #e2f3e4; }
+.billing-badge.is-bad { color: #94372c; background: #fbe6e2; }
+.billing-badge.is-wait { color: #8a5f0e; background: #fff1cc; }

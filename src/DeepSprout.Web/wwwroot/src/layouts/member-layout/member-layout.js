@@ -35,6 +35,7 @@
           <p class="member-session-state" role="status">Checking your session…</p>
           <div class="member-signed-in-links" hidden>
             <a href="${root}src/pages/member/profile/profile.html">Profile &amp; settings</a>
+            <a href="${root}billing/subscription">My subscription</a>
             <a class="member-review-link" href="${root}src/pages/member/recovery-plan/recovery-plan.html#adjust">Weekly Review &amp; Plan Adjustments</a>
             <a href="${root}src/pages/member/explore/explore.html#my-registrations">My registrations</a>
             <a href="${root}src/pages/member/explore/explore.html#my-bookings">My Bookings</a>

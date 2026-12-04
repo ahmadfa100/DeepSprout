@@ -24,6 +24,7 @@ flowchart LR
   governance["governance (1)"]
   ops["ops (3)"]
   files["files (1)"]
+  billing["billing (3)"]
   org -->|6| iam
   org -->|1| files
   org -->|1| institution
@@ -72,6 +73,7 @@ flowchart LR
   governance -->|1| iam
   ops -->|2| iam
   files -->|1| iam
+  billing -->|1| iam
 ```
 
 Arrow = "has foreign keys into"; the number is how many FK columns cross that boundary.
@@ -868,6 +870,31 @@ erDiagram
     nvarchar Status
   }
   iam_Person |o--o{ files_SecureFile : "OwnerPersonId"
+  iam_Person {
+    bigint Id PK
+  }
+```
+
+## 20. billing
+
+```mermaid
+erDiagram
+  billing_Subscription {
+    bigint Id PK
+    bigint PersonId FK
+    nvarchar Status
+  }
+  iam_Person ||--o{ billing_Subscription : "PersonId"
+  billing_Payment {
+    bigint Id PK
+    bigint SubscriptionId FK
+    nvarchar Status
+  }
+  billing_Subscription ||--o{ billing_Payment : "SubscriptionId"
+  billing_WebhookEvent {
+    bigint Id PK
+    nvarchar Status
+  }
   iam_Person {
     bigint Id PK
   }

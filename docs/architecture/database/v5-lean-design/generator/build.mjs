@@ -20,6 +20,8 @@ const warn = (m) => warnings.push(m);
 const map = {};
 const keepSet = new Set();
 for (const t of TABLES) {
+  // Owner-approved additions (v5-lean-3 billing) have no v4 ancestor.
+  if (!t.base) { if (!t.approved) err(`${t.n}: a table without a v4 base needs an approved note`); continue; }
   if (!v4By[t.base]) err(`unknown base ${t.base}`);
   if (keepSet.has(t.base)) err(`base used twice ${t.base}`);
   keepSet.add(t.base);
@@ -45,7 +47,7 @@ const keepCkName = /_(Scope|Owner|Parent|Target|Source|Subject)$/;
 // ── 2. build each v5 table ──────────────────────────────────────────
 const out = [];
 for (const spec of TABLES) {
-  const b = v4By[spec.base];
+  const b = spec.base ? v4By[spec.base] : { rowKind: 'mutable', columns: [], foreignKeys: [], unique: [], checks: [], indexes: [] };
   const rename = spec.rename || {};
   const drop = new Set(spec.drop || []);
   const cols = [];
@@ -194,7 +196,7 @@ const stats = {
   jsonColumns: out.reduce((n, t) => n + t.columns.filter((c) => /Json$/.test(c.name)).length, 0),
   rowVersionTables: out.filter((t) => t.rv).length,
   triggers: 0, storedProcedures: 0,
-  mapping: { KEEP: TABLES.length, MERGE: Object.values(MERGES).filter((v) => v[0] === 'MERGE').length, REMOVE: Object.values(MERGES).filter((v) => v[0] === 'REMOVE').length, DEFER: DEFERRED.length },
+  mapping: { KEEP: TABLES.filter((t) => t.base).length, ADDED: TABLES.filter((t) => !t.base).length, MERGE: Object.values(MERGES).filter((v) => v[0] === 'MERGE').length, REMOVE: Object.values(MERGES).filter((v) => v[0] === 'REMOVE').length, DEFER: DEFERRED.length },
 };
 const v4Stats = { tables: 87, columns: v4.tables.reduce((n, t) => n + t.columns.length, 0), foreignKeys: 234, checks: 294, guards: v4.tables.reduce((n, t) => n + (t.guards || []).length, 0), jsonColumns: v4.tables.reduce((n, t) => n + t.columns.filter((c) => /Json$/.test(c.name)).length, 0) };
 if (stats.mapping.KEEP + stats.mapping.MERGE + stats.mapping.REMOVE !== 87) err(`87 does not reconcile: ${JSON.stringify(stats.mapping)}`);
@@ -203,7 +205,7 @@ if (stats.mapping.KEEP + stats.mapping.MERGE + stats.mapping.REMOVE !== 87) err(
 const w = (f, s) => fs.writeFileSync(path.join(outDir, f), s, 'utf8');
 const esc = (s) => String(s ?? '').replace(/\|/g, '\\|');
 const short = (n) => n.split('.')[1];
-const modOrder = ['iam', 'org', 'personal', 'lab', 'recovery', 'activity', 'shield', 'institution', 'coach', 'task', 'session', 'provider', 'forms', 'community', 'partnership', 'governance', 'ops', 'files'];
+const modOrder = ['iam', 'org', 'personal', 'lab', 'recovery', 'activity', 'shield', 'institution', 'coach', 'task', 'session', 'provider', 'forms', 'community', 'partnership', 'governance', 'ops', 'files', 'billing'];
 const mods = modOrder.filter((m) => out.some((t) => t.module === m));
 const colText = (c) => `${c.name} ${c.type}${c.nullable ? ' NULL' : ''}`;
 
@@ -269,7 +271,9 @@ const colText = (c) => `${c.name} ${c.type}${c.nullable ? ' NULL' : ''}`;
   rows.sort((a, b) => a[0].localeCompare(b[0]));
   let s = `# DeepSprout v4 (87) → v5 (${stats.tables}) Mapping\n\n> Generated. Every v4 table has exactly one disposition.\n\n`;
   s += `## Reconciliation\n\n| | Count |\n|---|---:|\n| v4 tables | 87 |\n| KEEP (survive as a v5 table) | ${stats.mapping.KEEP} |\n| MERGE (folded into another v5 table or column) | ${stats.mapping.MERGE} |\n| REMOVE (no storage; derived or covered by existing keys) | ${stats.mapping.REMOVE} |\n| **KEEP + MERGE + REMOVE** | **${stats.mapping.KEEP + stats.mapping.MERGE + stats.mapping.REMOVE}** |\n| DEFER (from the 129-table database; not in v4, still not built) | ${stats.mapping.DEFER} |\n\n`;
-  s += `87 = ${stats.mapping.KEEP} + ${stats.mapping.MERGE} + ${stats.mapping.REMOVE}. v5 table count = KEEP = **${stats.tables}** (no new table is introduced).\n\n`;
+  s += `87 = ${stats.mapping.KEEP} + ${stats.mapping.MERGE} + ${stats.mapping.REMOVE}. v5 table count = KEEP + owner-approved additions = ${stats.mapping.KEEP} + ${stats.mapping.ADDED} = **${stats.tables}**.\n\n`;
+  const added = TABLES.filter((t) => !t.base);
+  if (added.length) s += '## Owner-approved additions (no v4 ancestor)\n\n| v5 table | Approval |\n|---|---|\n' + added.map((t) => `| \`${t.n}\` | ${esc(t.approved)} |`).join('\n') + '\n\n';
   s += `| v4 table | Disposition | v5 destination | Reason |\n|---|---|---|---|\n`;
   for (const r of rows) s += `| \`${r[0]}\` | **${r[1]}** | ${r[2] === '—' ? '—' : '`' + r[2] + '`'} | ${esc(r[3])} |\n`;
   w('03-v4-to-v5-mapping.md', s);
@@ -353,11 +357,11 @@ const colText = (c) => `${c.name} ${c.type}${c.nullable ? ' NULL' : ''}`;
 
 // appendix: table width, v4 vs v5
 {
-  const rows = out.map((t) => ({ t: t.table, v4: v4By[t.base].columns.length, v5: t.columns.length, nul: t.columns.filter((c) => c.nullable).length, json: t.columns.filter((c) => /Json$/.test(c.name)).length })).sort((a, b) => b.v5 - a.v5);
+  const rows = out.map((t) => ({ t: t.table, v4: t.base ? v4By[t.base].columns.length : '—', v5: t.columns.length, nul: t.columns.filter((c) => c.nullable).length, json: t.columns.filter((c) => /Json$/.test(c.name)).length })).sort((a, b) => b.v5 - a.v5);
   let s = '# Appendix — Table width, v4 vs v5\n\n> Generated. v4 counts include CreatedAtUtc/UpdatedAtUtc/RowVersion on every table; v5 removes UpdatedAtUtc everywhere and RowVersion from 70 tables. A table that absorbed others can gain columns.\n\n| v5 table | v4 columns | v5 columns | nullable (v5) | JSON columns |\n|---|---:|---:|---:|---:|\n';
   for (const r of rows) s += `| \`${r.t}\` | ${r.v4} | ${r.v5} | ${r.nul} | ${r.json} |\n`;
   const wide = rows.filter((r) => r.v5 >= 20).length;
-  const wide4 = out.filter((t) => v4By[t.base].columns.length >= 20).length;
+  const wide4 = out.filter((t) => t.base && v4By[t.base].columns.length >= 20).length;
   s += `\nTables with 20 or more columns among these ${out.length}: v4 ${wide4}, v5 ${wide}.\n`;
   w('appendix-table-width.md', s);
   stats.wide = { v4: wide4, v5: wide };

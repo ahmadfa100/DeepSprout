@@ -1,0 +1,86 @@
+@model CheckoutResultViewModel
+@{
+  var row = Model.Subscription;
+  string Date(DateTime? value) => value?.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) ?? "—";
+  // Polling reads the verified state only; it never activates anything.
+  string? statusUrl = Model.State is "confirming" or "payment-pending" && Model.SessionId is not null
+    ? "/billing/checkout/status?session_id=" + Uri.EscapeDataString(Model.SessionId) : null;
+  var (tone, icon, kicker, title, lead) = Model.State switch
+  {
+    "confirming" => ("waiting", "i-clock", "Stripe Sandbox", "Confirming your subscription…",
+      "Stripe has sent you back to DeepSprout. Plus becomes active only after Stripe confirms the payment directly to our server. This usually takes a few seconds."),
+    "active" => ("success", "i-check", "Stripe Sandbox · confirmed", "Your Plus membership is active.",
+      "Stripe confirmed the payment and DeepSprout recorded it. Thank you for testing DeepSprout Plus."),
+    "payment-pending" => ("waiting", "i-clock", "Stripe Sandbox", "We're still confirming your payment.",
+      "Stripe has not finished the payment yet. Nothing is active until Stripe confirms it."),
+    "payment-failed" => ("problem", "i-alert", "Stripe Sandbox", "Payment could not be completed.",
+      "Stripe reports that the payment did not go through. Your core journey is unaffected."),
+    "expired" => ("neutral", "i-clock", "Stripe Sandbox", "This checkout ended without a payment.",
+      "No subscription was started and nothing was charged."),
+    "cancelled" => ("neutral", "i-cross", "Checkout cancelled", "No payment was taken.",
+      "You left Stripe Checkout, so no subscription was started and nothing was charged. Your free journey continues as before."),
+    "ended" => ("neutral", "i-sprout", "Stripe Sandbox", "This subscription has ended.",
+      "Your Recovery, Practice and Garden progress are unchanged."),
+    _ => ("neutral", "i-alert", "Stripe Sandbox", "We couldn't find that checkout.",
+      "It may belong to another account, or it was never completed. Nothing was activated.")
+  };
+}
+<!doctype html>
+<html lang="en">
+<head>
+  @await Html.PartialAsync("~/Views/Billing/_BillingHead.cshtml", "Checkout")
+</head>
+<body data-page="pricing" data-root="/">
+  @await Html.PartialAsync("~/Views/Billing/_BillingIcons.cshtml")
+  <div data-site-header></div>
+  <main class="billing-shell">
+    <section class="result-card is-@tone" aria-labelledby="result-title" data-state="@Model.State" data-status-url="@statusUrl">
+      <span class="result-icon" aria-hidden="true"><svg><use href="#@icon"/></svg></span>
+      <p class="billing-kicker">@kicker</p>
+      <h1 id="result-title">@title</h1>
+      <p class="result-lead">@lead</p>
+
+      @if (row is not null && Model.State is "active" or "payment-failed" or "payment-pending")
+      {
+        <dl class="fact-grid">
+          <div><dt>Plan</dt><dd>@row.PlanName</dd></div>
+          <div><dt>Price</dt><dd>@row.PriceText</dd></div>
+          <div><dt>Status</dt><dd>@row.StatusLabel</dd></div>
+          <div><dt>@(row.IsEnding ? "Ends on" : "Renews on")</dt><dd>@Date(row.IsEnding ? row.AccessEndsUtc : row.CurrentPeriodEndUtc)</dd></div>
+        </dl>
+      }
+
+      @if (Model.State is "confirming" or "payment-pending")
+      {
+        <p class="status-line" role="status" aria-live="polite" data-status-message>Checking with DeepSprout's server…</p>
+        <p class="status-help" data-status-help hidden>Still waiting for Stripe's confirmation. Nothing is active until it arrives. In a local demo, make sure the Stripe CLI listener is running, then check again.</p>
+      }
+
+      <div class="result-actions">
+        @switch (Model.State)
+        {
+          case "active":
+            <a class="billing-button primary" href="/billing/subscription">View my subscription <svg><use href="#i-arrow"/></svg></a>
+            <a class="billing-button outline" href="/src/pages/member/dashboard/dashboard.html">Back to my journey</a>
+            break;
+          case "confirming":
+          case "payment-pending":
+            <a class="billing-button primary" href="" data-check-again>Check again <svg><use href="#i-refresh"/></svg></a>
+            <a class="billing-button outline" href="/billing/subscription">My subscription</a>
+            break;
+          case "payment-failed":
+            <a class="billing-button primary" href="/billing/subscription">Review my subscription <svg><use href="#i-arrow"/></svg></a>
+            <a class="billing-button outline" href="/src/pages/public/pricing/pricing.html">Back to Pricing</a>
+            break;
+          default:
+            <a class="billing-button primary" href="/src/pages/public/pricing/pricing.html#plans">Return to Pricing <svg><use href="#i-arrow"/></svg></a>
+            <a class="billing-button outline" href="/src/pages/member/dashboard/dashboard.html">Continue for free</a>
+            break;
+        }
+      </div>
+      <p class="sandbox-note"><svg aria-hidden="true"><use href="#i-flask"/></svg> Stripe Sandbox — test payments only. No real money is collected.</p>
+    </section>
+  </main>
+  <div data-site-footer></div>
+</body>
+</html>

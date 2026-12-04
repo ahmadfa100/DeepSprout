@@ -1,19 +1,19 @@
 # DeepSprout database architecture
 
-**Status (8 November 2026): approved.** DeepSprout's target database is the **v5 lean design: 58 application tables in 18 schemas**, one SQL Server database and one V5 EF Core context (`DeepSproutV5DbContext`). The older 129-table M1 model is historical. SQL Server system objects, the EF migration history and the ASP.NET Core Identity framework tables are outside the 58.
+**Status (4 December 2026): approved.** DeepSprout's target database is the **v5 lean design: 61 application tables in 19 schemas**, one SQL Server database and one V5 EF Core context (`DeepSproutV5DbContext`). The older 129-table M1 model is historical. SQL Server system objects, the EF migration history and the ASP.NET Core Identity framework tables are outside the 61.
 
-Current revision: **v5-lean-2**, which applies Onboarding 2.0 and the [4 November v4.1 decisions](../p0-target-v4.1.md) inside the same 58 tables.
+Current revision: **v5-lean-3** (Phase 9, 4 December 2026): the 58 tables of v5-lean-2 unchanged, plus exactly three owner-approved billing tables for the [Stripe Sandbox subscription demonstration](../../implementation/phase-9-stripe-subscriptions.md). v5-lean-2 (8 November 2026) applied Onboarding 2.0 and the [4 November v4.1 decisions](../p0-target-v4.1.md) inside the original 58 tables.
 
 ## Read in this order
 
 | Document | What it answers |
 |---|---|
-| [Persistence contract](persistence-contract.md) | Where each UI workflow keeps its data today, which of the 58 tables it maps to, the Onboarding 2.0 setup-answer contract and the browser-state → database mapping |
+| [Persistence contract](persistence-contract.md) | Where each UI workflow keeps its data today, which of the 61 tables it maps to, the Onboarding 2.0 setup-answer contract and the browser-state → database mapping |
 | [EF Core adoption](efcore-v5-adoption.md) | The V5 EF Core model, baseline, v5-lean-2 and Identity migrations, new database setup, and the historical adoption evidence |
 | [v5 lean design](v5-lean-design/README.md) | The table inventory, data dictionary, ERDs, generator and the executable SQL script |
 | [Historical M1 database](historical-m1-validation-database.md) | What `DeepSprout_Validation` and the 129-table EF code are, and why they are kept only for history |
 
-## The 58 tables
+## The 61 tables
 
 `R` marks a table retired by v4.1. It keeps its history readable; the application role cannot insert, change or delete its rows.
 
@@ -37,6 +37,7 @@ Current revision: **v5-lean-2**, which applies Onboarding 2.0 and the [4 Novembe
 | `governance` | ContentRelease | Admin-published content and Garden rules |
 | `ops` | AuditEvent, Notification, OutboxMessage | Insert-only audit history, notifications, reliable email outbox |
 | `files` | SecureFile | Private files reached through their owning record |
+| `billing` | Subscription, Payment, WebhookEvent | v5-lean-3 (Phase 9): Stripe Sandbox DeepSprout Plus subscriptions, their paid or failed invoices, and idempotent webhook processing. Never grants roles or core features |
 
 The `provider` schema keeps its approved table names; since v4.1 its rows are owned by an Institution (`provider.Experience.OrganizationId`). Final entity and route names for outdoor activities are still an open v4.1 item.
 
@@ -47,7 +48,7 @@ The `provider` schema keeps its approved table names; since v4.1 its rows are ow
 | Source of truth (edit this) | `v5-lean-design/generator/model.mjs` |
 | Generated dictionary, inventory, ERDs, `schema.json` | `v5-lean-design/` (`node generator/build.mjs`) |
 | Executable SQL script (schema, demo data, queries) | `v5-lean-design/submission/DeepSprout-v5-FULL-Database.sql` (`node generator/emit-sql.mjs`) |
-| Negative and behaviour tests (40, rolled back) | `v5-lean-design/submission/DeepSprout-v5-NEGATIVE-TESTS.sql` |
+| Negative and behaviour tests (51, rolled back) | `v5-lean-design/submission/DeepSprout-v5-NEGATIVE-TESTS.sql` |
 | EF Core model | `src/DeepSprout.Domain/V5/`, `src/DeepSprout.Infrastructure/V5/` (`node generator/emit-efcore.mjs`) |
 | EF Core migrations | `src/DeepSprout.Infrastructure/V5/Migrations/` |
 | Adopt an existing v5 database | `v5-lean-design/submission/adopt-v5-baseline.sql` |
@@ -64,8 +65,8 @@ To change the schema: edit `model.mjs` (and `generator/sql/seed.sql` if demo row
 
 ## Rules that must not be broken
 
-- 58 application tables. A requirement that seems to need a new table is first mapped to existing tables, columns, JSON contracts or `ops.AuditEvent`; if it truly does not fit, document the conflict and ask the owner.
+- 61 application tables (58 + the three Phase 9 billing tables). A requirement that seems to need a new table is first mapped to existing tables, columns, JSON contracts or `ops.AuditEvent`; if it truly does not fit, document the conflict and ask the owner.
 - Never delete history to fit a new rule. Retire a concept by freezing its rows (permissions) and refusing new ones (constraints and services).
-- The running MVC host uses V5 SQL for the migrated Individual and Community flows in the persistence contract. The 58 application tables are counted separately from Identity framework and EF migration metadata. Partner demo records remain browser-local.
+- The running MVC host uses V5 SQL for the migrated Individual and Community flows in the persistence contract. The 61 application tables are counted separately from Identity framework and EF migration metadata. Partner demo records remain browser-local.
 
 The [1 December 2026 owner decision](../p0-target-v4.1.md#final-owner-decision--1-december-2026) supersedes Lab descriptions in the generated V5 design artifacts. Both Lab tables remain in the 58-table inventory. All historical rows, mappings and relationships are retained.

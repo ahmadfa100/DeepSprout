@@ -13,6 +13,7 @@
 | `task.Assignment` | 11 | 19 | 6 | 1 |
 | `task.OperationalReport` | 23 | 19 | 10 | 3 |
 | `org.StaffAppointment` | 21 | 18 | 11 | 0 |
+| `billing.Subscription` | — | 18 | 7 | 0 |
 | `partnership.PartnershipLink` | 20 | 17 | 11 | 1 |
 | `recovery.RecoveryCycle` | 17 | 16 | 6 | 0 |
 | `activity.PracticeAttempt` | 16 | 16 | 8 | 0 |
@@ -44,11 +45,13 @@
 | `shield.ExtensionInstallation` | 13 | 11 | 2 | 0 |
 | `shield.BrowserUsagePeriod` | 13 | 11 | 1 | 1 |
 | `session.SessionRegistration` | 15 | 11 | 3 | 0 |
+| `billing.Payment` | — | 11 | 3 | 0 |
 | `iam.OtpChallenge` | 12 | 10 | 2 | 0 |
 | `recovery.WeeklyReview` | 11 | 10 | 4 | 0 |
 | `provider.ProviderCohort` | 8 | 10 | 3 | 0 |
 | `community.Post` | 12 | 10 | 4 | 1 |
 | `files.SecureFile` | 14 | 10 | 2 | 0 |
+| `billing.WebhookEvent` | — | 10 | 2 | 0 |
 | `org.OrganizationMember` | 12 | 9 | 2 | 0 |
 | `activity.OfflineRoutine` | 11 | 9 | 3 | 1 |
 | `task.ReviewDecision` | 11 | 9 | 3 | 0 |
@@ -63,4 +66,4 @@
 | `community.Comment` | 8 | 6 | 0 | 0 |
 | `community.PostInteraction` | 5 | 6 | 1 | 0 |
 
-Tables with 20 or more columns among these 58: v4 9, v5 6.
+Tables with 20 or more columns among these 61: v4 9, v5 6.

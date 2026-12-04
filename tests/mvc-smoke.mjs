@@ -61,6 +61,11 @@ for (const { path: route, view } of routes) {
   if (route.startsWith('src/pages/auth/')) {
     assert.match(rendered, /name="__RequestVerificationToken"/, route);
     assert.match(rendered, /method="post"/, route);
+  } else if (route === 'src/pages/public/pricing/pricing.html') {
+    // Phase 9: Pricing is rendered from the Stripe Sandbox billing model (BillingController.Pricing).
+    assert.match(rendered, /Stripe Sandbox/, route);
+    assert.ok(rendered.includes('href="/register.html">Continue for free'), route);
+    assert.ok(!rendered.includes('action="/billing/checkout"'), 'visitors get no checkout form');
   } else {
     let expected = source;
     if (route === 'workspaces.html') {
@@ -68,10 +73,6 @@ for (const { path: route, view } of routes) {
         .replace('data-community-admin="@(ViewData["CommunityAdmin"])"', 'data-community-admin=""')
         .replace('data-representative="@(ViewData["RepresentativeName"])"', 'data-representative=""')
         .replace('data-individual="@(User.HasClaim("deepsprout:individual-workspace", "true") ? "yes" : "no")"', 'data-individual="no"');
-    }
-    if (route === 'src/pages/public/pricing/pricing.html') {
-      expected = expected.replace(/^@\{\n  var corePath = [^\n]+;\n\}\n/, '')
-        .replaceAll('href="@corePath"', 'href="/register.html"');
     }
     assert.equal(comparableView(rendered), comparableView(expected), `Rendered markup differs from view: ${route}`);
   }

@@ -2,6 +2,7 @@ import * as u from '../ui.js';
 import * as ds from '../ds.js';
 import * as institution from './institution-live.js';
 import * as reports from './admin-reports.js';
+import * as billing from './admin-billing.js';
 import {renderConsole,consoleAction} from './admin/console.js';
 import {loadServerCommunity} from '../admin-community.js';
 import {workspaceRequest} from '../workspace-api.js';
@@ -14,7 +15,7 @@ const contentStatuses = ['Draft','Published','Superseded'];
 const practiceStatuses = ['Draft','Published','Deprecated','Retired'];
 const labels = {overview:'Overview',users:'Accounts',organizations:'Institution Review',institutions:'Institutions',
   initiatives:'Initiatives',activities:'Outdoor Activities',moderation:'Community',cms:'Content Studio',
-  'activity-catalog':'Activity Catalog',reports:'Platform Reports',audit:'Audit'};
+  'activity-catalog':'Activity Catalog',reports:'Platform Reports',billing:'Sandbox Billing',audit:'Audit'};
 const types = {'iam.Person':'Account','org.VerificationCase':'Institution review','institution.Initiative':'Initiative',
   'provider.Experience':'Outdoor Activity','community.Post':'Community post','community.Comment':'Community comment',
   'admin.ReportExport':'Report export'};
@@ -52,6 +53,7 @@ export async function load(route) {
       return {community:await loadServerCommunity(route)};
     if (page === 'overview') return {overview:await api('overview')};
     if (page === 'reports') return {reports:await reports.load(route)};
+    if (page === 'billing') return {billing:await billing.load(route)};
     const key = {users:'accounts',institutions:'institutions',audit:'audit',cms:'content','activity-catalog':'practice-catalog'}[page] ||
       (resourcePage(page) ? 'resources/'+page : null);
     if (!key) return {};
@@ -193,6 +195,7 @@ export function render(ctx) {
   if (data.error) return ds.pageHead({title:labels[page] || 'Platform Admin'})+
     `<p class="panel form-error" role="alert">${esc(data.error)}</p>`;
   if (data.reports) return reports.render(data.reports);
+  if (data.billing) return billing.render(data.billing,route);
   if (data.institution) return institution.render({...ctx,institutionData:data.institution});
   if (data.community) return (page === 'audit' ? u.link('Governance audit',auditPath,'button quiet small') : '')+
     renderConsole({...ctx,community:data.community});

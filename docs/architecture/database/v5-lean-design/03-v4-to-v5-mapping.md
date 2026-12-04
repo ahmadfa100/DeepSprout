@@ -1,4 +1,4 @@
-# DeepSprout v4 (87) → v5 (58) Mapping
+# DeepSprout v4 (87) → v5 (61) Mapping
 
 > Generated. Every v4 table has exactly one disposition.
 
@@ -13,7 +13,15 @@
 | **KEEP + MERGE + REMOVE** | **87** |
 | DEFER (from the 129-table database; not in v4, still not built) | 9 |
 
-87 = 58 + 25 + 4. v5 table count = KEEP = **58** (no new table is introduced).
+87 = 58 + 25 + 4. v5 table count = KEEP + owner-approved additions = 58 + 3 = **61**.
+
+## Owner-approved additions (no v4 ancestor)
+
+| v5 table | Approval |
+|---|---|
+| `billing.Subscription` | Owner approval, Phase 9 (4 December 2026): Stripe Sandbox subscriptions. |
+| `billing.Payment` | Owner approval, Phase 9 (4 December 2026): Stripe Sandbox subscriptions. |
+| `billing.WebhookEvent` | Owner approval, Phase 9 (4 December 2026): Stripe Sandbox subscriptions. |
 
 | v4 table | Disposition | v5 destination | Reason |
 |---|---|---|---|
@@ -28,11 +36,11 @@
 | `coach.GroupMembership` | **KEEP** | `coach.GroupMembership` | Kept. |
 | `coach.OperationalGroup` | **KEEP** | `coach.OperationalGroup` | Kept. |
 | `coach.ProgramRevision` | **MERGE** | `coach.CoachProgram` | Current published content lives on the program; completion keeps its own frozen BasisJson. |
-| `commercial.EntitlementAllocation` | **DEFER** | — | Commercial subscriptions deferred by owner (unchanged from v4) |
-| `commercial.PlanFeature` | **DEFER** | — | Commercial subscriptions deferred by owner (unchanged from v4) |
-| `commercial.PlanVersion` | **DEFER** | — | Commercial subscriptions deferred by owner (unchanged from v4) |
-| `commercial.Subscription` | **DEFER** | — | Commercial subscriptions deferred by owner (unchanged from v4) |
-| `commercial.UsageLedger` | **DEFER** | — | Commercial subscriptions deferred by owner (unchanged from v4) |
+| `commercial.EntitlementAllocation` | **DEFER** | — | Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead (unchanged from v4) |
+| `commercial.PlanFeature` | **DEFER** | — | Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead (unchanged from v4) |
+| `commercial.PlanVersion` | **DEFER** | — | Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead (unchanged from v4) |
+| `commercial.Subscription` | **DEFER** | — | Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead (unchanged from v4) |
+| `commercial.UsageLedger` | **DEFER** | — | Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead (unchanged from v4) |
 | `community.Bookmark` | **MERGE** | `community.PostInteraction` | Kind = Bookmark. |
 | `community.Comment` | **KEEP** | `community.Comment` | Kept. |
 | `community.ContentReport` | **KEEP** | `community.ContentReport` | Kept and absorbs columns of merged tables. |

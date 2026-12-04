@@ -1,21 +1,22 @@
 {
- "version": "v5-lean-2",
+ "version": "v5-lean-3",
  "generatedFrom": "generator/model.mjs + v4 schema.json (read-only)",
- "tableCount": 58,
+ "tableCount": 61,
  "stats": {
-  "tables": 58,
-  "modules": 18,
-  "columns": 759,
-  "foreignKeys": 146,
-  "uniqueConstraints": 92,
-  "filteredUnique": 39,
-  "checks": 108,
+  "tables": 61,
+  "modules": 19,
+  "columns": 798,
+  "foreignKeys": 148,
+  "uniqueConstraints": 97,
+  "filteredUnique": 42,
+  "checks": 120,
   "jsonColumns": 38,
   "rowVersionTables": 21,
   "triggers": 0,
   "storedProcedures": 0,
   "mapping": {
    "KEEP": 58,
+   "ADDED": 3,
    "MERGE": 25,
    "REMOVE": 4,
    "DEFER": 9
@@ -8459,6 +8460,460 @@
    "purpose": "Every uploaded private file (verification proofs, excuses, incident files, submissions, post images).",
    "absorbs": [],
    "base": "files.SecureFile"
+  },
+  {
+   "table": "billing.Subscription",
+   "module": "billing",
+   "rowKind": "mutable",
+   "rv": false,
+   "retired": false,
+   "columns": [
+    {
+     "name": "Id",
+     "type": "bigint",
+     "nullable": false,
+     "default": "IDENTITY(1,1)",
+     "note": ""
+    },
+    {
+     "name": "PersonId",
+     "type": "bigint",
+     "nullable": false,
+     "default": null,
+     "note": "The signed-in person who started Checkout. Resolved on the server, never sent by the browser."
+    },
+    {
+     "name": "PlanInterval",
+     "type": "nvarchar(12)",
+     "nullable": false,
+     "default": null,
+     "note": "DeepSprout Plus plan: Monthly or Annual."
+    },
+    {
+     "name": "Status",
+     "type": "nvarchar(16)",
+     "nullable": false,
+     "default": "'Pending'",
+     "note": "Pending = Checkout started. Later values follow the Stripe subscription status (incomplete, active, past_due, unpaid, paused, canceled, incomplete_expired). Expired also covers a Checkout that ended without paying."
+    },
+    {
+     "name": "StripeCustomerId",
+     "type": "varchar(255)",
+     "nullable": false,
+     "default": null,
+     "note": "Stripe Customer (cus_...) that DeepSprout created for this person."
+    },
+    {
+     "name": "StripeCheckoutSessionId",
+     "type": "varchar(255)",
+     "nullable": true,
+     "default": null,
+     "note": "Stripe Checkout Session (cs_...) that started this subscription."
+    },
+    {
+     "name": "StripeSubscriptionId",
+     "type": "varchar(255)",
+     "nullable": true,
+     "default": null,
+     "note": "Stripe Subscription (sub_...). Set only from a signed webhook after Stripe confirms it."
+    },
+    {
+     "name": "StripePriceId",
+     "type": "varchar(255)",
+     "nullable": false,
+     "default": null,
+     "note": "Configured Stripe Price (price_...) chosen by the server from the plan."
+    },
+    {
+     "name": "Currency",
+     "type": "char(3)",
+     "nullable": false,
+     "default": "'USD'",
+     "note": "ISO currency of the price."
+    },
+    {
+     "name": "UnitAmountMinor",
+     "type": "int",
+     "nullable": false,
+     "default": null,
+     "note": "Price per billing interval in cents (399 monthly, 2999 annual). Integer, never floating point."
+    },
+    {
+     "name": "CurrentPeriodStartUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "Start of the paid period reported by Stripe."
+    },
+    {
+     "name": "CurrentPeriodEndUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "Renewal date, or the last day of access when cancellation is scheduled."
+    },
+    {
+     "name": "CancelAtPeriodEnd",
+     "type": "bit",
+     "nullable": false,
+     "default": "0",
+     "note": "True when the person scheduled cancellation at the end of the period."
+    },
+    {
+     "name": "CancelAtUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "When Stripe will end the subscription, if scheduled."
+    },
+    {
+     "name": "CanceledAtUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "When cancellation was requested."
+    },
+    {
+     "name": "EndedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "When the subscription actually ended."
+    },
+    {
+     "name": "CreatedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": false,
+     "default": "SYSUTCDATETIME()",
+     "note": ""
+    },
+    {
+     "name": "UpdatedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": false,
+     "default": "SYSUTCDATETIME()",
+     "note": "Last time a webhook or the person changed this row."
+    }
+   ],
+   "primaryKey": [
+    "Id"
+   ],
+   "foreignKeys": [
+    {
+     "column": "PersonId",
+     "references": "iam.Person"
+    }
+   ],
+   "unique": [
+    {
+     "columns": [
+      "StripeSubscriptionId"
+     ],
+     "filter": "StripeSubscriptionId IS NOT NULL"
+    },
+    {
+     "columns": [
+      "StripeCheckoutSessionId"
+     ],
+     "filter": "StripeCheckoutSessionId IS NOT NULL"
+    },
+    {
+     "columns": [
+      "PersonId"
+     ],
+     "filter": "Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused')"
+    }
+   ],
+   "checks": [
+    {
+     "name": "CK_Subscription_PlanInterval",
+     "expression": "PlanInterval IN ('Monthly','Annual')"
+    },
+    {
+     "name": "CK_Subscription_Status",
+     "expression": "Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused','Cancelled','Expired')"
+    },
+    {
+     "name": "CK_Subscription_Currency",
+     "expression": "Currency IN ('USD')"
+    },
+    {
+     "name": "CK_Subscription_Amount",
+     "expression": "UnitAmountMinor > 0"
+    },
+    {
+     "name": "CK_Subscription_Linked",
+     "expression": "Status IN ('Pending','Expired') OR StripeSubscriptionId IS NOT NULL"
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "PersonId",
+      "CreatedAtUtc"
+     ],
+     "filter": null
+    },
+    {
+     "columns": [
+      "StripeCustomerId"
+     ],
+     "filter": null
+    }
+   ],
+   "purpose": "One DeepSprout Plus subscription of one person in Stripe Sandbox and its lifecycle. Ended subscriptions stay as history; a person has at most one live subscription.",
+   "absorbs": [],
+   "base": null
+  },
+  {
+   "table": "billing.Payment",
+   "module": "billing",
+   "rowKind": "mutable",
+   "rv": false,
+   "retired": false,
+   "columns": [
+    {
+     "name": "Id",
+     "type": "bigint",
+     "nullable": false,
+     "default": "IDENTITY(1,1)",
+     "note": ""
+    },
+    {
+     "name": "SubscriptionId",
+     "type": "bigint",
+     "nullable": false,
+     "default": null,
+     "note": "Subscription the invoice belongs to."
+    },
+    {
+     "name": "StripeInvoiceId",
+     "type": "varchar(255)",
+     "nullable": false,
+     "default": null,
+     "note": "Stripe Invoice (in_...). One invoice is one row, whichever events describe it."
+    },
+    {
+     "name": "StripePaymentIntentId",
+     "type": "varchar(255)",
+     "nullable": true,
+     "default": null,
+     "note": "Stripe PaymentIntent (pi_...) when Stripe reports one. No card data is stored."
+    },
+    {
+     "name": "Status",
+     "type": "nvarchar(12)",
+     "nullable": false,
+     "default": null,
+     "note": "Paid = Stripe marked the invoice paid. Failed = the latest payment attempt failed."
+    },
+    {
+     "name": "BillingReason",
+     "type": "nvarchar(40)",
+     "nullable": true,
+     "default": null,
+     "note": "Stripe billing reason, for example subscription_create or subscription_cycle (renewal)."
+    },
+    {
+     "name": "AmountMinor",
+     "type": "int",
+     "nullable": false,
+     "default": null,
+     "note": "Amount in cents: paid amount for Paid, amount due for Failed."
+    },
+    {
+     "name": "Currency",
+     "type": "char(3)",
+     "nullable": false,
+     "default": "'USD'",
+     "note": "ISO currency of the invoice."
+    },
+    {
+     "name": "InvoiceCreatedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": false,
+     "default": null,
+     "note": "When Stripe created the invoice."
+    },
+    {
+     "name": "PaidAtUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "When Stripe marked the invoice paid."
+    },
+    {
+     "name": "CreatedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": false,
+     "default": "SYSUTCDATETIME()",
+     "note": ""
+    }
+   ],
+   "primaryKey": [
+    "Id"
+   ],
+   "foreignKeys": [
+    {
+     "column": "SubscriptionId",
+     "references": "billing.Subscription"
+    }
+   ],
+   "unique": [
+    {
+     "columns": [
+      "StripeInvoiceId"
+     ],
+     "filter": null
+    }
+   ],
+   "checks": [
+    {
+     "name": "CK_Payment_Status",
+     "expression": "Status IN ('Paid','Failed')"
+    },
+    {
+     "name": "CK_Payment_Currency",
+     "expression": "Currency IN ('USD')"
+    },
+    {
+     "name": "CK_Payment_Amount",
+     "expression": "AmountMinor >= 0"
+    },
+    {
+     "name": "CK_Payment_Paid",
+     "expression": "(Status = 'Paid' AND PaidAtUtc IS NOT NULL) OR (Status <> 'Paid' AND PaidAtUtc IS NULL)"
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "Status",
+      "PaidAtUtc"
+     ],
+     "filter": null
+    }
+   ],
+   "purpose": "One Stripe Sandbox invoice of a subscription: paid or failed. Only Paid rows count as collected demo revenue.",
+   "absorbs": [],
+   "base": null
+  },
+  {
+   "table": "billing.WebhookEvent",
+   "module": "billing",
+   "rowKind": "mutable",
+   "rv": false,
+   "retired": false,
+   "columns": [
+    {
+     "name": "Id",
+     "type": "bigint",
+     "nullable": false,
+     "default": "IDENTITY(1,1)",
+     "note": ""
+    },
+    {
+     "name": "StripeEventId",
+     "type": "varchar(255)",
+     "nullable": false,
+     "default": null,
+     "note": "Stripe Event (evt_...). Unique, so a repeated delivery is recognised."
+    },
+    {
+     "name": "EventType",
+     "type": "varchar(100)",
+     "nullable": false,
+     "default": null,
+     "note": "Stripe event type, for example invoice.paid."
+    },
+    {
+     "name": "StripeCreatedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": false,
+     "default": null,
+     "note": "When Stripe created the event."
+    },
+    {
+     "name": "Status",
+     "type": "nvarchar(12)",
+     "nullable": false,
+     "default": "'Received'",
+     "note": "Processed and Ignored are final. Failed stays retryable: Stripe delivers it again."
+    },
+    {
+     "name": "DeliveryCount",
+     "type": "int",
+     "nullable": false,
+     "default": "1",
+     "note": "How many signed deliveries of this event arrived."
+    },
+    {
+     "name": "ReceivedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": false,
+     "default": null,
+     "note": "Latest signed delivery."
+    },
+    {
+     "name": "ProcessedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "When processing committed."
+    },
+    {
+     "name": "ErrorCategory",
+     "type": "nvarchar(40)",
+     "nullable": true,
+     "default": null,
+     "note": "Short safe reason (for example StripeApiError or UnknownSubscription). Never the payload."
+    },
+    {
+     "name": "CreatedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": false,
+     "default": "SYSUTCDATETIME()",
+     "note": "First delivery."
+    }
+   ],
+   "primaryKey": [
+    "Id"
+   ],
+   "foreignKeys": [],
+   "unique": [
+    {
+     "columns": [
+      "StripeEventId"
+     ],
+     "filter": null
+    }
+   ],
+   "checks": [
+    {
+     "name": "CK_WebhookEvent_Status",
+     "expression": "Status IN ('Received','Processed','Ignored','Failed')"
+    },
+    {
+     "name": "CK_WebhookEvent_Deliveries",
+     "expression": "DeliveryCount >= 1"
+    },
+    {
+     "name": "CK_WebhookEvent_Processed",
+     "expression": "(Status IN ('Processed','Ignored') AND ProcessedAtUtc IS NOT NULL) OR (Status IN ('Received','Failed') AND ProcessedAtUtc IS NULL)"
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "Status",
+      "ReceivedAtUtc"
+     ],
+     "filter": null
+    }
+   ],
+   "purpose": "One signed Stripe webhook event and whether DeepSprout processed it. No raw payload or payment details are stored.",
+   "absorbs": [],
+   "base": null
   }
  ]
 }

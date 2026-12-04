@@ -1,0 +1,161 @@
+@model MySubscriptionViewModel
+@{
+  var current = Model.Current;
+  string Date(DateTime? value) => value?.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) ?? "—";
+  var tone = current?.Status switch { "Active" => current.CancelAtPeriodEnd ? "ending" : "active", "Pending" or "Incomplete" => "waiting", null => "free", _ => "problem" };
+  var badgeIcon = tone switch { "active" => "i-check", "ending" => "i-clock", "waiting" => "i-clock", _ => "i-alert" };
+  // The live subscription is always the newest row; everything after it is history.
+  var earlier = (current is null ? Model.History : Model.History.Skip(1)).ToList();
+}
+<!doctype html>
+<html lang="en">
+<head>
+  @await Html.PartialAsync("~/Views/Billing/_BillingHead.cshtml", "My subscription")
+</head>
+<body data-page="pricing" data-root="/">
+  @await Html.PartialAsync("~/Views/Billing/_BillingIcons.cshtml")
+  <div data-site-header></div>
+  <main class="billing-shell wide">
+    <header class="billing-head">
+      <div>
+        <p class="billing-kicker">My subscription</p>
+        <h1>@(current is null ? "You're on DeepSprout Free" : "DeepSprout Plus")</h1>
+      </div>
+      <p class="sandbox-pill"><svg aria-hidden="true"><use href="#i-flask"/></svg> Stripe Sandbox · test payments only</p>
+    </header>
+
+    @if (Model.Notice is not null)
+    {
+      <p class="billing-notice@(Model.NoticeIsError ? " is-error" : "")" role="status">@Model.Notice</p>
+    }
+
+    @if (current is null)
+    {
+      <section class="plan-panel is-free" aria-labelledby="free-title">
+        <span class="panel-icon" aria-hidden="true"><svg><use href="#i-sprout"/></svg></span>
+        <div class="panel-body">
+          <h2 id="free-title">Free core access</h2>
+          <p>Recovery, the four Meaningful Practices, Offline Routine, Insights and earned Personal Garden progress are all yours without a subscription.</p>
+          <div class="panel-actions">
+            <a class="billing-button primary" href="/src/pages/public/pricing/pricing.html#plans">See Plus plans <svg><use href="#i-arrow"/></svg></a>
+          </div>
+        </div>
+      </section>
+    }
+    else
+    {
+      <section class="plan-panel is-@tone" aria-labelledby="plan-title">
+        <span class="panel-icon" aria-hidden="true"><svg><use href="#@(current.PlanInterval == "Annual" ? "i-crown" : "i-sprout")"/></svg></span>
+        <div class="panel-body">
+          <div class="panel-title-row">
+            <h2 id="plan-title">@current.PlanName</h2>
+            <span class="status-badge is-@tone"><svg aria-hidden="true"><use href="#@badgeIcon"/></svg>@current.StatusLabel</span>
+          </div>
+          <dl class="fact-grid">
+            <div><dt>Price</dt><dd>@current.PriceText <small>@current.Currency</small></dd></div>
+            <div><dt>Billing</dt><dd>@(current.PlanInterval == "Annual" ? "Yearly" : "Monthly")</dd></div>
+            <div><dt>Current period</dt><dd>@(current.CurrentPeriodStartUtc is null ? "—" : Date(current.CurrentPeriodStartUtc) + " – " + Date(current.CurrentPeriodEndUtc))</dd></div>
+            <div><dt>@(current.IsEnding ? "Plus ends on" : "Renews on")</dt><dd>@(current.IsActive ? Date(current.IsEnding ? current.AccessEndsUtc : current.CurrentPeriodEndUtc) : "—")</dd></div>
+          </dl>
+
+          @if (current.IsEnding)
+          {
+            <p class="panel-note">Cancellation is scheduled. You keep Plus until @Date(current.AccessEndsUtc); after that you continue on Free with all your progress. No refund is issued for the current period.</p>
+          }
+          else if (current.Status == "Pending")
+          {
+            <p class="panel-note">Checkout was started but Stripe has not confirmed a payment, so nothing is active yet.</p>
+          }
+          else if (current.Status is "PastDue" or "Unpaid" or "Incomplete")
+          {
+            <p class="panel-note is-problem">Stripe could not collect the latest payment. Stripe Sandbox retries it automatically; your Recovery, Practice and Garden are unaffected.</p>
+          }
+
+          <div class="panel-actions">
+            @if (Model.Configured && current.IsActive && !current.CancelAtPeriodEnd)
+            {
+              <button class="billing-button outline danger" type="button" data-open-dialog="cancel-dialog">Cancel at period end</button>
+            }
+            else if (Model.Configured && current.IsEnding)
+            {
+              <form method="post" action="/billing/subscription/resume" data-once>
+                @Html.AntiForgeryToken()
+                <button class="billing-button primary" type="submit">Keep my subscription <svg><use href="#i-check"/></svg></button>
+              </form>
+            }
+            else if (Model.Configured && current.Status == "Pending")
+            {
+              <form method="post" action="/billing/checkout" data-once>
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="plan" value="@current.PlanInterval.ToLowerInvariant()">
+                <button class="billing-button primary" type="submit">Resume checkout <svg><use href="#i-lock"/></svg></button>
+              </form>
+            }
+            <a class="billing-button quiet" href="/src/pages/public/pricing/pricing.html#plans">View plans</a>
+          </div>
+        </div>
+      </section>
+    }
+
+    <section class="billing-section" aria-labelledby="payments-title">
+      <h2 id="payments-title">Payment history</h2>
+      @if (Model.Payments.Count == 0)
+      {
+        <p class="empty-note">No payments yet. Stripe invoices appear here once Stripe confirms them.</p>
+      }
+      else
+      {
+        <div class="table-scroll">
+          <table>
+            <caption class="sr-only">Stripe Sandbox invoices for your subscriptions</caption>
+            <thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Plan</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead>
+            <tbody>
+              @foreach (var payment in Model.Payments)
+              {
+                <tr>
+                  <td>@Date(payment.PaidAtUtc ?? payment.InvoiceCreatedAtUtc)</td>
+                  <td>@payment.ReasonLabel</td>
+                  <td>@(payment.PlanInterval == "Annual" ? "Plus Annual" : "Plus Monthly")</td>
+                  <td>@payment.AmountText</td>
+                  <td><span class="status-badge small is-@(payment.Status == "Paid" ? "active" : "problem")"><svg aria-hidden="true"><use href="#@(payment.Status == "Paid" ? "i-check" : "i-cross")"/></svg>@(payment.Status == "Paid" ? "Paid" : "Payment failed")</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+
+    @if (earlier.Count > 0)
+    {
+      <section class="billing-section" aria-labelledby="history-title">
+        <h2 id="history-title">Subscription history</h2>
+        <ol class="history-list">
+          @foreach (var item in earlier)
+          {
+            <li><strong>@item.PlanName</strong><span>@item.StatusLabel</span><time>Started @Date(item.CreatedAtUtc)@(item.EndedAtUtc is null ? "" : " · ended " + Date(item.EndedAtUtc))</time></li>
+          }
+        </ol>
+      </section>
+    }
+
+    <p class="sandbox-note"><svg aria-hidden="true"><use href="#i-sprout"/></svg> Free features stay available whatever your subscription status. Ending Plus never removes Recovery, Practice or Garden progress, and never changes any workspace role.</p>
+  </main>
+
+  @if (current is { IsActive: true, CancelAtPeriodEnd: false })
+  {
+    <dialog id="cancel-dialog" class="billing-dialog" aria-labelledby="cancel-title">
+      <h2 id="cancel-title">Cancel at the end of this period?</h2>
+      <p>Plus stays active until <strong>@Date(current.CurrentPeriodEndUtc)</strong>. After that you continue on Free with all your progress. Stripe will not charge you again. No refund is issued for the current period.</p>
+      <div class="dialog-actions">
+        <form method="post" action="/billing/subscription/cancel" data-once>
+          @Html.AntiForgeryToken()
+          <button class="billing-button danger-fill" type="submit">Cancel at period end</button>
+        </form>
+        <button class="billing-button outline" type="button" data-close-dialog>Keep Plus</button>
+      </div>
+    </dialog>
+  }
+  <div data-site-footer></div>
+</body>
+</html>

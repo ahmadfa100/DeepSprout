@@ -4253,7 +4253,7 @@ test('Commercial proposals and browser payment fixtures cannot change Identity, 
     const pricing = origin+'/src/pages/public/pricing/pricing.html';
     const guest = await tab(), member = await tab(ordinary), preview = await tab(admin);
     await guest.goto(pricing,nav);
-    assert.equal(await guest.getByRole('link',{name:'Start the core journey'}).getAttribute('href'),'/register.html');
+    assert.equal(await guest.getByRole('link',{name:'Continue for free'}).getAttribute('href'),'/register.html');
     await member.goto(pricing+'?'+forged,nav);
     const demoRecords = await member.evaluate(async () => {
       const {read,write,DATA_KEY} = await import('/src/admin/store.js');
@@ -4267,20 +4267,18 @@ test('Commercial proposals and browser payment fixtures cannot change Identity, 
     const writes = [];
     member.on('request',request=>{if (!['GET','HEAD'].includes(request.method())) writes.push(request.url());});
     await member.reload(nav);
-    for (const interval of ['Monthly','Annual']) {
-      await member.getByRole('button',{name:'View '+interval+' proposal'}).click();
-      const dialog = member.getByRole('dialog',{name:'Plus '+interval+' proposal'});
-      await dialog.getByText(/Checkout has no payment provider/).waitFor();
-      assert.equal(await dialog.locator('input').count(),0);
-      await dialog.getByRole('button',{name:'Close plan details'}).click();
-    }
-    await member.getByRole('button',{name:'Show proposal details'}).click();
+    // Phase 9: Plus is a Stripe Sandbox subscription. Forged query flags and browser fixtures still show Free.
+    const pricingText = await member.locator('main').innerText();
+    assert.match(pricingText,/Stripe Sandbox/);
+    assert.doesNotMatch(pricingText,/sample-payment|Manage subscription/);
+    assert.equal(await member.locator('#plan-free .current-tag').count(),1);
+    assert.equal(await member.locator('#plan-monthly .current-tag, #plan-annual .current-tag').count(),0);
+    await member.getByRole('button',{name:'Show differences only'}).click();
     assert.equal(await member.getByRole('button',{name:'Show all features'}).getAttribute('aria-pressed'),'true');
-    assert.match(await member.getByRole('link',{name:'Start the core journey'}).getAttribute('href'),/recovery-plan\.html/);
-    assert.doesNotMatch(await member.locator('main').innerText(),/\$3\.99|\$29\.99|sample-payment/);
+    assert.match(await member.getByRole('link',{name:'Continue for free'}).getAttribute('href'),/recovery-plan\.html/);
     assert.ok(await member.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
     await member.goto(origin+'/src/pages/member/profile/profile.html?'+forged,nav);
-    await member.getByRole('heading',{name:'Free core access'}).waitFor();
+    await member.getByRole('heading',{name:'Membership'}).waitFor();
     assert.deepEqual(writes,[]);
     assert.equal(await member.evaluate(()=>localStorage.getItem('deepsprout-admin-demo-v1')),demoRecords);
     for (const [path,status] of [['/api/admin/overview',403],['/admin.html',403],
@@ -4327,8 +4325,11 @@ test('Commercial proposals and browser payment fixtures cannot change Identity, 
     {reason:'Commercial authorization test.'})).status,204);
   assert.equal((await ordinary.request(recovery+'?'+forged)).status,401);
   assert.equal((await ordinary.request(gardenPath+'?'+forged)).status,401);
+  // Phase 9 adds exactly the three approved billing tables; forged flags and browser fixtures created no billing rows.
   assert.equal(await sql(`SELECT COUNT(*) FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id
-    WHERE s.name IN ('billing','commercial') OR t.name IN ('Subscription','Payment','Invoice','Entitlement');`),'0');
+    WHERE s.name = 'commercial' OR t.name IN ('Invoice','Entitlement');`),'0');
+  assert.equal(await sql(`SELECT COUNT(*) FROM sys.tables WHERE SCHEMA_NAME(schema_id)='billing';`),'3');
+  assert.equal(await sql(`SELECT (SELECT COUNT(*) FROM billing.Subscription) + (SELECT COUNT(*) FROM billing.Payment);`),'0');
 });
 
 test('Insights reports owner-scoped SQL evidence for four practices, linked completions and distinct routine days', async () => {
