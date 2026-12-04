@@ -54,19 +54,20 @@
   const scoredEvidence = {id:'source-labelled',label:'System-scored'};
   const selfReported = {id:'self-reported',label:'Self-reported'};
 
-  let account, insights, guidance;
+  let account, insights, guidance, verificationObservations;
   let period = 14;
 
   /* ------------------------------------------------------------ periods */
 
-  /** 7 and 14 are the last N days; 28 is the plan cycle (or the last 28 days without one). */
-  const usageFor = days => account.browserUsage(days);
+  const {mount, duration} = window.DeepSproutDigitalUsage;
+  const digitalUsage = mount({esc, icon, href});
 
-  const renderCoverage = () => {
-    const usage=usageFor(period);
-    $('ins-coverage').innerHTML=usage.available
-      ?`<span class="ins-coverage-ticks" aria-hidden="true">${usageDays(usage).map(day=>`<i data-state="${day.seconds===null?'no-data':'measured'}"></i>`).join('')}</span><span>Browser data on <strong>${usage.periods.length} of ${period}</strong> days</span>${help('browser data coverage',`Partially observed browser periods, ${usage.from} – ${usage.to}, on this device’s calendar (separate from the planning demo clock). ${usage.coverage}`)}`
-      :`<span>No browser data yet</span>${help('browser data coverage','No browser usage data available. The Digital Shield extension has not observed the sites you chose in this period. Missing observations are unknown, never zero.')}`;
+  const renderUsage = () => {
+    const usage = account.browserUsage(period);
+    digitalUsage.render(usage);
+    digitalUsage.renderTracking(window.DeepSproutShield?.view());
+    if (verificationObservations) renderShieldEvidence(usage);
+    return usage;
   };
 
   const setPeriod = days => {
@@ -76,23 +77,21 @@
       item.setAttribute('aria-pressed', String(selected));
       if (selected) item.parentElement.style.setProperty('--index', index);
     });
-    renderCoverage();
-    renderUsage();
+    if (account) renderGlance(renderUsage());
   };
 
   /* ---------------------------------------------------------- at a glance */
 
-  const renderGlance = () => {
+  const renderGlance = usage => {
     const plan = insights ? insights.current : account.plan();
     const adherence = insights ? plan?.week.adherence : plan ? account.adherence() : null;
-    const usage = account.browserUsage(14);
     const routine = routineMetrics();
     const date = insights ? Account.parse(insights.today) : account.today;
     const week = plan?.cycle && ['Ended','Reviewed'].includes(plan.cycle.status) ? 'in the final week' : 'this week';
     const tile = (target, iconName, title, value, detail, tone = '') => `<a class="ins-glance-card ${tone}" href="#${target}"><span class="ins-glance-icon">${icon(iconName)}</span><span class="ins-glance-label">${title}</span><strong class="ins-glance-value">${value}</strong><span class="ins-glance-sub">${detail}</span></a>`;
     $('glance-grid').innerHTML = [
       tile('adherence','i-calendar','Plan adherence',adherence?.due ? `${adherence.completed} of ${adherence.due}` : insights?'No data':'No plan',adherence?.due ? `due practices completed ${week}` : adherence?.unavailable ? 'No reliable completion records' : plan ? `No eligible practices due ${week}` : 'Start your Recovery Plan','is-plan'),
-      tile('usage','i-chart','Digital usage',usage.available ? minutes(usage.totalSeconds) : 'No data',usage.available ? `${usage.periods.length} observed ${plural(usage.periods.length,'day')} in the last 14 days` : 'Browser tracking not set up yet','is-usage'),
+      tile('usage','i-chart','Digital usage',usage.available ? esc(duration(usage.totalSeconds)) : 'No data',usage.available ? `${usage.observedDays} observed ${plural(usage.observedDays,'day')} in the last ${period} days` : 'No browser observations in this period','is-usage'),
       tile('beyond','i-walk','Offline routine',insights&&!routine.monthDays&&!routine.skippedDays?'No data':`${routine.monthDays} ${plural(routine.monthDays,'day')}`,routine.monthDays ? `self-reported in ${date.toLocaleDateString('en-GB',{month:'long'})}` : routine.skippedDays ? `${routine.skippedDays} self-reported skipped` : routine.primary ? 'No days reported this month' : 'Add a routine in Activities','is-routine')
     ].join('');
   };
@@ -192,125 +191,12 @@
 
   /* -------------------------------------------------------- digital usage */
 
-  let usageCells = [];
-
-  /** One entry per device-calendar day of the period; unobserved days stay null (unknown, not zero). */
-  const usageDays = usage => {
-    const byDay = new Map(usage.periods.map(p => [p.day, p]));
-    const from = Account.parse(usage.from), days = Account.daysBetween(from, Account.parse(usage.to)) + 1;
-    return Array.from({ length: days }, (_, index) => {
-      const date = Account.addDays(from, index), key = Account.keyOf(date), p = byDay.get(key);
-      return { date, key, period: p || null, seconds: p ? Object.values(p.seconds).reduce((a, b) => a + b, 0) : null, isToday: index === days - 1 };
-    });
-  };
-  const minutes = seconds => seconds < 60 ? `${Math.round(seconds)}s` : fmt.duration(seconds / 60);
-
-  const renderUsage = () => {
-    const usage=usageFor(period),live=window.DeepSproutShield?.view();
-    const threshold=usage.thresholdSeconds===null?null:usage.thresholdSeconds<60?`${usage.thresholdSeconds} seconds (short demo interval)`:`${usage.thresholdSeconds/60} min`;
-    usageCells=[];renderCoverage();
-    $('usage-meta').innerHTML=`<span class="ds-chip" data-tone="quiet">${icon('i-globe')}Browser-observed · local demo</span>${help('how website time is measured',`${usage.source}. Active time on the selected websites in this browser only — not phone apps, not Reels counts, not attention.`)}`;
-    if(!usage.available){
-      $('usage-body').innerHTML=compactEmpty('i-globe','No browser usage data available','Connect the Digital Shield extension to see time on the sites you choose. Days without data stay unknown — never zero.',`<a class="ds-btn" data-size="sm" href="${href('src/pages/member/shield/shield.html')}">Set up Digital Shield${icon('i-arrow')}</a>`);
-      renderPhone();return;
-    }
-    const days=usageDays(usage),observed=days.filter(d=>d.seconds!==null),max=Math.max(...observed.map(d=>d.seconds),1);
-    const band=sec=>{const r=usage.thresholdSeconds?sec/usage.thresholdSeconds:sec/max;return usage.thresholdSeconds&&r>1?'over':r<.4?'under':r<.8?'within':'near';};
-    const weeks=Math.ceil(days.length/7);
-    // Calendar orientation: seven weekday columns, one row per week of the period.
-    let grid='<span aria-hidden="true"></span>'+Array.from({length:7},(_,c)=>`<span class="ins-grid-colhead" aria-hidden="true">${fmt.weekday(Account.addDays(days[0].date,c))}</span>`).join('');
-    for(let week=0;week<weeks;week++){
-      const a=days[week*7].date,b=days[Math.min(days.length,week*7+7)-1].date;
-      grid+=`<span class="ins-grid-rowhead" aria-hidden="true"><b>${a.getDate()}–${b.getDate()}</b></span>`;
-      for(let col=0;col<7;col++){
-        const day=days[week*7+col];if(!day){grid+='<span></span>';continue;}
-        const title=fmt.date(day.date,{weekday:true});
-        const body=day.seconds===null?'No browser data — unknown, not zero':`${minutes(day.seconds)} on selected sites${usage.thresholdSeconds?` · ${day.seconds>usage.thresholdSeconds?'over':'within'} your shared reminder`:''}`;
-        grid+=`<button type="button" class="ins-cell${day.isToday?' is-today':''}" tabindex="-1" data-key="${day.key}" data-state="${day.seconds===null?'no-data':'measured'}"${day.seconds===null?'':` data-band="${band(day.seconds)}"`} style="--i:${week*7+col}" aria-label="${esc(`${title} — ${body}`)}" data-title="${esc(title)}" data-body="${esc(body)}"></button>`;
-      }
-    }
-    const perSite=usage.sites.map(site=>[site,usage.periods.reduce((n,p)=>n+(p.seconds[site]||0),0)]).sort((a,b)=>b[1]-a[1]);
-    const siteBars=perSite.map(([site,sec])=>`<li class="ins-site"><span>${esc(site)}</span><b class="ins-num">${minutes(sec)}</b><span class="ds-meter-track" aria-hidden="true"><span class="ds-meter-fill" style="--value:${(sec/Math.max(usage.totalSeconds,1)).toFixed(3)}"></span></span></li>`).join('');
-    const ramp=['under','within','near'].map(b=>`<i class="ins-cell" data-band="${b}" data-state="measured"></i>`).join('');
-    const rows=usage.periods.map(p=>`<tr><th scope="row">${esc(p.day)}<br><small>${esc(p.timezone)}</small></th><td>${(p.observedSeconds/60).toFixed(2)} min</td><td>${Object.entries(p.seconds).map(([site,seconds])=>`${esc(site)}: ${(seconds/60).toFixed(2)} min`).join('<br>')}</td><td>Partial · ${p.samples} eligible intervals · ${p.gaps} excluded / uncertain gaps<br>${esc(p.reminderState)} · ${p.configVersions.length} configuration version(s)<br>${Object.entries(p.gapReasons||{}).map(([reason,count])=>`${esc(reason)}: ${count}`).join('; ')}<br>Observed endpoints ${esc(new Date(p.firstObservation).toLocaleTimeString())} – ${esc(new Date(p.lastObservation).toLocaleTimeString())}; unavailable durations are unknown.</td></tr>`).join('');
-    $('usage-body').innerHTML=`<div class="ins-usage ins-browser-usage">
-        <div>
-          <div class="ins-grid-wrap"><div class="ins-grid ins-cal" id="usage-grid" role="group" aria-label="Observed time on selected sites, one square per day. Use arrow keys to move between days." style="--weeks:7">${grid}</div></div>
-          <div class="ins-scale">
-            <div class="ins-scale-row"><strong>Lighter is less time.</strong><span class="ins-scale-ramp" aria-hidden="true">less ${ramp} more</span></div>
-            <div class="ins-scale-row">${usage.thresholdSeconds?`<span class="ins-key"><i class="ins-cell" data-band="over" data-state="measured" aria-hidden="true"></i>Over your reminder</span>`:''}<span class="ins-key"><i class="ins-cell" data-state="no-data" aria-hidden="true"></i>No data</span></div>
-          </div>
-        </div>
-        <ul class="ins-usage-lines">
-          <li><span class="ins-big"><span class="ins-num">${minutes(usage.totalSeconds)}</span> observed</span><span class="ins-caption">across ${observed.length} ${plural(observed.length,'day')} with browser data</span></li>
-          <li class="ins-sites-li"><span class="ins-caption">By website</span><ul class="ins-sites">${siteBars}</ul></li>
-          <li><span class="ins-caption">Shared reminder</span><span>${threshold?`${esc(threshold)} across ${esc(usage.configuredSites.join(', ')||'no sites')}`:'Not set'}</span></li>
-          <li class="ins-scope"><a href="${href('src/pages/member/shield/shield.html')}">Digital Shield settings →</a></li>
-        </ul>
-      </div>
-      <details class="ds-disclosure ins-usage-details"><summary>How this was measured</summary><div class="ds-disclosure-body">
-        <p>${esc(usage.coverage)}</p>
-        <p>Current connection: ${esc(live?.state||'Unverified')} · last successful journal sync ${esc(usage.lastSync||'unknown')} · last observation ${esc(new Date(usage.lastObservation).toLocaleString())}. Historical observations remain available when disconnected. Threshold changes keep their attributed history.</p>
-        <p>${esc(usage.comparisonReason)} Domain activity is not Reels consumption, attention, phone Screen Time or a recovery percentage. Records are local and not server-verified.</p>
-        <div class="ins-table-wrap"><table class="ins-usage-table"><caption>Selected-domain browser observations · device calendar</caption><thead><tr><th scope="col">Period</th><th scope="col">Observed</th><th scope="col">Sites</th><th scope="col">Coverage / reminder</th></tr></thead><tbody>${rows}</tbody></table></div>
-      </div></details>`;
-    usageCells=[...document.querySelectorAll('#usage-grid .ins-cell')];
-    (usageCells.find(c=>c.classList.contains('is-today'))||usageCells[0]).tabIndex=0;
-    bindGrid();
-    renderPhone();
-  };
-
   const renderPhone = () => {
     const phone = account.phoneScreenTime();
     const box = $('phone-box');
     if (!phone) { box.hidden = true; return; }
     box.hidden = false;
     box.innerHTML = `<div class="ins-phone-heading">${icon('i-phone')}<strong>Phone screen time</strong>${help('phone screen time','You entered this yourself. It is never added to the browser figures — the two are measured differently.')}</div><div class="ins-phone-value">${num(fmt.duration(phone.minutesPerDay))}<span>/ day</span></div><p>Self-reported · ${fmt.date(phone.on, {year:true})}</p><div class="ins-phone-note">${icon('i-info')}<span>This is a manual entry, not an automatic measurement.</span></div>`;
-  };
-
-  /* Tooltip: hover, keyboard focus and tap all show it. */
-  const tooltip = $('ins-tooltip');
-  let tipFor = null;
-  const showTip = cell => {
-    tipFor = cell;
-    tooltip.innerHTML = `<b>${esc(cell.dataset.title)}</b>${esc(cell.dataset.body)}`;
-    tooltip.hidden = false;
-    const box = cell.getBoundingClientRect();
-    const tip = tooltip.getBoundingClientRect();
-    const x = Math.max(8, Math.min(innerWidth - tip.width - 8, box.left + box.width / 2 - tip.width / 2));
-    const above = box.top - tip.height - 10;
-    const y = above > 8 ? above : box.bottom + 10;
-    tooltip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-    requestAnimationFrame(() => tooltip.classList.add('is-shown'));
-  };
-  const hideTip = () => {
-    tipFor = null;
-    tooltip.classList.remove('is-shown');
-    tooltip.hidden = true;
-  };
-
-  const bindGrid = () => {
-    const grid = $('usage-grid');
-    const weeks = Number(grid.style.getPropertyValue('--weeks')) || 4;
-    usageCells.forEach((cell, index) => {
-      cell.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') showTip(cell); });
-      cell.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') hideTip(); });
-      cell.addEventListener('focus', () => showTip(cell));
-      cell.addEventListener('blur', hideTip);
-      cell.addEventListener('click', () => (tipFor === cell ? hideTip() : showTip(cell)));
-      cell.addEventListener('keydown', event => {
-        const moves = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: weeks, ArrowUp: -weeks };
-        if (event.key === 'Escape') { hideTip(); return; }
-        if (!(event.key in moves)) return;
-        event.preventDefault();
-        const next = usageCells[index + moves[event.key]];
-        if (!next) return;
-        cell.tabIndex = -1;
-        next.tabIndex = 0;
-        next.focus();
-      });
-    });
-    addEventListener('scroll', () => { if (tipFor && document.activeElement !== tipFor) hideTip(); }, { passive: true });
   };
 
   /* ------------------------------------------------------------- training */
@@ -524,22 +410,30 @@
   window.addEventListener('hashchange', updateSectionNav);
   updateSectionNav();
 
+  function renderShieldEvidence({from,to}) {
+    const observations=verificationObservations.filter(row=>row.localDate>=from&&row.localDate<=to);
+    $('shield-sql-evidence').hidden = false;
+    $('shield-sql-empty').hidden = observations.length > 0;
+    $('shield-sql-observations').replaceChildren(...observations.map(row => {
+      const entry = document.createElement('li');
+      entry.textContent = `${row.localDate} · ${row.timeZone} · ${row.sites.join(', ')} · ${duration(row.observedSeconds)} observed · ${duration(row.coverageSeconds)} eligible coverage`;
+      return entry;
+    }));
+  }
+
   async function loadShieldEvidence() {
     const response = await fetch('/api/shield/usage',{cache:'no-store'});
     if (!response.ok) return;
     const {verificationEnabled,observations} = await response.json();
     if (!verificationEnabled) return;
-    $('shield-sql-evidence').hidden = false;
-    $('shield-sql-empty').hidden = observations.length > 0;
-    $('shield-sql-observations').replaceChildren(...observations.map(row => {
-      const entry = document.createElement('li');
-      entry.textContent = `${row.localDate} · ${row.timeZone} · ${row.sites.join(', ')} · ${minutes(row.observedSeconds)} observed · ${minutes(row.coverageSeconds)} eligible coverage`;
-      return entry;
-    }));
+    verificationObservations = observations;
+    renderShieldEvidence(account.browserUsage(period));
   }
 
   Account.load().then(async loaded => {
     account = loaded;
+    renderUsage();
+    renderPhone();
     if (account.serverAuthenticated()) {
       const [response, next] = await Promise.all([
         fetch('/api/insights',{cache:'no-store'}),
@@ -552,9 +446,7 @@
     }
     const date = insights ? Account.parse(insights.today) : account.today;
     $('ins-snapshot').innerHTML = `${icon('i-calendar')}<span>${insights?'Saved records':'Demo snapshot'} · ${fmt.date(date, { year: true })}</span>${help('snapshot date',insights?'Plan, practice and routine figures use your saved records. Browser observations use the device calendar and are labeled separately.':'This page shows the local demonstration account at its planning date.')}`;
-    renderGlance();
     renderAdherence();
-    renderUsage();
     renderTraining();
     renderBeyond();
     renderNext();
@@ -563,13 +455,18 @@
     $('insights').setAttribute('aria-busy', 'false');
   }).catch(() => {
     $('insights').setAttribute('aria-busy', 'false');
-    $('ins-coverage').textContent = 'No data loaded.';
+    if ($('usage-body').getAttribute('aria-busy') === 'true') {
+      $('usage-body').setAttribute('aria-busy', 'false');
+      $('usage-body').textContent = 'Browser observations could not be loaded. Reload to try again.';
+    }
     const error = $('ins-error');
     error.hidden = false;
     error.textContent = 'Your Insights could not be loaded. Reload to try again.';
-    document.querySelectorAll('.ins-section').forEach(section => { section.hidden = true; });
+    document.querySelectorAll('.ins-section:not(#usage)').forEach(section => { section.hidden = true; });
   });
   window.addEventListener('deepsprout:shield',()=>{
-    if(account&&(!account.serverAuthenticated()||insights)){renderGlance();renderUsage();}
+    if (!account) return;
+    const usage = renderUsage();
+    if (!account.serverAuthenticated() || insights) renderGlance(usage);
   });
 })();

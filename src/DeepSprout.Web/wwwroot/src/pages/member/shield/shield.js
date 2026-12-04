@@ -311,12 +311,19 @@
    if(key!==lastLiveDomains){lastLiveDomains=key;$('protection-live-icons').replaceChildren(...domains.map(domain=>{const img=icon(domain);img.title=SITE[domain]||domain;return img;}));}
    $('protection-live-sites').textContent=`${domains.length} ${domains.length===1?'app':'apps'} blocked until ${new Date(s.protection.expiresAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`;
   }
-  const r=s?.reminder,period=s?.periods?.find(p=>p.key===s.currentPeriodKey);
+  const r=s?.reminder,[day,zone]=s?.currentPeriodKey?.split('|')||[];
+  const today=s?.periods?.filter(p=>p.day===day)||[];
   $('reminder-state').textContent=r?.enabled?`Reminder Active · ${thresholdLabel(r.thresholdSeconds)} shared across ${names(r.domains)}`:v.connected?r?'Configured · observation disabled.':'Not configured / observation disabled.':'Connect to verify reminder state.';
-  const used=r&&period?r.domains.reduce((sum,domain)=>sum+(period.seconds[domain]||0),0):0;
-  $('reminder-usage').textContent=used>0?`${(used/60).toFixed(2)} eligible minutes · ${period.day} · ${period.timezone} · ${period.reminderState}`:'No browser usage data available.';
+  const used=r?today.reduce((total,p)=>r.domains.reduce((sum,domain)=>sum+(p.seconds[domain]||0),total),0):0;
+  const covered=r?.domains.every(domain=>today.some(p=>p.configurations?.some(config=>config.coverageSeconds>0&&config.domains.includes(domain))));
+  const event=today.find(p=>p.triggeredAt);
+  const formatSeconds=value=>value.toLocaleString(undefined,{maximumFractionDigits:3})+'s';
+  $('reminder-usage').textContent=used>0||covered?`${formatSeconds(used)} recorded · ${day} · ${zone}${event?' · '+event.reminderState:''}`:'No browser usage data available.';
   $('reminder-meter').style.setProperty('--value',String(r?.thresholdSeconds?Math.min(1,used/r.thresholdSeconds):0));$('reminder-card').classList.toggle('has-usage',used>0);
-  $('reminder-coverage').textContent=period?`Partial coverage: ${period.observedSeconds.toFixed(1)} seconds with eligible context. ${period.gaps} excluded or uncertain intervals. Last observation ${period.lastObservation?new Date(period.lastObservation).toLocaleString():'none'}. Last verified reply ${new Date(s.observedAt).toLocaleTimeString()}. Missing intervals remain unknown.`:'';
+  const coverage=today.reduce((sum,p)=>sum+(p.coverageSeconds??p.observedSeconds),0);
+  const last=Math.max(0,...today.map(p=>p.lastObservation||0));
+  const gaps=today.reduce((sum,p)=>sum+p.gaps,0);
+  $('reminder-coverage').textContent=s?`${coverage?`Partial coverage · ${formatSeconds(coverage)} of eligible monitored browser time.`:'No eligible monitored browser time available.'} ${gaps} excluded or uncertain samples. Last observation ${last?new Date(last).toLocaleString():'unavailable'}. Last verified reply ${new Date(s.observedAt).toLocaleTimeString()}. Missing intervals remain unknown.`:'';
   if(r&&populated!==r.revision){populated=r.revision;if(r.thresholdSeconds>=60)$('reminder-threshold').value=r.thresholdSeconds/60;$('reminder-enabled').checked=r.enabled;inputs('reminder').forEach(i=>{i.checked=r.domains.includes(i.value);});}
   summary();
   $('shield-history').replaceChildren(...(s?.history||[]).slice(-20).reverse().map(h=>{const li=document.createElement('li');li.textContent=`${new Date(h.at).toLocaleString()} · ${h.type} · ${h.personId} · ${h.detail||''}`;return li;}));

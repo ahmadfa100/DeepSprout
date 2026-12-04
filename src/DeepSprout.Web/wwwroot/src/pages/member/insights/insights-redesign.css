@@ -88,16 +88,6 @@
 .ins-story .ins-badge { color: #466358; }
 .ins-story .ins-button { box-shadow: none; }
 
-.ins-digital-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(215px, .95fr); gap: 22px; }
-.ins-digital-browser { min-width: 0; }
-.ins-browser-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 9px; }
-.ins-period { padding: 2px; }
-.ins-period button { padding: 5px 9px; font-size: 10px; }
-.ins-period-thumb { top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / 3); }
-.ins-coverage { font-size: 12px; }
-.ins-digital-browser .ds-empty { min-height: 155px; justify-content: center; background: #f5f6f2; border: 1px solid #edf0e9; border-radius: 14px; }
-.ins-digital-browser .ds-empty-copy strong { font-size: 14px; }
-.ins-digital-browser .ds-btn { min-height: 36px; font-size: 11px; }
 .ins-phone {
   display: block; min-width: 0; margin: 0; padding: 0 0 0 22px;
   border: 0; border-left: 1px solid #dce5dc; border-radius: 0; background: none;
@@ -111,9 +101,6 @@
 .ins-phone p { margin: 7px 0 13px; color: #52685d; font-size: 12px; }
 .ins-phone-note { display: flex; align-items: flex-start; gap: 9px; padding: 11px; border-radius: 12px; background: #f4f5f1; color: #415b4c; font-size: 12px; line-height: 1.45; }
 .ins-phone-note svg { width: 17px; height: 17px; flex: none; }
-.ins-browser-usage { gap: 20px; }
-.ins-usage-lines { gap: 10px; }
-.ins-usage-lines li { padding-left: 10px; }
 
 .ins-week-summary { display: flex; align-items: center; gap: 13px; }
 .ins-week-progress { flex: 1; min-width: 0; }
@@ -192,7 +179,6 @@
   .ins-glance-intro { padding-bottom: 6px; }
   .ins-botanical { left: auto; right: 10px; bottom: -95px; }
   .ins-story { grid-template-columns: 210px minmax(0,1fr); }
-  .ins-digital-layout { grid-template-columns: 1fr; }
   .ins-phone { padding: 14px 0 0; border-left: 0; border-top: 1px solid #dce5dc; }
   .ins-beyond-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
@@ -204,7 +190,6 @@
   .ins-story { display: block; padding: 18px !important; }
   .ins-story-rail { align-items: center; margin-bottom: 16px; padding: 0 0 14px; border-right: 0; border-bottom: 1px solid #dce5dc; }
   .ins-story-content { padding: 0; }
-  .ins-digital-layout { grid-template-columns: minmax(0,1fr) minmax(200px,.8fr); }
   .ins-phone { padding: 0 0 0 16px; border-top: 0; border-left: 1px solid #dce5dc; }
   .ins-beyond-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
 }
@@ -216,7 +201,6 @@
   .ins-glance-card { min-height: 143px; padding: 12px; }
   .ins-glance-value { font-size: 19px; }
   .ins-story { padding: 16px !important; }
-  .ins-digital-layout { grid-template-columns: 1fr; }
   .ins-phone { padding: 14px 0 0; border-left: 0; border-top: 1px solid #dce5dc; }
   .ins-week-summary { flex-wrap: wrap; }
   .ins-week-progress { flex-basis: calc(100% - 70px); }

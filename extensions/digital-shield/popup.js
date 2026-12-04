@@ -6,7 +6,7 @@ send('popup').then(r=>{
  $('status').classList.toggle('is-connected',!!r.personId);
  $('open-shield').href=r.appOrigin+'/src/pages/member/shield/shield.html';
  $('capability-status').textContent=r.error||(r.protection?`Protection ${r.protection.status} · ${r.protection.domains.join(', ')} · ends ${new Date(r.protection.expiresAt).toLocaleTimeString()}`:'No active protection session.');
- $('popup-observation').textContent=r.reminder?.enabled?`Shared reminder on · ${r.reminder.thresholdSeconds>=60?Math.round(r.reminder.thresholdSeconds/60)+' min':r.reminder.thresholdSeconds+' s'} · ${r.period?.observedSeconds>0?(r.period.observedSeconds/60).toFixed(1)+' eligible minutes today':'no usage observed today'}`:'Usage reminder off.';
+ $('popup-observation').textContent=r.reminder?.enabled?`Shared reminder on · ${r.reminder.thresholdSeconds%60===0?r.reminder.thresholdSeconds/60+' min':r.reminder.thresholdSeconds+' s'} · ${r.todaySeconds>0?`${r.todaySeconds.toLocaleString(undefined,{maximumFractionDigits:3})} recorded seconds today`:'no selected-site time recorded today'}`:'Usage reminder off.';
  $('popup-sync').textContent=r.syncPending?'Waiting for DeepSprout to save the latest records.':'';
 }).catch(e=>{$('status').textContent=e.message;});
 $('code').onclick=async()=>{

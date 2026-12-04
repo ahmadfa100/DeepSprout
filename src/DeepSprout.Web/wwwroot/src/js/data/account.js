@@ -124,6 +124,11 @@
     const item = event.id ? data.routine.find(entry => entry.id === event.id) : null;
     switch (event.type) {
       case 'shield.sync':
+        if(data.browserShield?.snapshot&&data.browserShield.snapshot.installationId!==event.snapshot.installationId){
+          const previous=data.browserShield.snapshot;
+          (data.browserShield.previousInstallations ||= {})[previous.installationId]=previous;
+          delete data.browserShield.previousInstallations[event.snapshot.installationId];
+        }
         data.browserShield={...(data.browserShield||{}),snapshot:JSON.parse(JSON.stringify(event.snapshot)),syncedAt:event.receivedAt};
         if(event.connection)data.browserShield.connection=JSON.parse(JSON.stringify(event.connection));
         break;
@@ -895,9 +900,75 @@
     // Real device/browser periods are independent of the personal planning demo clock.
     // Legacy seeded usage remains readable by old consumers; these projections never import it.
     const browserUsage = (days=14) => {
-      const s=data.browserShield?.snapshot,now=new Date(),from=keyOf(addDays(now,-(Math.min(62,Math.max(1,days))-1))),to=keyOf(now);
-      const periods=clone((s?.periods||[]).filter(p=>p.day>=from&&p.day<=to&&p.observedSeconds>0));
-      return {source:'Browser-observed · local extension · active-domain-1',available:periods.length>0,periods,from,to,totalSeconds:periods.reduce((sum,p)=>sum+Object.values(p.seconds).reduce((a,b)=>a+b,0),0),sites:[...new Set(periods.flatMap(p=>Object.keys(p.seconds)))],thresholdSeconds:s?.reminder?.thresholdSeconds||null,configuredSites:s?.reminder?.domains||[],lastSync:data.browserShield?.syncedAt||null,lastObservation:periods.length?Math.max(...periods.map(p=>p.lastObservation)):null,coverage:'Partial coverage. Unfocused, background, idle, restart and unavailable intervals are excluded; missing time is unknown.',comparison:null,comparisonReason:'No comparable complete observation periods are established. Changed selection, settings, timezone or coverage must not imply scrolling reduction.'};
+      const journal=data.browserShield,snapshot=journal?.snapshot,now=new Date();
+      const length=Math.min(62,Math.max(1,Math.trunc(days)||14));
+      const from=keyOf(addDays(now,1-length)),to=keyOf(now);
+      const sumSeconds=(total,seconds)=>Number((total+seconds).toFixed(6));
+      const byDay=new Map();
+      // Replacements share a local journal, but there is no reliable way to deduplicate time
+      // across installations. Use one installation's evidence per date and retain the others.
+      for(const source of [snapshot,...Object.values(journal?.previousInstallations||{}).reverse()]){
+        if(!source)continue;
+        const dated=new Map();
+        for(const p of clone(source.periods)){
+          if(p.day<from||p.day>to)continue;
+          if(!dated.has(p.day))dated.set(p.day,[]);
+          dated.get(p.day).push(p);
+        }
+        for(const [day,records] of dated){
+          const observed=records.some(p=>(p.coverageSeconds??p.observedSeconds)>0);
+          if(!byDay.has(day)||(observed&&!byDay.get(day).observed))byDay.set(day,{records,observed,source});
+        }
+      }
+      const calendar=Array.from({length},(_,index)=>{
+        const date=addDays(parse(from),index),day=keyOf(date),entry=byDay.get(day);
+        const records=entry?.records||[],seconds={},coveredSites=new Set(),versions=new Map(),sampledVersions=new Set();
+        for(const p of records){
+          for(const [site,value] of Object.entries(p.seconds))seconds[site]=sumSeconds(seconds[site]||0,value);
+          const known=[...(p.configurations||[])];
+          for(const version of [p.triggerConfig,entry.source.reminder]){
+            if(version&&p.configVersions.includes(version.revision)&&!known.some(item=>item.revision===version.revision))
+              known.push({...version,domains:[...version.domains],timezone:version.timezone||p.timezone});
+          }
+          for(const version of known){
+            versions.set(version.revision,version);
+            // Legacy positive intervals verify the site with usage. Partial legacy host access cannot prove a zero for other sites.
+            if(version.coverageSeconds>0)version.domains.forEach(site=>coveredSites.add(site));
+          }
+          if((p.coverageSeconds??p.observedSeconds)>0)p.configVersions.forEach(version=>sampledVersions.add(version));
+        }
+        const configurations=[...versions.values()].sort((a,b)=>(a.at||0)-(b.at||0));
+        const unrecordedConfig=[...sampledVersions].some(id=>!versions.has(id));
+        const scopes=new Set(configurations.map(config=>JSON.stringify([config.enabled,config.thresholdSeconds,[...config.domains].sort()])));
+        const configuration=!unrecordedConfig&&scopes.size===1&&sampledVersions.size&&configurations[0];
+        const coverageSeconds=records.reduce((total,p)=>sumSeconds(total,p.coverageSeconds??p.observedSeconds),0);
+        const totalSeconds=coverageSeconds?Object.values(seconds).reduce(sumSeconds,0):null;
+        const reminderComparable=configuration?.enabled&&Object.keys(seconds).every(site=>configuration.domains.includes(site));
+        const event=records.find(p=>p.triggeredAt);
+        return {day,date,records,seconds,coveredSites:[...coveredSites],coverageSeconds,totalSeconds,configurations,unrecordedConfig,
+          thresholdSeconds:reminderComparable?configuration.thresholdSeconds:null,
+          reminderStatus:configuration&&!configuration.enabled?'Not configured':
+            !reminderComparable||totalSeconds===null?'Unknown':totalSeconds<configuration.thresholdSeconds?'Below reminder for recorded usage':
+              totalSeconds===configuration.thresholdSeconds?'Reminder reached':'Above reminder',
+          event:event&&{at:event.triggeredAt,state:event.reminderState,config:event.triggerConfig}};
+      });
+      const measured=calendar.filter(day=>day.totalSeconds!==null);
+      const periods=clone(measured.flatMap(day=>day.records.filter(p=>(p.coverageSeconds??p.observedSeconds)>0)));
+      const totalSeconds=measured.reduce((total,day)=>sumSeconds(total,day.totalSeconds),0);
+      const reminder=snapshot?.reminder?.enabled?snapshot.reminder:null;
+      const sites=[...new Set(periods.flatMap(p=>Object.keys(p.seconds)))];
+      const relevantSites=new Set([...sites,...(snapshot?.reminder?.domains||[]),
+        ...calendar.flatMap(day=>day.configurations.flatMap(config=>config.domains))]);
+      const siteBreakdown=[...relevantSites].map(site=>{
+        const seconds=measured.reduce((total,day)=>sumSeconds(total,day.seconds[site]||0),0);
+        return {site,seconds:seconds|| (measured.some(day=>day.coveredSites.includes(site))?0:null),share:totalSeconds?seconds/totalSeconds:0};
+      }).sort((a,b)=>(b.seconds??-1)-(a.seconds??-1)||a.site.localeCompare(b.site));
+      return {source:'Browser-observed · local extension · active-domain-1',available:measured.length>0,periods,from,to,
+        calendar,totalSeconds,observedDays:measured.length,averageDailySeconds:measured.length?totalSeconds/measured.length:null,sites,siteBreakdown,
+        thresholdSeconds:reminder?.thresholdSeconds??null,configuredSites:reminder?.domains||[],lastSync:journal?.syncedAt||null,
+        lastObservation:periods.length?Math.max(...periods.map(p=>p.lastObservation)):null,
+        coverage:'Partial browser coverage. Unavailable intervals are unknown.',comparison:null,
+        comparisonReason:'Not enough comparable data to identify a trend yet.'};
     };
     const shieldEvidence = (from,to) => {
       const usage=browserUsage(62),periods=usage.periods.filter(p=>p.day>=keyOf(from)&&p.day<=keyOf(to));
@@ -1260,17 +1331,35 @@
         // Match the domains already offered by the Shield picker and Chrome extension.
         const hosts=['instagram.com','youtube.com','tiktok.com','facebook.com','x.com','reddit.com','snapchat.com','netflix.com','twitch.tv','pinterest.com'];
         const validHosts=value=>Array.isArray(value)&&value.length>0&&value.length<=hosts.length&&new Set(value).size===value.length&&value.every(d=>hosts.includes(d));
-        const number=value=>Number.isFinite(value)&&value>=0&&value<=86400;
+        const number=value=>Number.isFinite(value)&&value>=0&&value<=90000;
+        const validZone=value=>{
+          if(typeof value!=='string'||!value||value.length>80)return false;
+          try{new Intl.DateTimeFormat('en',{timeZone:value});return true;}catch{return false;}
+        };
+        const validReminder=config=>config&&validHosts(config.domains)&&config.personId===subject&&
+          Number.isInteger(config.thresholdSeconds)&&config.thresholdSeconds>=5&&config.thresholdSeconds<=14400&&
+          typeof config.enabled==='boolean'&&/^[a-f0-9]{32}$/.test(config.revision||'')&&
+          (config.at===undefined||Number.isFinite(config.at)&&Math.abs(config.at)<=8.64e15)&&
+          (config.timezone===undefined||validZone(config.timezone));
         const seenPeriods=new Set();
         for(const p of s.periods){
           if(!p||!/^\d{4}-\d{2}-\d{2}$/.test(p.day)||!p.timezone||p.key!==p.day+'|'+p.timezone||seenPeriods.has(p.key)||!p.seconds||Array.isArray(p.seconds)||Object.keys(p.seconds).some(d=>!hosts.includes(d))||Object.values(p.seconds).some(n=>!number(n))||!number(p.observedSeconds)||Math.abs(Object.values(p.seconds).reduce((a,b)=>a+b,0)-p.observedSeconds)>.01||!Number.isSafeInteger(p.samples)||p.samples<0||!Number.isSafeInteger(p.gaps)||p.gaps<0||!['NotReached','Shown','Acknowledged','Returned','DisplayFailed'].includes(p.reminderState)||!Array.isArray(p.configVersions)||p.configVersions.some(v=>!/^[a-f0-9]{32}$/.test(v)))throw new Error('Invalid browser observation period.');
-          try{new Intl.DateTimeFormat('en',{timeZone:p.timezone}).format();if(new Date(p.day+'T12:00:00Z').toISOString().slice(0,10)!==p.day)throw 0;}catch{throw new Error('Invalid observation timezone/date.');}
-          if(p.observedSeconds>0&&(!Number.isFinite(p.firstObservation)||!Number.isFinite(p.lastObservation)||p.lastObservation<p.firstObservation||p.lastObservation>s.observedAt+1000))throw new Error('Invalid observation coverage.');
+          try{if(!validZone(p.timezone)||new Date(p.day+'T12:00:00Z').toISOString().slice(0,10)!==p.day)throw 0;}catch{throw new Error('Invalid observation timezone/date.');}
+          const coverage=p.coverageSeconds??p.observedSeconds;
+          if(!number(coverage)||coverage+.000001<p.observedSeconds||coverage>0&&(!p.samples||!Number.isFinite(p.firstObservation)||!Number.isFinite(p.lastObservation)||p.lastObservation<p.firstObservation||p.lastObservation>s.observedAt+1000))throw new Error('Invalid observation coverage.');
+          if(p.configurations!==undefined&&(!Array.isArray(p.configurations)||
+            new Set(p.configurations.map(v=>v?.revision)).size!==p.configurations.length||
+            p.configurations.some(v=>!validReminder(v)||!validZone(v.timezone)||!Number.isFinite(v.at)||!number(v.coverageSeconds)||
+              v.coverageSeconds>0&&(!v.enabled||!p.configVersions.includes(v.revision)))||
+            p.configurations.reduce((sum,v)=>sum+v.coverageSeconds,0)>coverage+.000001))throw new Error('Invalid historical reminder configuration.');
+          if(p.coverageSeconds!==undefined&&p.observedSeconds===0&&coverage>0&&(!p.configurations?.length||
+            Math.abs(p.configurations.reduce((sum,v)=>sum+v.coverageSeconds,0)-coverage)>.000001))throw new Error('Invalid zero-usage coverage.');
+          if(p.triggeredAt!==undefined&&(!Number.isFinite(p.triggeredAt)||!p.triggerConfig||p.reminderState==='NotReached'))throw new Error('Invalid reminder event.');
           if(p.triggerConfig&&(!validHosts(p.triggerConfig.domains)||!number(p.triggerConfig.thresholdSeconds)||p.triggerConfig.personId!==subject))throw new Error('Invalid reminder source.');
           seenPeriods.add(p.key);
         }
         if(s.history.some(h=>h.personId!==subject||typeof h.id!=='string'||typeof h.type!=='string'||h.type.length>80||typeof h.detail!=='string'||h.detail.length>1000||!Number.isFinite(h.at)))throw new Error('Invalid attributed Shield history.');
-        if(s.reminder&&(!validHosts(s.reminder.domains)||s.reminder.personId!==subject||!Number.isInteger(s.reminder.thresholdSeconds)||s.reminder.thresholdSeconds<5||s.reminder.thresholdSeconds>14400||typeof s.reminder.enabled!=='boolean'||!/^[a-f0-9]{32}$/.test(s.reminder.revision||'')))throw new Error('Invalid reminder configuration.');
+        if(s.reminder&&!validReminder(s.reminder))throw new Error('Invalid reminder configuration.');
         if(s.protection&&(!validHosts(s.protection.domains)||s.protection.personId!==subject||!['Active','Expired','Stopped','Failed'].includes(s.protection.status)||!Number.isFinite(s.protection.startedAt)||!Number.isFinite(s.protection.expiresAt)||s.protection.expiresAt<=s.protection.startedAt||s.protection.expiresAt-s.protection.startedAt>7200000))throw new Error('Invalid protection evidence.');
         if(full.connection&&(!/^[a-f0-9]{32}$/.test(full.connection.token||'')||full.connection.installationId!==s.installationId))throw new Error('Invalid extension connection.');
         if(!full.connection&&data.browserShield?.connection?.installationId!==s.installationId)throw new Error('Pair this extension before accepting evidence.');

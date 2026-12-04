@@ -1,3 +1,5 @@
+import {addSeconds} from './observation.js';
+
 // Disposable server verification keeps new observations apart from the local demo journal.
 export function recordVerification(server, period, config, domain, seconds) {
   if (!server?.confirmed || server.suspended) return;
@@ -8,7 +10,7 @@ export function recordVerification(server, period, config, domain, seconds) {
     if (Object.keys(server.drafts).length >= 62) { server.capacityReached = true; return; }
     scope = server.drafts[key] = {localDate:period.day,timeZone:period.timezone,sites:config.domains,seconds:{}};
   }
-  scope.seconds[domain] = (scope.seconds[domain] || 0) + seconds;
+  scope.seconds[domain] = addSeconds(scope.seconds[domain] || 0, seconds);
 }
 
 export function nextVerificationBatch(server) {
@@ -21,7 +23,7 @@ export function nextVerificationBatch(server) {
       if (scope.localDate !== server.localDate) delete server.drafts[key];
       continue;
     }
-    for (const [site, seconds] of Object.entries(siteSeconds)) scope.seconds[site] -= seconds;
+    for (const [site, seconds] of Object.entries(siteSeconds)) scope.seconds[site] = addSeconds(scope.seconds[site], -seconds);
     server.pending = {sequence:server.sequence + 1,localDate:scope.localDate,timeZone:scope.timeZone,
       sites:scope.sites,siteSeconds,coverageSeconds};
     return server.pending;

@@ -1,6 +1,6 @@
 import {VERSION, POLICY, APP_ORIGIN, appURL, isPerson, envelope,siteOf} from './policy.js';
 import {protectionInput,rulesFor,expiryReason} from './protection.js';
-import {reminderInput,localPeriod,newPeriod,eligibleSeconds,contextEligible} from './observation.js';
+import {reminderInput,localPeriod,newPeriod,eligibleSeconds,contextEligible,addSeconds,recordConfiguration,reminderEligibility} from './observation.js';
 import {recordVerification,nextVerificationBatch} from './verification.js';
 let expiryTimer=null,mono=null;
 let lastSample=null;
@@ -52,10 +52,10 @@ function authenticate(s,m,sender) {
   if (!b || !isPerson(m.personId) || m.personId!==b.personId || typeof m.token!=='string' || m.token!==b.token || new URL(sender.url).origin!==b.origin) throw new Error('Not connected to this Person. Pair from the extension popup.');
   return s.owners[b.personId];
 }
-function periodFor(owner) {
-  const key=localPeriod().key;
+function periodFor(owner, at) {
+  const key=localPeriod(at).key;
   let p=owner.periods.find(p=>p.key===key);
-  if(!p){p=newPeriod();owner.periods.push(p);owner.periods=owner.periods.slice(-62);}
+  if(!p){p=newPeriod(at);owner.periods.push(p);owner.periods=owner.periods.slice(-62);}
   return p;
 }
 function gap(s,reason) {
@@ -69,20 +69,38 @@ async function observe(s,sender) {
   const owner=s.owners[s.binding.personId],config=owner.reminder;
   if(!config?.enabled)return {observed:false};
   const tab=await chrome.tabs.get(sender.tab.id),domain=siteOf(tab.url),window=await chrome.windows.get(tab.windowId),idle=await chrome.idle.queryState(15);
-  if(!contextEligible({active:tab.active,focused:window.focused,minimized:window.state==='minimized',idle,domain,selected:config.domains})||siteOf(sender.url)!==domain){if(lastSample?.tabId===tab.id){gap(s,idle!=='active'?'Idle / locked':'Inactive / unsupported context');await save(s);}return {observed:false};}
-  const p=periodFor(owner),current={personId:owner.personId,tabId:tab.id,windowId:tab.windowId,domain,periodKey:p.key,revision:config.revision,at:Date.now(),mono:performance.now()},delta=eligibleSeconds(lastSample,current);
+  const selected=config.domains.includes(domain);
+  const valid=contextEligible({active:tab.active,focused:window.focused,minimized:window.state==='minimized',idle,
+    audible:tab.audible===true&&!tab.mutedInfo?.muted,domain,selected:[domain]});
+  // Coverage is scoped to the group, so a denied selected host makes the interval unknown.
+  const covered=valid&&siteOf(sender.url)===domain&&!tab.discarded&&!tab.pendingUrl&&
+    (!sender.documentLifecycle||sender.documentLifecycle==='active')&&
+    await chrome.permissions.contains({origins:config.domains.map(d=>`*://*.${d}/*`)});
+  if(!covered){if(lastSample?.tabId===tab.id){gap(s,idle!=='active'?'Idle / locked':'Inactive / unsupported context');await save(s);}return {observed:false};}
+  const at=Date.now(),p=periodFor(owner,at),current={personId:owner.personId,tabId:tab.id,windowId:tab.windowId,
+    documentId:sender.documentId,domain,periodKey:p.key,revision:config.revision,idle,at,mono:performance.now()};
+  const recordedThrough=Math.max(0,...owner.periods.map(period=>period.lastObservation||0));
+  const delta=eligibleSeconds(lastSample,current,recordedThrough);
   if(delta.reason){p.gaps++;p.gapReasons[delta.reason]=(p.gapReasons[delta.reason]||0)+1;}
   else {
-    p.seconds[domain]=(p.seconds[domain]||0)+delta.seconds;p.observedSeconds+=delta.seconds;p.samples++;p.firstObservation ||= current.at;p.lastObservation=current.at;
-    if(s.binding.verification&&owner.verification?.origin===s.binding.origin)recordVerification(owner.verification,p,config,domain,delta.seconds);
+    p.coverageSeconds=addSeconds(p.coverageSeconds??p.observedSeconds,delta.seconds);
+    const version=recordConfiguration(p,{...config,timezone:config.timezone??p.timezone});
+    version.coverageSeconds=addSeconds(version.coverageSeconds,delta.seconds);
+    p.samples++;p.firstObservation ||= current.at-delta.seconds*1000;p.lastObservation=current.at;
+    if(selected){
+      p.seconds[domain]=addSeconds(p.seconds[domain]||0,delta.seconds);
+      p.observedSeconds=addSeconds(p.observedSeconds,delta.seconds);
+      if(s.binding.verification&&owner.verification?.origin===s.binding.origin)recordVerification(owner.verification,p,config,domain,delta.seconds);
+    }
+    if(!p.configVersions.includes(config.revision))p.configVersions.push(config.revision);
   }
-  lastSample=current;
-  if(!p.configVersions.includes(config.revision))p.configVersions.push(config.revision);
   s.sequence++;await save(s);
-  const total=config.domains.reduce((sum,d)=>sum+(p.seconds[d]||0),0);
-  if(total>=config.thresholdSeconds&&p.reminderState==='NotReached'){
+  lastSample=current;
+  const protectedSite=s.protection?.status==='Active'&&s.protection.expiresAt>Date.now()&&s.protection.domains.includes(domain);
+  const reminder=reminderEligibility(owner.periods,p.day,config);
+  if(selected&&delta.seconds>0&&reminder.eligible&&!protectedSite){
     // Persist before opening, so a worker retry cannot repeatedly interrupt.
-    p.reminderState='Shown';p.triggeredAt=Date.now();p.triggerConfig={...config};history(s,owner.personId,'Reminder shown',`${p.day}: ${total.toFixed(2)} eligible seconds`);await save(s);
+    p.reminderState='Shown';p.triggeredAt=Date.now();p.triggerSeconds=reminder.seconds;p.triggerConfig={...config};history(s,owner.personId,'Reminder shown',`${p.day}: ${reminder.seconds} eligible seconds`);await save(s);
     try{const tab=await chrome.tabs.create({url:chrome.runtime.getURL('reminder.html'),active:true});s.notice={personId:owner.personId,periodKey:p.key,tabId:tab.id};await save(s);}catch(e){p.reminderState='DisplayFailed';history(s,owner.personId,'Reminder display failed',e.message);await save(s);}
   }
   return {observed:delta.seconds>0};
@@ -91,7 +109,7 @@ function notice(s,sender) {
   const n=s.notice;
   if(!n||n.personId!==s.binding?.personId||sender.tab?.id!==n.tabId||!sender.url?.startsWith(chrome.runtime.getURL('reminder.html')))throw new Error('No current reminder belongs to this tab/account.');
   const owner=s.owners[n.personId],p=owner.periods.find(p=>p.key===n.periodKey);
-  if(!p||p.key!==localPeriod().key||p.reminderState!=='Shown')throw new Error('This reminder period ended or was already acknowledged.');
+  if(!p||p.day!==localPeriod().day||p.reminderState!=='Shown')throw new Error('This reminder period ended or was already acknowledged.');
   return {owner,p};
 }
 async function handle(m,sender) {
@@ -110,11 +128,16 @@ async function handle(m,sender) {
     if((currentOwner.observationError||null)!==observationError){currentOwner.observationError=observationError;s.sequence++;await save(s);}
   }
   if (m.command==='hello') return {info:publicInfo()};
-  if (internal && m.command==='popup') return {info:publicInfo(),personId:s.binding?.personId||null,appOrigin:s.binding?.origin||APP_ORIGIN,error:s.error||currentOwner?.observationError,protection:s.protection||null,reminder:currentOwner?.reminder||null,period:currentOwner?.periods.find(p=>p.key===localPeriod().key)||null,syncPending:!!currentOwner&&currentOwner.acknowledged<s.sequence};
+  if (internal && m.command==='popup') {
+    const reminder=currentOwner?.reminder;
+    const todaySeconds=reminder?reminderEligibility(currentOwner.periods,localPeriod().day,reminder).seconds:0;
+    return {info:publicInfo(),personId:s.binding?.personId||null,appOrigin:s.binding?.origin||APP_ORIGIN,error:s.error||currentOwner?.observationError,
+      protection:s.protection||null,reminder:reminder||null,todaySeconds,syncPending:!!currentOwner&&currentOwner.acknowledged<s.sequence};
+  }
   if (internal && m.command==='code') {s.pairing={code:random(),expiresAt:Date.now()+300000};await save(s);return {code:s.pairing.code,expiresAt:s.pairing.expiresAt};}
   if(internal&&['notice','continue','return'].includes(m.command)){
     const {owner,p}=notice(s,sender);
-    if(m.command==='notice')return {seconds:p.triggerConfig.domains.reduce((sum,domain)=>sum+(p.seconds[domain]||0),0),domains:p.triggerConfig.domains,day:p.day,timezone:p.timezone,coverage:p.coverage};
+    if(m.command==='notice')return {seconds:p.triggerSeconds??reminderEligibility(owner.periods,p.day,p.triggerConfig).seconds,domains:p.triggerConfig.domains,day:p.day,timezone:p.timezone,coverage:p.coverage};
     p.reminderState=m.command==='continue'?'Acknowledged':'Returned';p.acknowledgedAt=Date.now();history(s,owner.personId,m.command==='continue'?'Continue Anyway':'Back to DeepSprout',p.key);await save(s);
     // This branch never changes protection rules or rewards.
     if(m.command==='return')await chrome.tabs.create({url:owner.origin+'/src/pages/member/recovery-plan/recovery-plan.html',active:true});
@@ -179,7 +202,13 @@ async function handle(m,sender) {
   if(m.command==='reminder'){
     const config=reminderInput(m);
     if(config.enabled&&!await chrome.permissions.contains({origins:config.domains.map(d=>`*://*.${d}/*`)}))throw new Error('Selected-site observation permission denied. Restore site access in Chrome.');
-    gap(s,'Reminder configuration changed');owner.reminder={...config,revision:random(),at:Date.now(),personId:owner.personId};history(s,owner.personId,'Reminder configured',`${config.domains.join(', ')}; ${config.thresholdSeconds}s shared; ${config.enabled?'enabled':'disabled'}`);await save(s);return {info:publicInfo(),snapshot:snapshot(s)};
+    gap(s,'Reminder configuration changed');
+    const at=Date.now(),period=periodFor(owner,at);
+    if(period.configVersions.includes(owner.reminder?.revision)&&!period.configurations?.some(item=>item.revision===owner.reminder.revision))
+      recordConfiguration(period,{...owner.reminder,timezone:owner.reminder.timezone??period.timezone});
+    owner.reminder={...config,revision:random(),at,timezone:period.timezone,personId:owner.personId};
+    recordConfiguration(period,owner.reminder);
+    history(s,owner.personId,'Reminder configured',`${config.domains.join(', ')}; ${config.thresholdSeconds}s shared; ${config.enabled?'enabled':'disabled'}`);await save(s);return {info:publicInfo(),snapshot:snapshot(s)};
   }
   if(m.command==='protect'){
     const config=protectionInput(m);
@@ -205,15 +234,18 @@ function snapshot(s) { const o=s.owners[s.binding.personId];return {installation
   verification:!!s.binding.verification&&!!o.verification?.confirmed&&o.verification.origin===s.binding.origin}; }
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{serial(()=>handle(m,sender)).then(value=>reply({ok:true,...value}),e=>reply({ok:false,error:e.message}));return true;});
 const wake=()=>serial(async()=>{const s=await read();await reconcile(s);await save(s);});
-const interrupt=reason=>serial(async()=>{const s=await read();gap(s,reason);await reconcile(s);await save(s);});
+const interrupt=(reason,matches=()=>true)=>serial(async()=>{const s=await read();if(lastSample&&matches(lastSample))gap(s,reason);await reconcile(s);await save(s);});
 chrome.runtime.onInstalled.addListener(wake);
 chrome.runtime.onStartup.addListener(wake);
 chrome.alarms.onAlarm.addListener(wake);
-chrome.tabs.onUpdated.addListener((_id,change)=>{if(change.url||change.status==='loading')interrupt('Tab navigation');});
-chrome.tabs.onActivated.addListener(()=>interrupt('Active tab changed'));
-chrome.tabs.onRemoved.addListener(()=>interrupt('Tab closed'));
+chrome.tabs.onUpdated.addListener((id,change)=>{
+  if(change.url||change.status==='loading'||change.discarded)interrupt('Tab navigation',sample=>sample.tabId===id);
+  else if(change.audible===false||change.mutedInfo?.muted)interrupt('Idle media stopped',sample=>sample.tabId===id&&sample.idle==='idle');
+});
+chrome.tabs.onActivated.addListener(({windowId})=>interrupt('Active tab changed',sample=>sample.windowId===windowId));
+chrome.tabs.onRemoved.addListener(id=>interrupt('Tab closed',sample=>sample.tabId===id));
 chrome.windows.onFocusChanged.addListener(()=>interrupt('Window focus changed'));
-chrome.windows.onBoundsChanged.addListener(w=>{if(w.state==='minimized')interrupt('Window minimized');});
+chrome.windows.onBoundsChanged.addListener(w=>{if(w.state==='minimized')interrupt('Window minimized',sample=>sample.windowId===w.id);});
 chrome.idle.setDetectionInterval(15);
 chrome.idle.onStateChanged.addListener(()=>interrupt('Idle state changed'));
 chrome.permissions.onRemoved.addListener(()=>interrupt('Permission removed'));
