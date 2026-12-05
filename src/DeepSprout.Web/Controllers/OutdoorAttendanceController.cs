@@ -19,6 +19,51 @@ public sealed partial class OutdoorAttendanceController(DeepSproutV5DbContext db
 {
     public sealed record OutcomeInput([Required] string Status, [Required, MaxLength(800)] string Reason, [Required] string Version);
     public sealed record CompletionInput([Required] string Status, [Required, MaxLength(800)] string Reason);
+    public sealed record TeamInput([MaxLength(36)] string? Host, [MaxLength(20)] Guid[]? AttendanceSupervisors,
+        [MaxLength(30)] string Version, [MaxLength(2000)] string? MeetingLink);
+
+    [HttpPut("sessions/{sessionId:guid}/team")]
+    public async Task<IActionResult> Team(Guid activityId, Guid sessionId, TeamInput input, CancellationToken ct)
+    {
+        if (await Actor(ct) is not { } actor) return Unauthorized();
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var (activity, session) = await attendance.LockOutdoorSession(activityId, sessionId, ct);
+            if (!await Owns(activity, actor, ct)) return NotFound();
+            if (activity.Status != "Published" || session.Status != "Published")
+                return Conflict("Only a published Outdoor Activity session can change its team.");
+            if (input.Version != InitiativeWork.Version(session.RowVersion))
+                return Conflict("The session changed. Reopen it before saving.");
+            var now = PersonalRecords.Now(clock);
+            var host = await SessionTeam.Resolve(db, session, input.Host, actor, now, ct);
+            var supervisors = await SessionTeam.Supervisors(db, session, input.AttendanceSupervisors, now, ct);
+            if (host is null || supervisors is null) return BadRequest("Choose eligible activity staff.");
+            var previousLink = session.ProtectedLinkRef;
+            if (input.MeetingLink != null && InitiativeSessions.Allows(session.Mode, "Online"))
+            {
+                session.ProtectedLinkRef = InitiativeSessions.MeetingLink(input.MeetingLink.Trim());
+                if (input.MeetingLink.Trim().Length > 0 && session.ProtectedLinkRef == null)
+                    return BadRequest("Paste a valid HTTPS Google Meet, Zoom or Microsoft Teams invitation link.");
+            }
+            var previous = session.HostPersonId;
+            var previousAppointment = session.HostStaffAppointmentId;
+            session.HostPersonId = host.Person;
+            session.HostStaffAppointmentId = host.Appointment;
+            if (session.AttendanceRequired && input.AttendanceSupervisors is not null)
+            {
+                db.Entry(session).Property(row => row.AttendanceRequired).IsModified = true;
+                await SessionTeam.SetSupervisors(db, session, supervisors, actor, now, ct);
+            }
+            await SessionTeam.RecordChange(db, session, previous, previousAppointment, actor, now, true, ct);
+            if (host.Person == previous && session.ProtectedLinkRef != previousLink)
+                SessionTeam.Notify(db, session, "SessionHostRescheduled", now);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return Ok(new { version = InitiativeWork.Version(session.RowVersion) });
+        }
+        catch (AttendanceQrException error) { return StatusCode(error.Status, error.Message); }
+    }
 
     [HttpPost("prepare")]
     public async Task<IActionResult> Prepare(Guid activityId, CancellationToken ct)

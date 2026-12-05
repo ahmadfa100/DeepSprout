@@ -51,8 +51,8 @@ flowchart LR
   task -->|1| provider
   session -->|2| institution
   session -->|3| provider
-  session -->|10| iam
-  session -->|1| org
+  session -->|11| iam
+  session -->|2| org
   session -->|1| forms
   session -->|1| files
   session -->|1| coach
@@ -516,10 +516,14 @@ erDiagram
     bigint ExperienceId FK
     nvarchar Status
     bigint MeetingAudiencePersonId FK
+    bigint HostPersonId FK
+    bigint HostStaffAppointmentId FK
   }
   institution_Initiative |o--o{ session_Session : "InitiativeId"
   provider_Experience |o--o{ session_Session : "ExperienceId"
   iam_Person |o--o{ session_Session : "MeetingAudiencePersonId"
+  iam_Person |o--o{ session_Session : "HostPersonId"
+  org_StaffAppointment |o--o{ session_Session : "HostStaffAppointmentId"
   session_SessionDuty {
     bigint Id PK
     bigint SessionId FK

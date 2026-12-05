@@ -5,8 +5,8 @@
  "stats": {
   "tables": 61,
   "modules": 19,
-  "columns": 809,
-  "foreignKeys": 150,
+  "columns": 811,
+  "foreignKeys": 152,
   "uniqueConstraints": 97,
   "filteredUnique": 42,
   "checks": 120,
@@ -5061,6 +5061,20 @@
      "nullable": false,
      "default": "0",
      "note": "Organizer explicitly marked this builder draft ready for publication."
+    },
+    {
+     "name": "HostPersonId",
+     "type": "bigint",
+     "nullable": true,
+     "default": null,
+     "note": "The person responsible for leading the session."
+    },
+    {
+     "name": "HostStaffAppointmentId",
+     "type": "bigint",
+     "nullable": true,
+     "default": null,
+     "note": "The exact Coach or Supervisor appointment authorizing the host. Null for a Representative host."
     }
    ],
    "primaryKey": [
@@ -5078,6 +5092,14 @@
     {
      "column": "MeetingAudiencePersonId",
      "references": "iam.Person"
+    },
+    {
+     "column": "HostPersonId",
+     "references": "iam.Person"
+    },
+    {
+     "column": "HostStaffAppointmentId",
+     "references": "org.StaffAppointment"
     }
    ],
    "unique": [

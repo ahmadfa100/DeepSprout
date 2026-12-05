@@ -104,11 +104,13 @@ internal static class OutdoorActivitySchedule
                 row.Status = "Cancelled";
                 row.CancelledAtUtc = now;
                 row.CancelReason = "Removed in a published Outdoor Activity revision.";
+                SessionTeam.Notify(db, row, "SessionHostCancelled", now);
             }
             else
             {
                 row.Title = slot.Title;
                 row.Mode = slot.Mode;
+                if (!InitiativeSessions.Allows(slot.Mode, "Online")) row.ProtectedLinkRef = null;
                 row.TimeZoneId = slot.TimeZoneId;
                 row.StartsAtUtc = slot.StartsAtUtc;
                 row.EndsAtUtc = slot.EndsAtUtc;
@@ -116,6 +118,7 @@ internal static class OutdoorActivitySchedule
                 row.AttendanceRequired = slot.AttendanceRequired;
                 row.CheckInBeforeMinutes = slot.CheckInBeforeMinutes;
                 row.CheckInAfterMinutes = slot.CheckInAfterMinutes;
+                SessionTeam.Notify(db, row, "SessionHostRescheduled", now);
             }
             InitiativeWork.Audit(db, "session.Session", row.Id, actor, "Representative",
                 "OutdoorScheduleRevised", "Published", row.Status, row.CancelReason, now,

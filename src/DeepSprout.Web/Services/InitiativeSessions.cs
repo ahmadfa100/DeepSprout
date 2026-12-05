@@ -20,6 +20,7 @@ internal static class InitiativeSessions
         public required Organization Institution { get; init; }
         public int OnlineUsed { get; init; }
         public int InPersonUsed { get; init; }
+        public string? HostName { get; init; }
     }
 
     internal static IQueryable<Session> Rows(DeepSproutV5DbContext db) =>
@@ -37,6 +38,12 @@ internal static class InitiativeSessions
             equals new { CurrentRevisionId = (long?)terms.Id, terms.InitiativeId }
         join institution in db.Set<Organization>() on initiative.InstitutionId equals institution.Id
         select new SessionRow { Session = session, Initiative = initiative, Terms = terms, Institution = institution,
+            HostName = db.Person.Where(person => person.Id == session.HostPersonId && person.Status == "Active" &&
+                (session.HostStaffAppointmentId != null ? db.StaffAppointment.Any(staff =>
+                    staff.Id == session.HostStaffAppointmentId && staff.PersonId == person.Id && staff.InitiativeId == initiative.Id &&
+                    staff.Status == "Active" && staff.EndedAtUtc == null) :
+                 db.OrganizationMember.Any(member => member.OrganizationId == institution.Id && member.PersonId == person.Id &&
+                    member.Status == "Active" && member.RevokedAtUtc == null))).Select(person => person.DisplayName).FirstOrDefault(),
             OnlineUsed = Active(db).Count(row => row.SessionId == session.Id && row.Mode == "Online"),
             InPersonUsed = Active(db).Count(row => row.SessionId == session.Id && row.Mode == "InPerson") };
 
@@ -89,12 +96,35 @@ internal static class InitiativeSessions
 
     internal static string? PublicationError(Session session)
     {
-        if (session.DraftScheduleJson != null) return "Complete the session date and times before publishing.";
-        if (Allows(session.Mode, "Online") && (MeetingLink(session.ProtectedLinkRef) is null || session.OnlineCapacity == null))
-            return "Set a valid meeting link and online seat capacity before publishing.";
+        var errors = PublicationErrors(session);
+        return errors.Count == 0 ? null : string.Join(" ", errors);
+    }
+
+    internal static List<string> PublicationErrors(Session session)
+    {
+        var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(session.Title) || session.Title == "Untitled session" ||
+            Uri.TryCreate(session.Title, UriKind.Absolute, out var titleUrl) && titleUrl.Scheme is "http" or "https")
+            errors.Add("Enter a session title. Put the URL in Meeting Invitation Link.");
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(session.TimeZoneId, out _))
+            errors.Add("Choose a valid session time zone.");
+        if (InitiativeWork.Read<InitiativeBuilderSessions.DraftSchedule>(session.DraftScheduleJson) is { } schedule)
+        {
+            if (string.IsNullOrWhiteSpace(schedule.Date)) errors.Add("Enter the session date.");
+            if (string.IsNullOrWhiteSpace(schedule.Time)) errors.Add("Enter a start time.");
+            if (string.IsNullOrWhiteSpace(schedule.EndTime)) errors.Add("Enter an end time.");
+            if (!string.IsNullOrWhiteSpace(schedule.Date) && !string.IsNullOrWhiteSpace(schedule.Time) &&
+                !string.IsNullOrWhiteSpace(schedule.EndTime))
+                errors.Add("Enter valid local times with the end after the start.");
+        }
+        if (Allows(session.Mode, "Online"))
+        {
+            if (MeetingLink(session.ProtectedLinkRef) is null) errors.Add("Enter a valid meeting invitation link.");
+            if (session.OnlineCapacity is not (>= 1 and <= 1000)) errors.Add("Enter an online seat capacity from 1 to 1000.");
+        }
         if (Allows(session.Mode, "InPerson") && string.IsNullOrWhiteSpace(session.Venue))
-            return "Set the on-site venue before publishing.";
-        return null;
+            errors.Add("Enter the on-site venue.");
+        return errors;
     }
 
     internal static string State(Session session, bool operational, DateTime now, int onlineUsed, int inPersonUsed)
@@ -112,7 +142,7 @@ internal static class InitiativeSessions
         id = row.Session.PublicId, initiativeId = row.Initiative.PublicId, initiative = row.Terms.Title,
         institutionId = row.Institution.PublicId, organizer = row.Institution.Name, row.Session.Title, row.Session.Status,
         initiativeMode = row.Terms.ParticipationMode, row.Session.Mode, row.Session.TimeZoneId,
-        row.Session.Description, startsAtUtc = row.Session.DraftScheduleJson == null ? InitiativeWork.Utc(row.Session.StartsAtUtc) : null,
+        row.Session.Description, row.HostName, startsAtUtc = row.Session.DraftScheduleJson == null ? InitiativeWork.Utc(row.Session.StartsAtUtc) : null,
         endsAtUtc = row.Session.DraftScheduleJson == null ? InitiativeWork.Utc(row.Session.EndsAtUtc) : null,
         row.Session.Venue, location = VenueDetails(row.Session), row.Session.OnlineCapacity,
         row.Session.InPersonCapacity, row.OnlineUsed, row.InPersonUsed, row.Session.CancelReason,

@@ -33,7 +33,19 @@ public sealed partial class OutdoorAttendanceController
                             from duty in assigned.DefaultIfEmpty()
                             where owner || person.Id == actor
                             select new { app.PublicId, Person = person.DisplayName, SessionId = (long?)duty.SessionId }).ToListAsync(ct);
-        if (!owner) sessions = sessions.Where(row => duties.Any(duty => duty.SessionId == row.Id)).ToList();
+        var options = owner ? await SessionTeam.Options(db, null, actor, now, ct, activity.Id) : [];
+        var appointments = await staff.ToDictionaryAsync(row => row.Id, ct);
+        var hosts = await db.Person.Where(person => person.Status == "Active" &&
+            db.Session.Any(row => row.ExperienceId == activity.Id && row.HostPersonId == person.Id))
+            .ToDictionaryAsync(row => row.Id, row => row.DisplayName, ct);
+        var hostNames = new Dictionary<long, string>();
+        foreach (var row in sessions.Where(row => row.HostPersonId != null))
+            if (await SessionTeam.Available(db, row, activity.OrganizationId, now, ct) &&
+                hosts.TryGetValue(row.HostPersonId!.Value, out var name))
+                hostNames[row.Id] = name;
+        if (!owner) sessions = sessions.Where(row => duties.Any(duty => duty.SessionId == row.Id) ||
+            row.HostPersonId == actor && row.HostStaffAppointmentId is long appointment &&
+                appointments.ContainsKey(appointment) && hostNames.ContainsKey(row.Id)).ToList();
         var eligiblePeople = bookings.EligiblePeople();
         var confirmed = await (from booking in db.Set<ExperienceBooking>().AsNoTracking()
                                join person in db.Set<Person>() on booking.PersonId equals person.Id
@@ -61,14 +73,15 @@ public sealed partial class OutdoorAttendanceController
             .GroupBy(row => row.Status).Select(group => new { status = group.Key, count = group.Count() }).ToListAsync(ct) : [];
         return Ok(new
         {
-            activityId, title = terms?.Title, activity.Kind, activity.Status, terms?.TimeZoneId, isOwner = owner,
+            activityId, title = terms?.Title, activity.Kind, activity.Status, terms?.TimeZoneId, isOwner = owner, team = options,
             canPrepare = owner && sessions.Count == 0 && terms != null && (activity.Status is "Published" or "Completed"),
             confirmed = owner ? confirmed.Count : (int?)null,
             sessions = sessions.Select(session =>
             {
-                var canRecord = !owner && CanWriteAttendance(activity, session);
-                var records = facts.Where(row => row.SessionId == session.Id).ToDictionary(row => row.BookingId!.Value);
-                var roster = confirmed.Select(row =>
+                var canSeeAttendance = owner || duties.Any(duty => duty.SessionId == session.Id);
+                var canRecord = !owner && canSeeAttendance && CanWriteAttendance(activity, session);
+                var records = facts.Where(row => canSeeAttendance && row.SessionId == session.Id).ToDictionary(row => row.BookingId!.Value);
+                var roster = confirmed.Where(_ => canSeeAttendance).Select(row =>
                 {
                     var fact = records.GetValueOrDefault(row.booking.Id);
                     var mode = Mode(session, row.booking);
@@ -90,6 +103,14 @@ public sealed partial class OutdoorAttendanceController
                 return new
                 {
                     id = session.PublicId, session.Title, session.Mode, session.Status, session.AttendanceRequired,
+                    hostName = hostNames.GetValueOrDefault(session.Id), hostUnavailable = session.HostPersonId != null && !hostNames.ContainsKey(session.Id),
+                    meetingLink = owner || session.HostPersonId == actor && hostNames.ContainsKey(session.Id) &&
+                        activity.Status == "Published" && session.Status == "Published" && session.EndsAtUtc > now
+                        ? InitiativeSessions.MeetingLink(session.ProtectedLinkRef) : null,
+                    canEditTeam = owner && activity.Status == "Published" && session.Status == "Published",
+                    host = owner ? session.HostStaffAppointmentId is long hostId && appointments.TryGetValue(hostId, out var hostAppointment)
+                        ? hostAppointment.PublicId.ToString() : session.HostPersonId == actor ? "self" : null : null,
+                    version = InitiativeWork.Version(session.RowVersion), canSeeAttendance,
                     startsAtUtc = Utc(session.StartsAtUtc), endsAtUtc = Utc(session.EndsAtUtc), session.TimeZoneId,
                     canVerify = canRecord && session.Status == "Published" && activity.Status == "Published" &&
                         now >= WindowStart(session) && now < WindowEnd(session),
@@ -97,7 +118,7 @@ public sealed partial class OutdoorAttendanceController
                     canRecordAbsence = canRecord && now >= WindowEnd(session),
                     supervisors = owner ? duties.DistinctBy(row => row.PublicId).Select(row => new { id = row.PublicId,
                         row.Person, assigned = duties.Any(duty => duty.PublicId == row.PublicId && duty.SessionId == session.Id) }) : null,
-                    needsSupervisor = owner && !duties.Any(duty => duty.SessionId == session.Id),
+                    needsSupervisor = owner && session.AttendanceRequired && !duties.Any(duty => duty.SessionId == session.Id),
                     present = records.Values.Count(row => row.Status == "Present"),
                     late = records.Values.Count(row => row.Status == "Late"),
                     absent = records.Values.Count(row => row.Status == "Absent"),
@@ -166,6 +187,9 @@ public sealed partial class OutdoorAttendanceController
                     sessionId = session.PublicId, session.Title, mode, status = fact?.Status ?? "NotRecorded", fact?.Method,
                     opensAtUtc = Utc(WindowStart(session)), closesAtUtc = Utc(WindowEnd(session)), session.TimeZoneId,
                     needsSupervisor, available = session.AttendanceRequired && mode != null && session.Status != "Cancelled",
+                    meetingLink = owned.verified && owned.booking.Status == "Confirmed" && owned.activity.Status == "Published" &&
+                        session.Status == "Published" && session.EndsAtUtc > now && now >= session.StartsAtUtc.AddHours(-24) &&
+                        mode == "Online" ? InitiativeSessions.MeetingLink(session.ProtectedLinkRef) : null,
                     canIssue = owned.booking.Status == "Confirmed" && owned.activity.Status == "Published" &&
                         session.Status == "Published" && session.AttendanceRequired && !needsSupervisor && mode == "InPerson" &&
                         (fact is null || fact.Status == "NotRecorded") && owned.booking.ConfirmedAtUtc <= now &&

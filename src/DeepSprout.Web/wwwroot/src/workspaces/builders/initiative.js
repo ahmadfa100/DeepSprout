@@ -15,7 +15,9 @@ import {DEFAULT_POLICIES} from '../migrate.js';
 import {staffFor} from '../../shared/selectors.js';
 import {builderChoice} from './controls.js';
 import {meetingField} from '../meeting-setup.js';
+import {meetingUrl} from '../session-access.js';
 import {locationFields} from '../session-location.js';
+import {sessionTeam} from '../session-team.js';
 
 const COMPONENTS = [
   ['Session','A scheduled online, in-person or hybrid session with its own registration.'],
@@ -39,6 +41,26 @@ const blank = () => ({title:'', topic:TOPICS[0], objective:'', summary:'', descr
 const liveFormats = mode => mode === 'Hybrid' ? ['Online','In-person','Hybrid'] : sessionFormats(mode);
 const isPublished = status => ['Published','RegistrationClosed'].includes(status);
 const requiredMark = ' <span class="required">*</span>';
+
+function sessionBlockers(component, draft, index) {
+  if (component.planned) return [];
+  const errors = [];
+  const add = (name, message) => errors.push({step:2, index, field:`${name}-${index}`, message:`Session ${index + 1} · ${message}`});
+  const title = component.title?.trim();
+  if (!title || title === 'Untitled session' || /^https?:\/\//i.test(title)) add('title','Enter a session title.');
+  if (!component.date) add('date','Enter the date.');
+  else if (component.date < draft.start || component.date > draft.end) add('date','Choose a date within the initiative.');
+  if (!component.time) add('time','Enter the start time.');
+  if (!component.endTime || component.endTime <= component.time) add('endTime','Enter an end time after the start.');
+  if (!liveFormats(draft.deliveryMode).includes(component.format)) add('format','Choose a compatible format.');
+  if (!component.host) add('host','Select a Session Host.');
+  if (component.format !== 'In-person') {
+    if (!meetingUrl(component.meeting)) add('meeting','Paste the meeting invitation link.');
+    if (!component.onlineCapacity) add('onlineCapacity','Enter the online seat capacity.');
+  }
+  if (component.format !== 'Online' && !component.venue?.trim()) add('venue','Enter the venue name.');
+  return errors;
+}
 
 function field(name, label, value, {type = 'text', required = false, requiredToPublish = false, extra = '', hint = '', errors = []} = {}) {
   const error = errors.find(e => e.field === name);
@@ -76,14 +98,17 @@ function mapPicker(name, venue, address, centerName) {
 }
 function componentEditor(c, i, d, ctx, org, errors) {
   const expanded = !!c.expanded;
-  const head = `<div class="builder-component-head"><div><span class="eyebrow">${u.esc(c.type)} · ${c.planned ? 'PLANNED' : 'READY'}</span><h3>${u.esc(c.title || `New ${c.type}`)}</h3><p>${c.planned ? 'Publish this card now; add its details later.' : 'This component will go live with the initiative.'}</p></div><div class="actions"><button type="button" class="button secondary small" data-action="builder-component-toggle" data-index="${i}" aria-expanded="${expanded}">${expanded ? 'Hide info' : '+ Add info'}</button>${itemControls(i, d.components.length)}</div></div>`;
+  const readiness = c.planned ? 'Planned for later' :
+    ctx.liveInstitution && c.type === 'Session' && sessionBlockers(c,d,i).length ? 'Incomplete · requires attention' : 'Ready to publish';
+  const head = `<div class="builder-component-head"><div><span class="eyebrow">${u.esc(c.type)} · ${readiness}</span><h3>${u.esc(c.title || `New ${c.type}`)}</h3><p>${c.planned ? 'This component stays a draft.' : 'Selected for publication.'}</p></div><div class="actions"><button type="button" class="button secondary small" data-action="builder-component-toggle" data-index="${i}" aria-expanded="${expanded}">${expanded ? 'Hide info' : '+ Add info'}</button>${itemControls(i, d.components.length)}</div></div>`;
   if (ctx.liveInstitution && isPublished(d.status) && c.type === 'Session' && c.resourceId) {
     const route = (ctx.workspacePath || (value=>value))('organization/sessions/'+c.resourceId+'?initiative='+d.id);
     return `<section class="item-editor builder-component-card"><h3>${u.esc(c.title)}</h3>
       ${u.link('Open session',route,'button quiet small')}</section>`;
   }
   if (!expanded) return `<section class="item-editor builder-component-card">${head}</section>`;
-  let details = `${field(`title-${i}`, 'Component title', c.title, {requiredToPublish:true, errors})}${area(`description-${i}`, 'Description', c.description || '')}`;
+  let details = `${field(`title-${i}`, c.type === 'Session' ? 'Session title' : 'Component title', c.title,
+    {requiredToPublish:true, errors, extra:c.type === 'Session' ? 'maxlength="200" placeholder="e.g. Focus skills workshop"' : ''})}${area(`description-${i}`, 'Description', c.description || '')}`;
   if (['Session','Workshop'].includes(c.type)) {
     const formats = ctx.liveInstitution ? liveFormats(d.deliveryMode) : sessionFormats(d.deliveryMode);
     const format = formats.includes(c.format) ? c.format : formats[0];
@@ -94,17 +119,22 @@ function componentEditor(c, i, d, ctx, org, errors) {
     details += `<div class="form-grid">
       ${field(`date-${i}`, 'Date', c.date || '', {type:'date', requiredToPublish, errors})}
       ${formatControl}
-      ${field(`time-${i}`, 'Start', c.time || '', {type:'time', requiredToPublish})}
-      ${field(`endTime-${i}`, 'End', c.endTime || '', {type:'time', requiredToPublish})}
+      ${field(`time-${i}`, 'Start time', c.time || '', {type:'time', requiredToPublish, errors})}
+      ${field(`endTime-${i}`, 'End time', c.endTime || '', {type:'time', requiredToPublish, errors})}
+      ${ctx.liveInstitution ? choice(`timezone-${i}`, 'Time zone', ZONES, c.timezone || d.timezone) : ''}
     </div>`;
     if (ctx.liveInstitution) {
       if (format !== 'In-person') details += section('Online access',
         meetingField({url:c.meeting,name:`meeting-${i}`})+
-        field(`onlineCapacity-${i}`, 'Online seats', c.onlineCapacity ?? c.capacity ?? 30, {type:'number',extra:'min="1" max="1000"'}));
+        field(`onlineCapacity-${i}`, 'Online seats', c.onlineCapacity === undefined ? c.capacity ?? 30 : c.onlineCapacity,
+          {type:'number',extra:'min="1" max="1000"',errors}));
       if (format !== 'Online') details += section('Session location',
         locationFields(c.venue,{...c,city:c.mapCenter},`-${i}`)+
         field(`inPersonCapacity-${i}`, 'On-site seats (optional)', c.inPersonCapacity, {type:'number',extra:'min="1" max="1000"'}));
       details += u.checkbox(`attendance-${i}`, 'Record attendance', c.attendanceRequired !== false);
+      details += sessionTeam({options:ctx.institutionData.record?.team ||
+        [{key:'self',name:ctx.person.name,role:'Representative'}],host:c.host,
+        supervisors:c.attendanceSupervisors,suffix:`-${i}`});
     } else {
     if (format === 'Online') details += `<div class="form-grid">
       ${choice(`platform-${i}`, 'Meeting platform', [['','Use initiative platform'],['Zoom','Zoom'],['Google Meet','Google Meet'],['Microsoft Teams','Microsoft Teams']], c.platform || '')}
@@ -155,7 +185,13 @@ export function initiativeBuilder(ctx, existing) {
   applyFixedSessionFormat(d, ctx.liveInstitution);
   if(ctx.liveInstitution) d.modes = modesFor(d.deliveryMode);
   const online = ['Online','Hybrid'].includes(d.deliveryMode), physical = ['In-person','Hybrid'].includes(d.deliveryMode);
-  const blockersFor = draft => publishBlockers(ctx.s, {...draft, ownerId:org.id, status:'Draft'}, !!ctx.liveInstitution);
+  const blockersFor = draft => {
+    const live = !!ctx.liveInstitution;
+    const blockers = publishBlockers(ctx.s, {...draft, ownerId:org.id, status:'Draft',
+      components:live ? draft.components.map(c=>c.type === 'Session' ? {...c,planned:true} : c) : draft.components}, live);
+    return live ? [...blockers,...draft.components.flatMap((c,i)=>c.type === 'Session' && (!revising || !c.resourceId)
+      ? sessionBlockers(c,draft,i) : [])] : blockers;
+  };
   const errors = blockersFor(d).filter(e => e.step === d.step && (d.errors || []).length);
   let body = '';
   if (d.step === 0) body = section('Identity', `${field('title', 'Initiative title', d.title, {required:true, errors})}<div class="form-grid">${choice('topic', 'Category / topic', TOPICS, TOPICS.includes(d.topic) ? d.topic : 'Other', true)}${choice('timezone', 'Time zone', ZONES, d.timezone, true)}</div>${d.topic === 'Other' || !TOPICS.includes(d.topic) ? field('topicOther', 'Your topic', d.topic === 'Other' ? '' : d.topic, {required:true}) : ''}${area('objective', 'Primary objective', d.objective, {required:true, errors, hint:'What participants will be able to do. Avoid medical or treatment claims.'})}${area('summary', 'Short public summary', d.summary, {required:true, errors, hint:'Shown on the Explore card. One or two sentences.'})}${area('description', 'Full description (optional)', d.description, {rows:4})}`)
@@ -177,8 +213,8 @@ export function initiativeBuilder(ctx, existing) {
     + (d.components.length ? d.components.map((c, i) => componentEditor(c, i, d, ctx, org, errors)).join('') : '<div class="builder-empty">No components yet. Choose one above.</div>');
   if (d.step === 3) {
     if (ctx.liveInstitution) body = `<div class="builder-team-start">${u.icon('people')}<div><h3>Staff & groups</h3>
-      ${revising ? u.link('Manage staff and groups',ctx.workspacePath('organization/team?initiative='+d.id),'button quiet') :
-        '<p>After publication, invite staff and create groups from the Staff page.</p>'}</div></div>`;
+      ${d.id ? u.link(revising ? 'Manage staff and groups' : 'Invite staff',ctx.workspacePath('organization/team?initiative='+d.id),'button quiet') :
+        '<p>Save the initiative to invite staff.</p>'}</div></div>`;
     else if (!d.id) body = `<div class="builder-team-start">${u.icon('people')}<div><h3>Invite your team when ready</h3><p>Save this private draft to invite staff and create groups.</p>${u.button('Save draft to invite', 'initiative-ensure', {}, 'button secondary small')}</div></div>`;
     else {
       const staff = staffFor(ctx.s, d.id), groups = ctx.s.groups.filter(g => g.parentType === 'initiative' && g.initiativeId === d.id);
@@ -197,14 +233,28 @@ export function initiativeBuilder(ctx, existing) {
     const warnings = [];
     if (ctx.liveInstitution) warnings.push('Publication makes the Initiative discoverable. Applications, bookings and staff invitations will become available in their own workflows.');
     else {
-      if (!d.id || !activeGrantsFor(ctx.s, d.id, 'supervisor').length) warnings.push('No active Supervisor yet — publishing is fine; attendance-bearing sessions will show “Needs Supervisor”.');
-      if (!d.id || !activeGrantsFor(ctx.s, d.id, 'coach').length) warnings.push('No active Coach yet — structured group tasks start once a Coach accepts.');
+      if (ctx.liveInstitution) {
+        const team = ctx.institutionData.record?.team || [];
+        const duties = new Set(team.filter(person=>person.role === 'Supervisor').map(person=>person.key.toLowerCase()));
+        for (const c of d.components.filter(part=>part.type === 'Session' && !part.planned && part.attendanceRequired))
+          if (!c.attendanceSupervisors?.some(id=>duties.has(id.toLowerCase())))
+            warnings.push(`${c.title || 'This session'} needs an Attendance Supervisor before check-in can open.`);
+        if (d.components.some(part=>part.type === 'Structured Group Activity' && !part.planned) &&
+            !team.some(person=>person.role === 'Coach'))
+          warnings.push('Assign a Coach before starting structured group tasks.');
+      } else {
+        if (!d.id || !activeGrantsFor(ctx.s, d.id, 'supervisor').length) warnings.push('Assign a Supervisor before recording attendance.');
+        if (!d.id || !activeGrantsFor(ctx.s, d.id, 'coach').length) warnings.push('Assign a Coach before starting structured group tasks.');
+      }
     }
     if (d.cost?.type === 'Paid') warnings.push('Paid: participants see a simulated-payment disclosure. No payment is processed.');
-    body = `${blockers.length ? `<div class="iw-banner is-critical">${u.icon('shield')}<div><strong>${blockers.length} thing${blockers.length === 1 ? '' : 's'} to fix before publishing</strong><ul class="builder-blockers">${blockers.map(b => `<li><button type="button" data-action="builder-goto" data-step="${b.step}">${u.esc(STEPS[b.step])}</button> ${u.esc(b.message)}</li>`).join('')}</ul></div></div>` : `<div class="iw-banner is-positive">${u.icon('check')}<div><strong>Ready to publish.</strong><p>It will appear in the regular Explore page immediately — no per-initiative Admin approval.</p></div></div>`}
+    body = `${blockers.length ? `<div class="iw-banner is-critical">${u.icon('shield')}<div><strong>${blockers.length} thing${blockers.length === 1 ? '' : 's'} to fix before publishing</strong><ul class="builder-blockers">${blockers.map(b => `<li><button type="button" data-action="builder-goto" data-step="${b.step}" ${b.index === undefined ? '' : `data-index="${b.index}"`}>${u.esc(b.index === undefined ? STEPS[b.step] : `Edit session ${b.index + 1}`)}</button> ${u.esc(b.message)}</li>`).join('')}</ul></div></div>` : `<div class="iw-banner is-positive">${u.icon('check')}<div><strong>Ready to publish.</strong><p>It will appear in the regular Explore page immediately — no per-initiative Admin approval.</p></div></div>`}
       ${warnings.length ? `<div class="iw-banner is-warning">${u.icon('shield')}<div><strong>Operational warnings (not blockers)</strong><ul>${warnings.map(w => `<li>${u.esc(w)}</li>`).join('')}</ul></div></div>` : ''}
       <h3>Exactly what Individuals will see</h3>${publicPreview(org, d)}
-      <h3>Components</h3><ol class="iw-components">${d.components.map(c => `<li><span class="iw-comp-type">${u.esc(c.type)}</span><strong>${u.esc(c.title || `New ${c.type}`)}</strong>${c.planned ? '<small>Planned · details can be added after publishing</small>' : ['Session','Workshop'].includes(c.type) ? `<small>${u.esc(u.date(c.date))} · ${u.esc(c.time)}–${u.esc(c.endTime)} · ${u.esc(c.format || 'Online')}</small>` : ''}</li>`).join('') || '<li>None</li>'}</ol>
+      <h3>Publication summary</h3><ol class="iw-components">${d.components.map((c,i) => `<li><span class="iw-comp-type">${u.esc(c.type)}</span><strong>${u.esc(c.title || `New ${c.type}`)}</strong>${c.planned ?
+        '<small>Planned for later · stays a draft</small>' : blockers.some(b=>b.index === i) ?
+        '<small>Incomplete · requires attention</small>' : c.type === 'Session' ? `<small>${revising ? 'Published' : 'Will become operational'} · ${u.esc(u.date(c.date))} · ${u.esc(c.time)}–${u.esc(c.endTime)} · ${u.esc(c.timezone || d.timezone)}</small>` :
+        '<small>Included in the published initiative</small>'}</li>`).join('') || '<li>None</li>'}</ol>
       ${revising ? area('revisionReason','Reason for the published update',d.revisionReason,{required:true}) : ''}`;
   }
   const config = {
@@ -222,15 +272,20 @@ export function initiativeBuilder(ctx, existing) {
       if (d.step === 2) d.components = d.components.map((c, i) => { if (!c.expanded || ctx.liveInstitution && isPublished(d.status) && c.type === 'Session' && c.resourceId) return c; const next = {...c, planned:!f.elements[`ready-${i}`]?.checked, title:v[`title-${i}`] ?? c.title, description:v[`description-${i}`] ?? c.description}; if (['Session','Workshop'].includes(c.type)) Object.assign(next, {date:v[`date-${i}`] ?? c.date, format:v[`format-${i}`] ?? c.format, time:v[`time-${i}`] ?? c.time, endTime:v[`endTime-${i}`] ?? c.endTime, venue:v[`venue-${i}`] ?? c.venue, address:v[`address-${i}`] ?? c.address, mapCenter:v[`mapCenter-${i}`] ?? c.mapCenter, meeting:v[`meeting-${i}`] ?? c.meeting, platform:v[`platform-${i}`] ?? c.platform, capacity:Number(v[`capacity-${i}`] || c.capacity || 30), attendanceRequired:f.elements[`attendance-${i}`]?.checked !== false, publish:f.elements[`publish-${i}`]?.checked !== false}); if (ctx.liveInstitution && c.type === 'Session') {
           const number = name => v[`${name}-${i}`] === '' ? null :
             v[`${name}-${i}`] === undefined ? c[name] : Number(v[`${name}-${i}`]);
-          Object.assign(next,{publish:!next.planned,mapCenter:v[`city-${i}`] ?? c.mapCenter,room:v[`room-${i}`] ?? c.room,
+          Object.assign(next,{publish:!next.planned,capacity:undefined,timezone:v[`timezone-${i}`] ?? c.timezone,mapCenter:v[`city-${i}`] ?? c.mapCenter,room:v[`room-${i}`] ?? c.room,
             arrival:v[`arrival-${i}`] ?? c.arrival,latitude:number('latitude'),longitude:number('longitude'),
             onlineCapacity:number('onlineCapacity'),inPersonCapacity:number('inPersonCapacity')});
+          if (v[`teamPresent-${i}`]) {
+            next.host = v[`host-${i}`] ?? c.host;
+            next.attendanceSupervisors = parseChecks(f,`attendanceSupervisor-${i}`);
+          }
         } if (['Mentor Program','Competition','Outdoor Activity'].includes(c.type)) {next.resourceId = v[`resource-${i}`] ?? c.resourceId ?? ''; const source = c.type === 'Mentor Program' ? ctx.s.programs : c.type === 'Competition' ? ctx.s.competitions : ctx.s.experiences; if (!next.title?.trim()) next.title = source.find(x => x.id === next.resourceId)?.title || ''; } if(c.type === 'Survey or Quiz') next.purpose = v[`purpose-${i}`] ?? c.purpose; return next; });
       if (d.step === 3) d.components = d.components.map((c, i) => c.type === 'Session' && f.querySelector(`[name="duty-${i}"]`) ? {...c, supervisorIds:parseChecks(f, `duty-${i}`)} : c);
       if (d.step === 4) { d.policies = {...d.policies, waitlist:f.elements.waitlist?.checked, offerManual:f.elements.offerManual?.checked || false, offerHours:Number(v.offerHours || 24), discipline:v.discipline, attendance:v.attendance, excuse:v.excuse, makeup:v.makeup, completion:v.completion, privacy:v.privacy, notifications:v.notifications}; d.completion = v.completion; }
       if (d.step === 5 && revising) d.revisionReason = v.revisionReason;
     },
     itemAction(a, t, d, ctx) {
+      if (a === 'builder-goto' && t.dataset.index !== undefined) d.components[Number(t.dataset.index)].expanded = true;
       if (a === 'builder-component-add') { const type = t.dataset.type; if (!COMPONENTS.some(([value]) => value === type)) return true; d.components.push({id:ctx.liveInstitution && type === 'Session' ? crypto.randomUUID() : id('component'), type, kind:type, title:'', description:'', format:(ctx.liveInstitution ? liveFormats(d.deliveryMode) : sessionFormats(d.deliveryMode))[0], planned:true, publish:true, attendanceRequired:true, expanded:false}); return true; }
       if (a === 'builder-component-toggle') { const c=d.components[Number(t.dataset.index)]; if(c)c.expanded=!c.expanded; return true; }
       return reorder(a, t, d.components);

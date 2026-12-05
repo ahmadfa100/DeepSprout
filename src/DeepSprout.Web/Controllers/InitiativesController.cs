@@ -85,13 +85,14 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         var draft = InitiativeTerms.Read(row.Revision?.PublishedSnapshotJson ?? row.Initiative.DraftJson);
         if (draft is not null && !revision.HasValue)
         {
-            draft = InitiativeBuilderSessions.Hydrate(draft, await BuilderSessions(row.Initiative.Id, ct));
+            draft = await InitiativeBuilderSessions.Hydrate(db, draft, await BuilderSessions(row.Initiative.Id, ct), actor, ct);
         }
         var activities = revision.HasValue ? [] : await LinkedActivities(row, owner: true, ct);
         var sessions = revision.HasValue ? [] : await InitiativeSessions.Rows(db).AsNoTracking()
             .Where(session => session.InitiativeId == row.Initiative.Id).OrderBy(session => session.StartsAtUtc)
             .Select(session => new SessionListItem(session.PublicId, session.Title, session.Status)).ToListAsync(ct);
-        return Ok(new { initiative = OwnerView(row, draft), history, versions, activities, sessions });
+        var team = revision.HasValue ? [] : await SessionTeam.Options(db, row.Initiative.Id, actor, PersonalRecords.Now(clock), ct);
+        return Ok(new { initiative = OwnerView(row, draft), history, versions, activities, sessions, team });
     }
 
     [HttpPut("owned/{id:guid}/draft")]
@@ -121,23 +122,25 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         }
         var now = PersonalRecords.Now(clock);
         if (isNew) await db.SaveChangesAsync(ct);
+        var team = new List<InitiativeBuilderSessions.TeamChange>();
         var (draft, sessionError) = await InitiativeBuilderSessions.Save(db, row, input.Draft,
-            InitiativeTerms.Read(row.DraftJson), now, actor, false, null, null, ct);
+            InitiativeTerms.Read(row.DraftJson), now, actor, false, null, null, ct, team);
         if (sessionError is not null) return BadRequest(sessionError);
         var json = JsonSerializer.Serialize(draft, Json);
-        var same = !isNew && row.DraftJson == json && row.DraftLastSavedStage == input.Stage && !db.ChangeTracker.HasChanges();
+        var same = !isNew && row.DraftJson == json && row.DraftLastSavedStage == input.Stage && !db.ChangeTracker.HasChanges() && team.Count == 0;
         if (same) return Ok(OwnerView(new InitiativeView { Initiative = row, Owner = org },
-            InitiativeBuilderSessions.Hydrate(draft, await BuilderSessions(row.Id, ct))));
+            await InitiativeBuilderSessions.Hydrate(db, draft, await BuilderSessions(row.Id, ct), actor, ct)));
         if (!isNew && input.Version != Version(row)) return Conflict("This draft changed. Reopen it before saving.");
         row.DraftJson = json;
         row.DraftLastSavedStage = (byte)input.Stage;
         row.DraftUpdatedAtUtc = now;
         await db.SaveChangesAsync(ct);
+        await InitiativeBuilderSessions.SaveTeam(db, team, actor, now, ct);
         AddAudit(row, actor, isNew ? "DraftCreated" : "DraftSaved", isNew ? null : "Draft", null, now);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Ok(OwnerView(new InitiativeView { Initiative = row, Owner = org },
-            InitiativeBuilderSessions.Hydrate(draft, await BuilderSessions(row.Id, ct))));
+            await InitiativeBuilderSessions.Hydrate(db, draft, await BuilderSessions(row.Id, ct), actor, ct)));
     }
 
     [HttpPost("owned/{id:guid}/publish")]
@@ -207,8 +210,10 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
                 !SameText(draft.Policies.Completion, currentDraft.Policies?.Completion))
                 return Conflict("The existing admissions require their current dates, eligibility, capacity and completion terms.");
         }
+        var team = new List<InitiativeBuilderSessions.TeamChange>();
+        var publications = new List<Session>();
         var (canonical, sessionError) = await InitiativeBuilderSessions.Save(db, row, draft,
-            InitiativeTerms.Read(current?.PublishedSnapshotJson), now, actor, true, starts, ends, ct);
+            InitiativeTerms.Read(current?.PublishedSnapshotJson), now, actor, true, starts, ends, ct, team, publications);
         if (sessionError is not null) return BadRequest(sessionError);
         var activityIds = canonical.Components!.Where(card => card is { Type: "Outdoor Activity", Planned: false, Publish: true } &&
                 Guid.TryParse(card.ResourceId, out _))
@@ -245,6 +250,13 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         row.DraftJson = null;
         row.DraftLastSavedStage = null;
         AddAudit(row, actor, revising ? revision.ChangeKind : "Published", before, reason, now);
+        await InitiativeBuilderSessions.SaveTeam(db, team, actor, now, ct);
+        foreach (var session in publications)
+        {
+            InitiativeWork.Audit(db, InitiativeSessions.SessionResource, session.Id, actor, "Representative", "SessionPublished",
+                "Draft", "Published", null, now);
+            SessionTeam.Notify(db, session, "SessionHostAssigned", now);
+        }
         if (policyChanged)
             foreach (var session in existingSessions.Where(session => session.Status == "Published" && session.EndsAtUtc > now))
             {
@@ -293,6 +305,9 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         {
             row.CancelledAtUtc = now;
             row.CancellationReason = reason;
+            foreach (var session in await InitiativeSessions.Rows(db).Where(item => item.InitiativeId == row.Id &&
+                item.Status == "Published" && item.EndsAtUtc > now && item.HostPersonId != null).ToListAsync(ct))
+                SessionTeam.Notify(db, session, "SessionHostCancelled", now);
         }
         AddAudit(row, actor, status == "Published" ? "RegistrationReopened" : status, before, reason, now);
         await db.SaveChangesAsync(ct);

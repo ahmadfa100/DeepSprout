@@ -66,6 +66,20 @@ async function liveBuilderAction(action,target,ctx,config,draft,form){
   draft.step=previous;
   const alert=form.querySelector('.form-error');
   alert.textContent=error.message;
+  if (action==='builder-publish' && config.kind==='initiative') {
+   const sessions=[...new Set([...error.message.matchAll(/Session (\d+):/g)].map(match=>Number(match[1])))];
+   for (const number of sessions) {
+    if (!draft.components[number-1]) continue;
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='button quiet small';
+    button.dataset.action='builder-goto';
+    button.dataset.step='2';
+    button.dataset.index=String(number-1);
+    button.textContent='Edit session '+number;
+    alert.append(' ',button);
+   }
+  }
   form.inert=false;
   alert.focus();
  } finally { form.inert=false; }

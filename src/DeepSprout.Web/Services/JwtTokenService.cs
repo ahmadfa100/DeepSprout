@@ -9,6 +9,19 @@ namespace DeepSprout.Web.Services;
 
 public sealed class JwtTokenService(IConfiguration configuration, UserManager<ApplicationUser> users)
 {
+    internal static string CookieName(IWebHostEnvironment environment) =>
+        environment.IsDevelopment() ? "DeepSproutAuth" : "__Host-DeepSproutAuth";
+
+    internal async Task IssueCookie(HttpResponse response, IWebHostEnvironment environment, ApplicationUser user)
+    {
+        var (token, expires) = await CreateAsync(user);
+        response.Cookies.Append(CookieName(environment), token, new CookieOptions
+        {
+            HttpOnly = true, Secure = !environment.IsDevelopment(), SameSite = SameSiteMode.Lax,
+            Path = "/", Expires = new DateTimeOffset(expires), IsEssential = true
+        });
+    }
+
     public static SymmetricSecurityKey SigningKey(IConfiguration configuration)
     {
         var secret = configuration["Jwt:SigningKey"];

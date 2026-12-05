@@ -1,11 +1,13 @@
 using DeepSprout.Domain.V5;
 using DeepSprout.Infrastructure.V5;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using static DeepSprout.Web.Services.OperationalNotifications;
 
 namespace DeepSprout.Web.Services;
 
 internal sealed class WorkflowNotificationWorker(IServiceScopeFactory scopes, VerificationEmail email, TimeProvider clock,
+    IDataProtectionProvider protection,
     ILogger<WorkflowNotificationWorker> logger) : BackgroundService
 {
     private sealed record Details(string Organizer, string Resource, string? Title, string Schedule, string Link);
@@ -42,6 +44,18 @@ internal sealed class WorkflowNotificationWorker(IServiceScopeFactory scopes, Ve
             """).AsTracking().ToListAsync(ct);
         if (message.Count == 0) return false;
         var item = message[0];
+        if (item.EventType == StaffInvitationMail.EventType)
+        {
+            await StaffInvitationMail.Send(db, protection, email, item, now, ct);
+            if (item.Status != "Pending")
+            {
+                item.NextAttemptAtUtc = null;
+                StaffInvitationMail.ForgetToken(item);
+            }
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return true;
+        }
         var payload = InitiativeWork.Read<Delivery>(item.PayloadJson);
         var details = payload is null || payload.Expires <= now ? null : await Resolve(db, payload, now, ct);
         if (details is null)
@@ -95,6 +109,33 @@ internal sealed class WorkflowNotificationWorker(IServiceScopeFactory scopes, Ve
         var person = await db.Set<Person>().AsNoTracking().SingleOrDefaultAsync(row => row.Id == work.Person && row.Status == "Active", ct);
         if (person is null) return null;
         var eligible = InitiativeStaffAccess.EligibleInitiatives(db, now);
+        if (work.Resource == SessionTeam.Resource)
+        {
+            var record = await InitiativeSessions.Read(db).SingleOrDefaultAsync(row => row.Session.Id == work.Id, ct);
+            if (record is null)
+            {
+                var outdoorHost = await (from scheduled in db.Session.AsNoTracking()
+                    join activity in db.Experience on scheduled.ExperienceId equals (long?)activity.Id
+                    join terms in db.ExperienceRevision on activity.CurrentRevisionId equals (long?)terms.Id
+                    join org in db.Organization on activity.OrganizationId equals org.Id
+                    where scheduled.Id == work.Id && scheduled.InitiativeId == null && org.Status == "Verified"
+                    select new { scheduled, activity, terms.Title, org.Name, org.PublicId }).SingleOrDefaultAsync(ct);
+                if (outdoorHost is null) return null;
+                var outdoorPath = work.Template == "SessionHostRemoved" ? "/account/profile" :
+                    await SessionTeam.OutdoorLink(db, outdoorHost.scheduled, work.Person, outdoorHost.activity,
+                        outdoorHost.PublicId, now, ct);
+                return outdoorPath is null ? null : new(outdoorHost.Name, outdoorHost.Title, outdoorHost.scheduled.Title,
+                    Format(outdoorHost.scheduled.StartsAtUtc, outdoorHost.scheduled.TimeZoneId), outdoorPath);
+            }
+            var session = record.Session;
+            var path = work.Template == "SessionHostRemoved" ? "/account/profile" :
+                await SessionTeam.Link(db, session, work.Person, record.Institution.Id, record.Initiative.PublicId,
+                    record.Institution.PublicId, now, ct);
+            if (path is null || session.Status == "Draft" ||
+                session.Status == "Cancelled" && work.Template is "SessionHostAssigned" or "SessionHostRescheduled")
+                return null;
+            return new(record.Institution.Name, record.Terms.Title, session.Title, Format(session.StartsAtUtc, session.TimeZoneId), path);
+        }
         if (work.Resource == InitiativeSessions.SessionResource)
         {
             var record = await InitiativeSessions.Read(db).SingleOrDefaultAsync(row => row.Session.Id == work.Id, ct);

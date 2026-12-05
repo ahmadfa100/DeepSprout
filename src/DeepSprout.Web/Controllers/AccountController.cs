@@ -239,18 +239,10 @@ public sealed partial class AccountController(
         return LocalRedirect(LoginPath);
     }
 
-    private async Task IssueCookieAsync(ApplicationUser user)
-    {
-        var (token, expires) = await tokens.CreateAsync(user);
-        Response.Cookies.Append(CookieName, token, new CookieOptions
-        {
-            HttpOnly = true, Secure = !environment.IsDevelopment(), SameSite = SameSiteMode.Lax,
-            Path = "/", Expires = new DateTimeOffset(expires), IsEssential = true
-        });
-    }
+    private Task IssueCookieAsync(ApplicationUser user) => tokens.IssueCookie(Response, environment, user);
 
     private string SafeReturnUrl(string? returnUrl, string fallback) =>
         !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl) ? returnUrl : fallback;
 
-    private string CookieName => environment.IsDevelopment() ? "DeepSproutAuth" : "__Host-DeepSproutAuth";
+    private string CookieName => JwtTokenService.CookieName(environment);
 }

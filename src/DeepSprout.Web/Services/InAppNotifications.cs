@@ -41,6 +41,10 @@ internal static class InAppNotifications
         (InitiativeSessions.SessionResource, "SessionLinkAvailable") => new("Meeting link available", "Open the session in DeepSprout to view your meeting link.", "Initiative session"),
         (InitiativeSessions.SessionResource, "SessionDayReminder") => new("Session starts in 24 hours", "Check the current schedule in DeepSprout.", "Initiative session"),
         (InitiativeSessions.SessionResource, "SessionSoonReminder") => new("Session starts soon", "Check the session for your joining or arrival details.", "Initiative session"),
+        (SessionTeam.Resource, "SessionHostAssigned") => new("You're hosting a session", "Open your schedule to see the session details.", "Staff workspace"),
+        (SessionTeam.Resource, "SessionHostRemoved") => new("Session host changed", "You are no longer assigned to host this session.", "Staff workspace"),
+        (SessionTeam.Resource, "SessionHostRescheduled") => new("Session details changed", "Check your schedule for the updated session details.", "Staff workspace"),
+        (SessionTeam.Resource, "SessionHostCancelled") => new("Hosted session cancelled", "The session you were scheduled to host was cancelled.", "Staff workspace"),
         (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Confirmed") => new("Outdoor booking confirmed", "Your place was confirmed.", "Outdoor Activity"),
         (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Cancelled") => new("Outdoor booking cancelled", "Your booking was cancelled.", "Outdoor Activity"),
         (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Queued") => new("Outdoor waiting list", "You joined the waiting list.", "Outdoor Activity"),
@@ -129,6 +133,20 @@ internal static class InAppNotifications
 
         switch (notice.ResourceKind)
         {
+            case SessionTeam.Resource:
+                if (notice.TemplateCode == "SessionHostRemoved") return null;
+                var hosting = await InitiativeSessions.Read(db).SingleOrDefaultAsync(row => row.Session.Id == id &&
+                    row.Session.Status != "Draft", ct);
+                if (hosting is not null)
+                    return await SessionTeam.Link(db, hosting.Session, person, hosting.Institution.Id,
+                        hosting.Initiative.PublicId, hosting.Institution.PublicId, now, ct);
+                var hostedActivity = await (from scheduled in db.Session.AsNoTracking()
+                    join activity in activities on scheduled.ExperienceId equals (long?)activity.Id
+                    join organization in db.Organization on activity.OrganizationId equals organization.Id
+                    where scheduled.Id == id && scheduled.InitiativeId == null
+                    select new { scheduled, activity, organization.PublicId }).SingleOrDefaultAsync(ct);
+                return hostedActivity is null ? null : await SessionTeam.OutdoorLink(db, hostedActivity.scheduled, person,
+                    hostedActivity.activity, hostedActivity.PublicId, now, ct);
             case InstitutionVerification:
                 var caseId = await db.VerificationCase.Where(row => row.Id == id && row.Kind == "Institution" &&
                     row.ApplicantPersonId == person).Select(row => (Guid?)row.PublicId).SingleOrDefaultAsync(ct);

@@ -4,10 +4,12 @@ import * as verification from '../institution-verification-form.js';
 import * as initiatives from './initiative-live.js';
 import {mountMeetingField} from '../meeting-setup.js';
 import {mountSessionMap} from '../session-location.js';
+import {mountSessionTeam} from '../session-team.js';
 
 export function mount() {
   document.querySelectorAll('[data-form=builder] [data-ms-field]').forEach(mountMeetingField);
   document.querySelectorAll('[data-form=builder] [data-live-session-location]').forEach(mountSessionMap);
+  document.querySelectorAll('[data-form=builder] [data-session-team]').forEach(mountSessionTeam);
 }
 
 const e = u.esc;

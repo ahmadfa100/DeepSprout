@@ -13,15 +13,18 @@ namespace DeepSprout.Web.Services;
 internal static class InitiativeBuilderSessions
 {
     internal sealed record DraftSchedule(string? Date, string? Time, string? EndTime, string? EndDate = null);
+    internal sealed record TeamChange(Session Row, long? PreviousHost, long? PreviousAppointment, StaffAppointment[]? Supervisors);
 
     // Only an explicit ID can claim an operational record. Old published cards may describe
     // manually created sessions, so merely revising their parent never creates another session.
     internal static async Task<(InitiativeDraft Draft, string? Error)> Save(
         DeepSproutV5DbContext db, Initiative initiative, InitiativeDraft input, InitiativeDraft? previous,
-        DateTime now, long actor, bool publishing, DateTime? starts, DateTime? ends, CancellationToken ct)
+        DateTime now, long actor, bool publishing, DateTime? starts, DateTime? ends, CancellationToken ct,
+        List<TeamChange> teamChanges, List<Session>? publications = null)
     {
         var existing = await Rows(db).Where(row => row.InitiativeId == initiative.Id).ToDictionaryAsync(row => row.PublicId, ct);
         var cards = new List<InitiativeComponent?>();
+        var blockers = new List<string>();
         var seen = new HashSet<Guid>();
         var oldCards = previous?.Components ?? [];
         var oldIds = oldCards.Where(c => c?.Type == "Session" && Guid.TryParse(c.ResourceId, out _))
@@ -68,7 +71,7 @@ internal static class InitiativeBuilderSessions
                 var mode = Mode(card.Format) ?? (Mode(input.DeliveryMode) == "InPerson" ? "InPerson" : "Online");
                 if (input.DeliveryMode != null && !FitsInitiative(input.DeliveryMode, mode))
                     return (input, $"The delivery mode for “{card.Title ?? "Untitled session"}” does not fit this Initiative.");
-                var zoneId = input.Timezone ?? "UTC";
+                var zoneId = card.Timezone ?? input.Timezone ?? "UTC";
                 if (!TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out var zone))
                     return (input, "Choose a valid time zone for the session.");
                 var start = ParseLocal(card.Date, card.Time, zone);
@@ -78,9 +81,7 @@ internal static class InitiativeBuilderSessions
                 if (!ValidLocation(location)) return (input, "Enter a valid session location.");
                 var online = Allows(mode, "Online");
                 var inPerson = Allows(mode, "InPerson");
-                var meeting = string.IsNullOrWhiteSpace(card.Meeting) ? null : MeetingLink(card.Meeting.Trim());
-                if (online && meeting is null && !string.IsNullOrWhiteSpace(card.Meeting) && !card.Planned)
-                    return (input, "Paste a valid HTTPS Google Meet, Zoom or Microsoft Teams invitation link.");
+                var meeting = string.IsNullOrWhiteSpace(card.Meeting) ? null : card.Meeting.Trim();
                 session!.Title = string.IsNullOrWhiteSpace(card.Title) ? "Untitled session" : card.Title.Trim();
                 session.Description = card.Description?.Trim();
                 session.Mode = mode;
@@ -96,19 +97,47 @@ internal static class InitiativeBuilderSessions
                 session.OnlineCapacity = online ? card.OnlineCapacity ?? card.Capacity : null;
                 session.InPersonCapacity = inPerson ? card.InPersonCapacity ?? (card.OnlineCapacity is null ? card.Capacity : null) : null;
                 session.AttendanceRequired = card.AttendanceRequired;
+                var previousHost = session.HostPersonId;
+                var previousAppointment = session.HostStaffAppointmentId;
+                var host = await SessionTeam.Resolve(db, session, card.Host, actor, now, ct);
+                if (host is null) return (input, $"Session {index + 1}: Select an active Session Host.");
+                session.HostPersonId = host.Person;
+                session.HostStaffAppointmentId = host.Appointment;
+                var supervisors = card.AttendanceSupervisors;
+                StaffAppointment[]? selected = null;
+                if (supervisors is not null && !supervisors.ToHashSet()
+                    .SetEquals(await SessionTeam.SelectedSupervisors(db, session.Id, ct)))
+                {
+                    selected = await SessionTeam.Supervisors(db, session, supervisors, now, ct);
+                    if (selected is null) return (input, $"Session {index + 1}: Select active Attendance Supervisors.");
+                }
+                if (selected is not null || previousHost != host.Person || previousAppointment != host.Appointment)
+                    teamChanges.Add(new(session, previousHost, previousAppointment, selected));
             }
-            if (publishing && session!.Status == "Draft" && session.PublishWithInitiative &&
-                session.Title != "Untitled session" && PublicationError(session) is null &&
-                session.StartsAtUtc > now && session.StartsAtUtc >= starts && session.EndsAtUtc <= ends)
+            if (publishing && session!.Status == "Draft" && session.PublishWithInitiative)
             {
-                session.Status = "Published";
-                if (session.Id != 0)
-                    InitiativeWork.Audit(db, SessionResource, session.Id, actor, "Representative", "SessionPublished",
-                        "Draft", "Published", null, now);
+                var errors = PublicationErrors(session);
+                if (session.HostPersonId is null) errors.Add("Select a Session Host.");
+                else if (!await SessionTeam.Available(db, session, initiative.InstitutionId, now, ct))
+                    errors.Add("Reassign the Session Host. Their appointment is unavailable.");
+                if (!FitsInitiative(input.DeliveryMode, session.Mode))
+                    errors.Add("Choose a format compatible with the initiative.");
+                if (session.DraftScheduleJson is null &&
+                    (session.StartsAtUtc <= now || session.StartsAtUtc < starts || session.EndsAtUtc > ends))
+                    errors.Add("Schedule the session in the future and within the initiative period.");
+                if (errors.Count > 0)
+                    blockers.Add($"Session {index + 1}: {string.Join(" ", errors)}");
+                else
+                {
+                    session.Status = "Published";
+                    publications!.Add(session);
+                }
             }
             cards.Add(new InitiativeComponent { Id = id.ToString(), ResourceId = id.ToString(), Type = "Session",
-                Planned = session!.Status != "Published", Publish = session.PublishWithInitiative, Expanded = card.Expanded });
+                Planned = session!.Status != "Published" && !session.PublishWithInitiative,
+                Publish = session.PublishWithInitiative, Expanded = card.Expanded });
         }
+        if (blockers.Count > 0) return (input, string.Join(" ", blockers));
         if (initiative.Status == "Draft" && !publishing)
             foreach (var removed in oldIds.Except(seen))
                 if (existing.GetValueOrDefault(removed) is { Status: "Draft" } session)
@@ -122,30 +151,52 @@ internal static class InitiativeBuilderSessions
         return (input with { Components = cards.ToArray() }, null);
     }
 
-    internal static InitiativeDraft Hydrate(InitiativeDraft draft, IReadOnlyDictionary<Guid, Session> sessions)
+    internal static async Task SaveTeam(DeepSproutV5DbContext db, List<TeamChange> team, long actor, DateTime now, CancellationToken ct)
     {
-        var cards = (draft.Components ?? []).Select(card =>
+        foreach (var change in team)
         {
-            if (card?.Type != "Session") return card;
+            await SessionTeam.RecordChange(db, change.Row, change.PreviousHost, change.PreviousAppointment, actor, now, false, ct);
+            if (change.Supervisors is not null)
+                await SessionTeam.SetSupervisors(db, change.Row, change.Supervisors, actor, now, ct);
+        }
+    }
+
+    internal static async Task<InitiativeDraft> Hydrate(DeepSproutV5DbContext db, InitiativeDraft draft,
+        IReadOnlyDictionary<Guid, Session> sessions, long actor, CancellationToken ct)
+    {
+        var cards = new List<InitiativeComponent?>();
+        foreach (var card in draft.Components ?? [])
+        {
+            if (card?.Type != "Session")
+            {
+                cards.Add(card);
+                continue;
+            }
             if (!Guid.TryParse(card.ResourceId, out var id) || !sessions.TryGetValue(id, out var row))
-                return card with { Meeting = null };
+            {
+                cards.Add(card with { Meeting = null });
+                continue;
+            }
             var partial = InitiativeWork.Read<DraftSchedule>(row.DraftScheduleJson);
             if (!TimeZoneInfo.TryFindSystemTimeZoneById(row.TimeZoneId, out var zone)) zone = TimeZoneInfo.Utc;
             var start = TimeZoneInfo.ConvertTimeFromUtc(row.StartsAtUtc, zone);
             var end = TimeZoneInfo.ConvertTimeFromUtc(row.EndsAtUtc, zone);
             var location = VenueDetails(row);
-            return card with
+            cards.Add(card with
             {
                 Title = row.Title, Description = row.Description, Format = row.Mode == "InPerson" ? "In-person" : row.Mode,
+                Timezone = row.TimeZoneId,
                 Date = partial is null ? start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : partial.Date,
                 Time = partial is null ? start.ToString("HH:mm", CultureInfo.InvariantCulture) : partial.Time,
                 EndTime = partial is null ? end.ToString("HH:mm", CultureInfo.InvariantCulture) : partial.EndTime,
                 Planned = row.Status != "Published" && !row.PublishWithInitiative, Publish = row.PublishWithInitiative,
-                Meeting = MeetingLink(row.ProtectedLinkRef), Venue = row.Venue, Address = location?.Address, Room = location?.Room,
+                Meeting = row.ProtectedLinkRef, Venue = row.Venue, Address = location?.Address, Room = location?.Room,
                 MapCenter = location?.City, Latitude = location?.Latitude, Longitude = location?.Longitude, Arrival = location?.Arrival,
-                OnlineCapacity = row.OnlineCapacity, InPersonCapacity = row.InPersonCapacity, AttendanceRequired = row.AttendanceRequired
-            };
-        });
+                OnlineCapacity = row.OnlineCapacity, InPersonCapacity = row.InPersonCapacity, AttendanceRequired = row.AttendanceRequired,
+                Host = await SessionTeam.Selection(db, row, actor, ct),
+                AttendanceSupervisors = await SessionTeam.SelectedSupervisors(db, row.Id, ct)
+            });
+        }
         return draft with { Components = cards.ToArray() };
     }
 

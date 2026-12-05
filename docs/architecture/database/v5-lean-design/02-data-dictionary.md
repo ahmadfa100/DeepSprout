@@ -1035,6 +1035,8 @@ A session (or meeting) of an initiative or an experience, with time, mode, capac
 | LocationJson | nvarchar(max) | Y |  | Explicit city, address, room, coordinates and arrival instructions for this session. |
 | DraftScheduleJson | nvarchar(max) | Y |  | Unfinished local date and time inputs. The UTC schedule is authoritative when this is null. |
 | PublishWithInitiative | bit |  | 0 | Organizer explicitly marked this builder draft ready for publication. |
+| HostPersonId | bigint | Y |  | The person responsible for leading the session. · FK → iam.Person |
+| HostStaffAppointmentId | bigint | Y |  | The exact Coach or Supervisor appointment authorizing the host. Null for a Representative host. · FK → org.StaffAppointment |
 
 **Unique:** `(PublicId)`
 

@@ -999,6 +999,8 @@ internal static class V5ModelConfiguration
             e.Property(x => x.LocationJson).HasColumnType("nvarchar(max)");
             e.Property(x => x.DraftScheduleJson).HasColumnType("nvarchar(max)");
             e.Property(x => x.PublishWithInitiative).HasColumnType("bit").HasDefaultValueSql("0");
+            e.Property(x => x.HostPersonId).HasColumnType("bigint");
+            e.Property(x => x.HostStaffAppointmentId).HasColumnType("bigint");
             e.HasIndex(x => x.PublicId, "UQ_Session_PublicId").IsUnique().HasFilter(null);
             e.HasIndex(x => new { x.InitiativeId, x.StartsAtUtc }, "IX_Session_InitiativeId_StartsAtUtc").HasFilter("InitiativeId IS NOT NULL");
             e.HasIndex(x => new { x.ExperienceId, x.StartsAtUtc }, "IX_Session_ExperienceId_StartsAtUtc").HasFilter("ExperienceId IS NOT NULL");
@@ -1006,6 +1008,10 @@ internal static class V5ModelConfiguration
             e.HasOne<Experience>().WithMany().HasForeignKey(x => x.ExperienceId).HasConstraintName("FK_Session_ExperienceId").OnDelete(DeleteBehavior.NoAction);
             e.HasIndex(x => x.MeetingAudiencePersonId, "IX_Session_MeetingAudiencePersonId");
             e.HasOne<Person>().WithMany().HasForeignKey(x => x.MeetingAudiencePersonId).HasConstraintName("FK_Session_MeetingAudiencePersonId").OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => x.HostPersonId, "IX_Session_HostPersonId");
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.HostPersonId).HasConstraintName("FK_Session_HostPersonId").OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => x.HostStaffAppointmentId, "IX_Session_HostStaffAppointmentId");
+            e.HasOne<StaffAppointment>().WithMany().HasForeignKey(x => x.HostStaffAppointmentId).HasConstraintName("FK_Session_HostStaffAppointmentId").OnDelete(DeleteBehavior.NoAction);
         });
         m.Entity<SessionDuty>(e =>
         {

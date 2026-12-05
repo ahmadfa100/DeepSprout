@@ -4,9 +4,9 @@
 
 | v5 table | v4 columns | v5 columns | nullable (v5) | JSON columns |
 |---|---:|---:|---:|---:|
+| `session.Session` | 22 | 31 | 16 | 2 |
 | `provider.ExperienceRevision` | 30 | 31 | 10 | 1 |
 | `institution.InitiativeRevision` | 31 | 30 | 8 | 1 |
-| `session.Session` | 22 | 29 | 14 | 2 |
 | `institution.InitiativeApplication` | 22 | 21 | 10 | 0 |
 | `provider.ExperienceBooking` | 22 | 21 | 11 | 0 |
 | `lab.AssessmentAttempt` | 17 | 20 | 9 | 2 |

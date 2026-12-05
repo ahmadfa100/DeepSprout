@@ -1,5 +1,5 @@
 import * as u from './ui.js';
-import {MEETING_PLATFORMS,meetingUrl} from './session-access.js';
+import {MEETING_PLATFORMS,meetingPlatform,meetingUrl} from './session-access.js';
 
 const {esc} = u;
 const GLYPH_PATH = {
@@ -15,15 +15,23 @@ const toTime = n => { const v = Math.max(0, Math.min(23 * 60 + 59, n)); return `
 export const addMinutes = (time, minutes) => toTime(toMin(time) + Number(minutes || 0));
 export const minutesBetween = (a, b) => toMin(b) - toMin(a);
 
-const labels = {meet:'Create in Google Meet',zoom:'Schedule in Zoom',teams:'Create in Microsoft Teams'};
+const setup = {
+  meet:['https://meet.google.com/','New meeting → Create a meeting for later'],
+  zoom:[MEETING_PLATFORMS.zoom.newUrl,'Schedule a meeting, then copy its invite link'],
+  teams:[MEETING_PLATFORMS.teams.newUrl,'Create a calendar meeting, then copy its join link']
+};
 
 export function meetingField({url = '', name = 'meeting'} = {}) {
   const href = meetingUrl(url);
   return `<div class="ms-field" data-ms-field>
-    <div class="actions">${Object.entries(MEETING_PLATFORMS).map(([platform,provider])=>`
-      <a class="button quiet small" href="${esc(provider.newUrl)}" target="_blank" rel="noopener noreferrer">${labels[platform]} ?</a>`).join('')}</div>
-    ${u.field(name,'Paste meeting link',url,'url',false,'maxlength="2000"')}
-    <a class="text-link" data-ms-link ${href ? `href="${esc(href)}"` : 'hidden'} target="_blank" rel="noopener noreferrer">Open meeting link ?</a>
+    ${u.field(name,'Meeting Invitation Link',url,'url',false,'maxlength="2000" placeholder="https://meet.google.com/abc-defg-hij" autocomplete="off"')}
+    <p class="iw-muted">Paste an existing invitation or create one below. DeepSprout saves the link and session schedule independently. Closing the provider tab leaves the saved link in place.</p>
+    <div class="actions"><span data-ms-provider aria-live="polite"></span>
+      <a class="text-link" data-ms-link ${href ? `href="${esc(href)}"` : 'hidden'} target="_blank" rel="noopener noreferrer">Open invitation (new tab)</a></div>
+    <details><summary>Create an external meeting</summary><ul>${Object.entries(setup).map(([platform,[url,instruction]])=>`
+      <li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${MEETING_PLATFORMS[platform].name} (new tab)</a> · ${instruction}</li>`).join('')}</ul>
+      <p class="iw-muted">Saving here creates no external calendar event. Manage room access, host permissions and schedule changes with the provider.</p>
+    </details>
   </div>`;
 }
 
@@ -33,6 +41,8 @@ export function mountMeetingField(field) {
   const input = field.querySelector('input[type=url]'), link = field.querySelector('[data-ms-link]');
   const sync = () => {
     const href = meetingUrl(input.value);
+    const provider = field.querySelector('[data-ms-provider]');
+    if (provider) provider.textContent = href ? MEETING_PLATFORMS[meetingPlatform(href)].name : '';
     link.hidden = !href;
     if (href) link.href = href;
     else link.removeAttribute('href');

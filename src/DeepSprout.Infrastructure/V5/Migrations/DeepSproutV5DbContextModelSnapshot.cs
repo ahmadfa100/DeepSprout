@@ -4130,6 +4130,12 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                     b.Property<long?>("ExperienceId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("HostPersonId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("HostStaffAppointmentId")
+                        .HasColumnType("bigint");
+
                     b.Property<int?>("InPersonCapacity")
                         .HasColumnType("int");
 
@@ -4210,6 +4216,10 @@ namespace DeepSprout.Infrastructure.V5.Migrations
 
                     b.HasIndex(new[] { "ExperienceId", "StartsAtUtc" }, "IX_Session_ExperienceId_StartsAtUtc")
                         .HasFilter("ExperienceId IS NOT NULL");
+
+                    b.HasIndex(new[] { "HostPersonId" }, "IX_Session_HostPersonId");
+
+                    b.HasIndex(new[] { "HostStaffAppointmentId" }, "IX_Session_HostStaffAppointmentId");
 
                     b.HasIndex(new[] { "InitiativeId", "StartsAtUtc" }, "IX_Session_InitiativeId_StartsAtUtc")
                         .HasFilter("InitiativeId IS NOT NULL");
@@ -6076,6 +6086,18 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .HasForeignKey("ExperienceId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("FK_Session_ExperienceId");
+
+                    b.HasOne("DeepSprout.Domain.V5.Person", null)
+                        .WithMany()
+                        .HasForeignKey("HostPersonId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Session_HostPersonId");
+
+                    b.HasOne("DeepSprout.Domain.V5.StaffAppointment", null)
+                        .WithMany()
+                        .HasForeignKey("HostStaffAppointmentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Session_HostStaffAppointmentId");
 
                     b.HasOne("DeepSprout.Domain.V5.Initiative", null)
                         .WithMany()

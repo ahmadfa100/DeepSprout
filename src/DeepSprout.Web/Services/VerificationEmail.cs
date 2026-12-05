@@ -38,10 +38,10 @@ public sealed class VerificationEmail(IConfiguration configuration, IWebHostEnvi
             "If you did not create a DeepSprout account, you can ignore this email.", ct);
     }
 
-    // Sends one plain-text message. Returns false instead of throwing when the provider refuses it.
     internal string? WorkflowLink(string path) => PublicOrigin() is { } origin ? new Uri(origin, path).AbsoluteUri : null;
 
-    public async Task<bool> SendAsync(string recipient, string subject, string body, CancellationToken ct, Guid? eventId = null)
+    public async Task<bool> SendAsync(string recipient, string subject, string body, CancellationToken ct,
+        Guid? eventId = null, string? html = null)
     {
         if (!IsConfigured) return false;
         using var message = new MimeMessage();
@@ -49,7 +49,7 @@ public sealed class VerificationEmail(IConfiguration configuration, IWebHostEnvi
         message.To.Add(new MailboxAddress("", recipient));
         message.Subject = subject;
         if (eventId.HasValue) message.MessageId = $"{eventId.Value:N}@{PublicOrigin()!.Host}";
-        message.Body = new TextPart("plain") { Text = body };
+        message.Body = new BodyBuilder { TextBody = body, HtmlBody = html }.ToMessageBody();
 
         // StartTls fails when the server does not offer STARTTLS. It never falls back to plain text.
         var security = Setting("Security") switch

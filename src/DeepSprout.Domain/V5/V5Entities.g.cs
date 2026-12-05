@@ -642,6 +642,8 @@ public sealed class Session
     public string? LocationJson { get; set; }
     public string? DraftScheduleJson { get; set; }
     public bool PublishWithInitiative { get; set; }
+    public long? HostPersonId { get; set; }
+    public long? HostStaffAppointmentId { get; set; }
 }
 
 /// <summary>session.SessionDuty: Which supervisors are responsible for a session.</summary>

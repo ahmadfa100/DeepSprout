@@ -116,6 +116,7 @@ public sealed record InitiativeComponent
     [MaxLength(10)] public string? Date { get; init; }
     [MaxLength(5)] public string? Time { get; init; }
     [MaxLength(5)] public string? EndTime { get; init; }
+    [MaxLength(80)] public string? Timezone { get; init; }
     [MaxLength(16)] public string? Format { get; init; }
     [MaxLength(250)] public string? Venue { get; init; }
     [MaxLength(500)] public string? Address { get; init; }
@@ -130,6 +131,8 @@ public sealed record InitiativeComponent
     [Range(-90, 90)] public double? Latitude { get; init; }
     [Range(-180, 180)] public double? Longitude { get; init; }
     public bool AttendanceRequired { get; init; } = true;
+    [MaxLength(36)] public string? Host { get; init; }
+    [MaxLength(3)] public Guid[]? AttendanceSupervisors { get; init; }
     [MaxLength(40)] public string? Purpose { get; init; }
     [MaxLength(80)] public string? ResourceId { get; init; }
 }

@@ -18,8 +18,9 @@ public sealed partial class InitiativeStaffController
         var now = PersonalRecords.Now(clock);
         var rows = await Appointments(new StaffResource(activity.Id, true)).AsNoTracking()
             .OrderByDescending(row => row.Id).ToListAsync(ct);
+        var delivery = await StaffInvitationMail.Latest(db, rows.Select(row => row.Id), ct);
         return Ok(new { canInvite = await Eligible(new StaffResource(activity.Id, true), now, ct),
-            appointments = rows.Select(row => View(row, now)) });
+            appointments = rows.Select(row => View(row, now, delivery)) });
     }
 
     [HttpGet("outdoor/mine")]

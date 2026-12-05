@@ -656,7 +656,8 @@
       title:session.title,by:'Organized by <strong>'+esc(session.organizer)+'</strong>',
       lead:session.description,
       facts:[['When',esc(when(item)),'i-calendar'],['Where',esc(registration?.mode === 'Online' ? 'Online' : where(item)),'i-pin'],
-        ['Seats',esc(sessionApi.modeSeats(session)),'i-users'],['Registration',esc(session.registrationState),'i-clock']],
+        ['Seats',esc(sessionApi.modeSeats(session)),'i-users'],['Registration',esc(session.registrationState),'i-clock'],
+        ...(session.hostName ? [['Session Host',esc(session.hostName),'i-users']] : [])],
       sections:[section('Initiative',`<button type="button" class="ex-button is-quiet ex-small" data-open="${esc(session.initiativeId)}">${esc(session.initiative)}</button>`),
         registration?.mode !== 'Online' && session.venue ? section('Venue and arrival',sessionApi.venueMarkup(session)) : '',
         session.cancelReason ? section('Cancellation','<p>'+esc(session.cancelReason)+'</p>') : '',
@@ -867,6 +868,7 @@
       ${row.available && row.mode === 'InPerson' && row.status === 'NotRecorded' ?
         `<p>Check-in opens ${esc(outdoorTime(row.opensAtUtc,row.timeZoneId))} and closes ${esc(outdoorTime(row.closesAtUtc,row.timeZoneId))}.</p>` : ''}
       ${row.canIssue ? '<button type="button" class="ex-button is-quiet" data-outdoor-pass>Show check-in pass</button><div data-outdoor-pass-result></div>' : ''}
+      ${row.meetingLink ? `<a class="ex-button is-quiet" href="${esc(row.meetingLink)}" target="_blank" rel="noopener noreferrer">Open meeting invitation</a>` : ''}
       <p class="ex-error" data-outdoor-pass-error role="alert" hidden></p></li>`).join('');
     return section('Attendance',rows ? `<ul class="exd-list">${rows}</ul>` : '<p>Attendance verification is unavailable for this schedule.</p>')+
       (evidence.isCamp ? section('Camp completion',`<p>${esc(({Completed:'Verified completion',NotMet:'Criteria not met',

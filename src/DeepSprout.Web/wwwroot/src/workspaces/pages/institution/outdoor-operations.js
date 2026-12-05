@@ -4,6 +4,8 @@ import {attendanceLabel,attendanceMethod,attendanceTime} from '../../attendance-
 import {outdoorRequest} from '../../outdoor-api.js';
 import {workspaceRequest} from '../../workspace-api.js';
 import {checkInDialog} from '../attendance-live.js';
+import {mountSessionTeam,sessionTeam} from '../../session-team.js';
+import {meetingField,mountMeetingField} from '../../meeting-setup.js';
 
 const esc = u.esc;
 const path = activityId => '/attendance/'+activityId;
@@ -22,8 +24,11 @@ export function renderAttendance(data) {
     (!data.sessions.length ? '<p>No sessions are assigned or available for this view.</p>' : '')})+
     data.sessions.map(row=>ds.panel({title:row.title,body:
       `<p>${esc(date(row.startsAtUtc,row.timeZoneId))} · ${esc(row.timeZoneId)} · ${esc(mode(row.mode))}</p>
-      <p>${row.present} Present · ${row.late} Late · ${row.absent} Absent · ${row.notRecorded} Not Recorded
-      ${row.unavailable ? ' · '+row.unavailable+' unavailable' : ''}</p>`+
+      <p>Session Host · ${esc(row.hostName || (row.hostUnavailable ? 'Reassignment required' : 'Unassigned'))}</p>
+      ${row.canSeeAttendance ? `<p>${row.present} Present · ${row.late} Late · ${row.absent} Absent · ${row.notRecorded} Not Recorded
+      ${row.unavailable ? ' · '+row.unavailable+' unavailable' : ''}</p>` : ''}`+
+      (row.canEditTeam ? button('Edit session team','team',{session:row.id}) : '')+
+      (row.meetingLink ? `<p><a href="${esc(row.meetingLink)}" target="_blank" rel="noopener noreferrer">Open meeting invitation</a></p>` : '')+
       (row.needsSupervisor ? '<p>Needs Supervisor</p>' : '')+
       (row.supervisors?.length ? `<div class="actions">${row.supervisors.map(person=>
         button((person.assigned ? 'Remove duty: ' : 'Assign duty: ')+person.person,'duty',
@@ -32,7 +37,7 @@ export function renderAttendance(data) {
       (row.roster.length ? u.table(['Participant','Mode','Attendance','Verification','Evidence'],row.roster.map(person=>({cells:[
         esc(person.displayName),esc(mode(person.mode)),esc(person.available ? attendanceLabel(person.status) : 'Unavailable'),
         esc(attendanceMethod(person.method) || '—'),rowActions(row,person)
-      ]}))) : '<p>No confirmed bookings.</p>') })).join('');
+      ]}))) : row.canSeeAttendance ? '<p>No confirmed bookings.</p>' : '') })).join('');
 }
 
 function rowActions(session,row) {
@@ -74,10 +79,13 @@ export function renderSafety(data) {
 export function renderStaff(data) {
   return ds.panel({title:'Activity Supervisors',
     actions:data.canInvite ? button('Invite Activity Supervisor','invite',{},'button primary') : '',
-    body:'<p>Invite a Supervisor by their confirmed email address, then assign session duty in Attendance.</p>'+
-      (data.appointments.length ? u.table(['Invited email','Appointment status','Access'],data.appointments.map(row=>({cells:[
-        esc(row.email),esc(row.status),row.status === 'Pending' ? button('Cancel invitation','end-staff',{id:row.id,decision:'cancel'}) :
-          row.status === 'Active' ? button('Revoke access','end-staff',{id:row.id,decision:'revoke'}) : '—'
+    body:'<p>Invite a Supervisor by email, then assign attendance duty for individual sessions.</p>'+
+      (data.appointments.length ? u.table(['Invited email','Invitation','Email','Access'],data.appointments.map(row=>({cells:[
+        esc(row.email),esc({Active:'Accepted',Cancelled:'Revoked'}[row.status] || row.status),
+        esc(row.delivery?.status || '—')+(row.delivery?.detail ? '<small>'+esc(row.delivery.detail)+'</small>' : ''),
+        (row.status === 'Pending' ? button('Revoke invitation','end-staff',{id:row.id,decision:'cancel'}) :
+          row.status === 'Active' ? button('Revoke access','end-staff',{id:row.id,decision:'revoke'}) : '')+
+        (data.canInvite && ['Pending','Expired'].includes(row.status) ? button('Resend','resend',{id:row.id}) : '')
       ]}))) : '<p>No Activity Supervisor appointments yet.</p>')});
 }
 
@@ -92,16 +100,17 @@ export async function action(action,target,ctx,id,data) {
   const finish = async () => { await ctx.render(); u.toast('Saved.'); };
   if (name === 'prepare') { await request('/prepare'); return finish(); }
   if (name === 'invite') return u.modal('Invite an Activity Supervisor',
-    u.field('email','Confirmed email address','','email',true,'maxlength="320"'),async values=>{
-      const row = await staff('owned/'+id,{role:'Supervisor',email:values.email});
-      const link = new URL('/workspaces.html?partner=live',location.origin);
-      link.hash = '/auth/staff-invitation/'+id+'/'+row.id+'?scope=outdoor&token='+encodeURIComponent(row.token);
-      document.getElementById('workspace-dialog').addEventListener('close',()=>u.modal('Copy the invitation link',
-        `<p>Share this link with the invited email address. It expires ${esc(attendanceTime(row.expiresAtUtc))}.</p>
-        <label class="field">Invitation link<input data-outdoor-invite-link readonly value="${esc(link.href)}"></label>`,
-        null,'Close',{readonly:true}),{once:true});
+    u.field('email','Email address','','email',true,'maxlength="320"'),async values=>{
+      await staff('owned/'+id,{role:'Supervisor',email:values.email});
       await ctx.render();
-    },'Create invitation');
+      u.toast('Invitation email queued.');
+    },'Send invitation');
+  if (name === 'resend') {
+    await staff('owned/'+id+'/'+target.dataset.id+'/resend',{});
+    await ctx.render();
+    u.toast('Invitation email queued. The previous link has been withdrawn.');
+    return;
+  }
   if (name === 'end-staff') return u.modal(target.dataset.decision === 'cancel' ? 'Cancel invitation?' : 'Revoke access?',
     u.area('reason','Reason','',true),async values=>{
       await staff('owned/'+id+'/'+target.dataset.id+'/'+target.dataset.decision,{reason:values.reason});
@@ -123,6 +132,22 @@ export async function action(action,target,ctx,id,data) {
       async values=>{ await request(booking+'/completion',{status:row.candidate,reason:values.reason}); await finish(); },'Save decision');
   }
   const session = data.sessions.find(row=>row.id === target.dataset.session);
+  if (name === 'team' && session?.canEditTeam) {
+    const supervisors = session.supervisors.filter(person=>person.assigned).map(person=>person.id);
+    u.modal('Edit session team',`<input type="hidden" name="attendanceRequired" value="${session.attendanceRequired ? '1' : '0'}">`+
+      sessionTeam({options:data.team,host:session.host,supervisors,currentName:session.hostName,outdoor:true})+
+      (session.mode === 'InPerson' ? '' : meetingField({url:session.meetingLink || ''})+
+        '<p class="iw-muted">Confirmed online participants receive access 24 hours before the session.</p>'),
+      async (values,form)=>{
+        await request('/sessions/'+session.id+'/team',{host:values.host || null,
+          version:session.version,meetingLink:values.meeting,
+          attendanceSupervisors:[...form.querySelectorAll('[name=attendanceSupervisor]:checked')].map(input=>input.value)},'PUT');
+        await finish();
+      },'Save team');
+    mountSessionTeam(document.querySelector('#workspace-dialog [data-session-team]'));
+    mountMeetingField(document.querySelector('#workspace-dialog [data-ms-field]'));
+    return;
+  }
   if (!session) return;
   const base = '/sessions/'+session.id;
   if (name === 'duty') {

@@ -24,7 +24,8 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
         bool Publish, [MaxLength(30)] string? Version, [MaxLength(800)] string? Reason,
         [Range(0, 240)] short? CheckInBeforeMinutes, [Range(0, 720)] short? CheckInAfterMinutes,
         [MaxLength(2000)] string? Description, [MaxLength(120)] string? City, [MaxLength(500)] string? Address,
-        [MaxLength(120)] string? Room, double? Latitude, double? Longitude, [MaxLength(1000)] string? Arrival);
+        [MaxLength(120)] string? Room, double? Latitude, double? Longitude, [MaxLength(1000)] string? Arrival,
+        [MaxLength(36)] string? Host, [MaxLength(3)] Guid[]? AttendanceSupervisors);
 
     public sealed record TransitionInput([Required, MaxLength(30)] string Version, [MaxLength(800)] string? Reason);
 
@@ -37,34 +38,44 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
         var now = PersonalRecords.Now(clock);
         if (initiative?.CurrentRevisionId is null) return NotFound();
         var permitted = role == "Representative" ? await Owns(actor, initiative.InstitutionId, ct) :
-            role == "Supervisor" && await InitiativeWork.Supervisor(db, actor, initiative.Id, now, ct);
+            role == "Supervisor" && await InitiativeWork.Supervisor(db, actor, initiative.Id, now, ct) ||
+            role == "Coach" && await InitiativeStaffAccess.Active(db, actor, role, now).AnyAsync(row => row.InitiativeId == initiative.Id, ct);
         if (!permitted) return NotFound();
         var operational = await InitiativeStaffAccess.EligibleInitiatives(db, now).AnyAsync(row => row.Id == initiative.Id, ct);
-        var query = Read(db).Where(row => row.Initiative.Id == initiative.Id &&
+        var query = (role == "Coach" ? SessionTeam.Assigned(db, actor, role, now) : Read(db)).Where(row => row.Initiative.Id == initiative.Id &&
             (role == "Representative" || row.Session.Status != "Draft"));
+        var team = role == "Representative" ? await SessionTeam.Options(db, initiative.Id, actor, now, ct) : [];
         if (sessionId is null)
         {
             var list = await query.OrderBy(row => row.Session.StartsAtUtc).ThenBy(row => row.Session.Id).ToListAsync(ct);
             await transaction.CommitAsync(ct);
-            return Ok(new { canManage = role == "Representative" && operational, sessions = list.Select(row => View(row, operational, now)) });
+            return Ok(new { canManage = role == "Representative" && operational, team, sessions = list.Select(row => View(row, operational, now)) });
         }
         var record = await query.SingleOrDefaultAsync(row => row.Session.PublicId == sessionId, ct);
         if (record is null) return NotFound();
         var session = record.Session;
         var roster = await (from registration in db.SessionRegistration.AsNoTracking()
                             join person in db.Set<Person>() on registration.PersonId equals person.Id
-                            where registration.SessionId == session.Id
+                            where registration.SessionId == session.Id && role != "Coach"
                             orderby person.DisplayName, registration.Id descending
                             select new { person.DisplayName, registration.Mode, registration.Status, registration.RegisteredAtUtc,
                                 registration.CancelledAtUtc }).ToListAsync(ct);
         var history = await (from entry in db.Set<AuditEvent>().AsNoTracking()
                              join person in db.Set<Person>() on entry.ActorPersonId equals (long?)person.Id
-                             where entry.ResourceKind == SessionResource && entry.ResourceId == session.Id
+                             where entry.ResourceKind == SessionResource && entry.ResourceId == session.Id && role != "Coach"
                              orderby entry.Id descending
                              select new { entry.Action, entry.Reason, entry.AtUtc, actor = person.DisplayName }).ToListAsync(ct);
+        var isHost = operational && session.HostPersonId == actor &&
+            await SessionTeam.Available(db, session, initiative.InstitutionId, now, ct);
+        var canSeeLink = role == "Representative" || isHost && session.Status == "Published" && session.EndsAtUtc > now;
+        var host = role == "Representative" ? await SessionTeam.Selection(db, session, actor, ct) : null;
+        var supervisors = role == "Representative" ? await SessionTeam.SelectedSupervisors(db, session.Id, ct) : [];
+        var needsSupervisor = role == "Representative" && session.AttendanceRequired &&
+            !team.Any(option => option.Role == "Supervisor" && supervisors.Any(id => id.ToString().Equals(option.Key, StringComparison.OrdinalIgnoreCase)));
         await transaction.CommitAsync(ct);
         return Ok(new { session = View(record, operational, now), session.AttendanceRequired, session.CheckInBeforeMinutes, session.CheckInAfterMinutes,
-            meetingLink = role == "Representative" ? MeetingLink(session.ProtectedLinkRef) : null,
+            meetingLink = canSeeLink ? MeetingLink(session.ProtectedLinkRef) : null, team, host, attendanceSupervisors = supervisors,
+            needsSupervisor, hostUnavailable = session.HostPersonId != null && record.HostName == null,
             draftSchedule = InitiativeWork.Read<InitiativeBuilderSessions.DraftSchedule>(session.DraftScheduleJson), roster, history,
             canEdit = role == "Representative" && operational && (session.Status == "Draft" ||
                 session.Status == "Published" && session.StartsAtUtc > now),
@@ -123,6 +134,15 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
             session = new Session { InitiativeId = initiative.Id, PublicId = sessionId, Purpose = "Session", Status = "Draft", CreatedAtUtc = now };
         }
         var current = session!;
+        var previousHost = current.HostPersonId;
+        var previousAppointment = current.HostStaffAppointmentId;
+        var host = await SessionTeam.Resolve(db, current, input.Host, actor, now, ct);
+        if (host is null) return BadRequest("Choose an active Session Host.");
+        var selected = input.AttendanceSupervisors;
+        var previousSupervisors = created ? [] : await SessionTeam.SelectedSupervisors(db, current.Id, ct);
+        var supervisorsChanged = selected is not null && !selected.ToHashSet().SetEquals(previousSupervisors);
+        var supervisors = supervisorsChanged ? await SessionTeam.Supervisors(db, current, selected, now, ct) : [];
+        if (supervisors is null) return BadRequest("Choose active Attendance Supervisors.");
         var checkInBefore = input.CheckInBeforeMinutes ?? current.CheckInBeforeMinutes;
         var checkInAfter = input.CheckInAfterMinutes ?? current.CheckInAfterMinutes;
         // Identical retries return the current record, including when the first draft save created it.
@@ -133,7 +153,8 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
             current.Description == Clean(input.Description) && current.LocationJson == locationJson && current.DraftScheduleJson == partial &&
             current.OnlineCapacity == input.OnlineCapacity && current.InPersonCapacity == input.InPersonCapacity &&
             current.AttendanceRequired == input.AttendanceRequired && current.CheckInBeforeMinutes == checkInBefore &&
-            current.CheckInAfterMinutes == checkInAfter;
+            current.CheckInAfterMinutes == checkInAfter &&
+            host.Person == previousHost && host.Appointment == previousAppointment && !supervisorsChanged;
         if (same && (input.Publish ? current.Status == "Published" : current.Status is "Draft" or "Published"))
             return Ok(Saved(current));
         if (!created && input.Version != InitiativeWork.Version(current.RowVersion)) return Conflict("This session changed. Reopen it before saving.");
@@ -172,15 +193,25 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
         current.AttendanceRequired = input.AttendanceRequired;
         current.CheckInBeforeMinutes = checkInBefore;
         current.CheckInAfterMinutes = checkInAfter;
+        current.HostPersonId = host.Person;
+        current.HostStaffAppointmentId = host.Appointment;
         if (rescheduled)
             foreach (var registration in active) registration.CredentialHash = null;
         if (input.Publish || before == "Published")
         {
             if (PublicationError(current) is string error) return BadRequest(error);
+            if ((before == "Draft" || host.Person != null || input.Host != null) &&
+                !await SessionTeam.Available(db, current, initiative.InstitutionId, now, ct))
+                return BadRequest("Select an available Session Host.");
             current.Status = "Published";
         }
         if (created) db.Add(current);
+        else if (supervisorsChanged) db.Entry(current).Property(row => row.AttendanceRequired).IsModified = true;
         await db.SaveChangesAsync(ct);
+        if (supervisorsChanged) await SessionTeam.SetSupervisors(db, current, supervisors, actor, now, ct);
+        await SessionTeam.RecordChange(db, current, previousHost, previousAppointment, actor, now, before == "Published", ct);
+        if (before == "Draft" && current.Status == "Published") SessionTeam.Notify(db, current, "SessionHostAssigned", now);
+        if (rescheduled && host.Person == previousHost) SessionTeam.Notify(db, current, "SessionHostRescheduled", now);
         Audit(current, actor, created ? null : before, before == "Draft" && current.Status == "Published" ? "SessionPublished" :
             created ? "SessionDraftCreated" : rescheduled ? "SessionRescheduled" : "SessionEdited", Clean(input.Reason), now, previous);
         if (rescheduled) Notices(active, current, scheduleChanged ? "SessionRescheduled" : "SessionDetailsChanged", now);
@@ -213,12 +244,16 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
         if (input.Version != InitiativeWork.Version(session.RowVersion)) return Conflict("This session changed. Reload it before continuing.");
         if (decision == "publish")
         {
-            if (before != "Draft" || await CurrentTerms(initiative, now, ct) is not { } terms ||
-                session.StartsAtUtc <= now || session.StartsAtUtc < terms.StartsAtUtc || session.EndsAtUtc > terms.EndsAtUtc)
+            if (before != "Draft" || await CurrentTerms(initiative, now, ct) is not { } terms)
                 return Conflict("Only a future draft within an available Initiative can be published.");
             if (!FitsInitiative(terms.ParticipationMode, session.Mode))
                 return Conflict("This session format is incompatible with the Initiative Delivery Mode.");
             if (PublicationError(session) is string error) return BadRequest(error);
+            if (session.StartsAtUtc <= now || session.StartsAtUtc < terms.StartsAtUtc || session.EndsAtUtc > terms.EndsAtUtc)
+                return BadRequest("Schedule the session in the future and within the initiative period.");
+            if (!await SessionTeam.Available(db, session, initiative.InstitutionId, now, ct))
+                return BadRequest("Select an available Session Host.");
+            SessionTeam.Notify(db, session, "SessionHostAssigned", now);
         }
         else if (decision == "cancel")
         {
@@ -237,6 +272,7 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
                 registration.CredentialHash = null;
             }
             Notices(active, session, "SessionCancelled", now);
+            if (before == "Published") SessionTeam.Notify(db, session, "SessionHostCancelled", now);
             await OperationalNotifications.ObsoleteSessionSchedule(db, session.Id, ct);
         }
         else if (before != "Published" || (session.AttendanceRequired ? AttendanceQrService.WindowEnd(session) : session.EndsAtUtc) > now)

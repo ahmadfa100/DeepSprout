@@ -808,6 +808,8 @@ CREATE TABLE [session].[Session] (
     [LocationJson] nvarchar(max) NULL,
     [DraftScheduleJson] nvarchar(max) NULL,
     [PublishWithInitiative] bit NOT NULL CONSTRAINT [DF_Session_PublishWithInitiative] DEFAULT (0),
+    [HostPersonId] bigint NULL,
+    [HostStaffAppointmentId] bigint NULL,
     CONSTRAINT [PK_Session] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_Session_PublicId] UNIQUE ([PublicId]),
     CONSTRAINT [CK_Session_Owner] CHECK ((InitiativeId IS NOT NULL AND ExperienceId IS NULL) OR (InitiativeId IS NULL AND ExperienceId IS NOT NULL)),
@@ -1466,6 +1468,8 @@ ALTER TABLE [task].[OperationalReport] ADD CONSTRAINT [FK_OperationalReport_Revi
 ALTER TABLE [session].[Session] ADD CONSTRAINT [FK_Session_InitiativeId] FOREIGN KEY ([InitiativeId]) REFERENCES [institution].[Initiative] ([Id]);
 ALTER TABLE [session].[Session] ADD CONSTRAINT [FK_Session_ExperienceId] FOREIGN KEY ([ExperienceId]) REFERENCES [provider].[Experience] ([Id]);
 ALTER TABLE [session].[Session] ADD CONSTRAINT [FK_Session_MeetingAudiencePersonId] FOREIGN KEY ([MeetingAudiencePersonId]) REFERENCES [iam].[Person] ([Id]);
+ALTER TABLE [session].[Session] ADD CONSTRAINT [FK_Session_HostPersonId] FOREIGN KEY ([HostPersonId]) REFERENCES [iam].[Person] ([Id]);
+ALTER TABLE [session].[Session] ADD CONSTRAINT [FK_Session_HostStaffAppointmentId] FOREIGN KEY ([HostStaffAppointmentId]) REFERENCES [org].[StaffAppointment] ([Id]);
 ALTER TABLE [session].[SessionDuty] ADD CONSTRAINT [FK_SessionDuty_SessionId] FOREIGN KEY ([SessionId]) REFERENCES [session].[Session] ([Id]);
 ALTER TABLE [session].[SessionDuty] ADD CONSTRAINT [FK_SessionDuty_StaffAppointmentId] FOREIGN KEY ([StaffAppointmentId]) REFERENCES [org].[StaffAppointment] ([Id]);
 ALTER TABLE [session].[SessionDuty] ADD CONSTRAINT [FK_SessionDuty_AssignedByPersonId] FOREIGN KEY ([AssignedByPersonId]) REFERENCES [iam].[Person] ([Id]);
@@ -1623,6 +1627,8 @@ CREATE NONCLUSTERED INDEX [IX_OperationalReport_ReviewedByPersonId] ON [task].[O
 CREATE NONCLUSTERED INDEX [IX_Session_InitiativeId_StartsAtUtc] ON [session].[Session] ([InitiativeId], [StartsAtUtc]) WHERE InitiativeId IS NOT NULL;
 CREATE NONCLUSTERED INDEX [IX_Session_ExperienceId_StartsAtUtc] ON [session].[Session] ([ExperienceId], [StartsAtUtc]) WHERE ExperienceId IS NOT NULL;
 CREATE NONCLUSTERED INDEX [IX_Session_MeetingAudiencePersonId] ON [session].[Session] ([MeetingAudiencePersonId]);
+CREATE NONCLUSTERED INDEX [IX_Session_HostPersonId] ON [session].[Session] ([HostPersonId]);
+CREATE NONCLUSTERED INDEX [IX_Session_HostStaffAppointmentId] ON [session].[Session] ([HostStaffAppointmentId]);
 CREATE UNIQUE NONCLUSTERED INDEX [UX_SessionDuty_SessionId_StaffAppointmentId_1] ON [session].[SessionDuty] ([SessionId], [StaffAppointmentId]) WHERE Status = 'Active';
 CREATE NONCLUSTERED INDEX [IX_SessionDuty_StaffAppointmentId] ON [session].[SessionDuty] ([StaffAppointmentId]);
 CREATE NONCLUSTERED INDEX [IX_SessionDuty_AssignedByPersonId] ON [session].[SessionDuty] ([AssignedByPersonId]);

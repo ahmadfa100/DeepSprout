@@ -1,11 +1,11 @@
 DeepSprout v5 generator validation
-2026-12-05T10:41:12.397Z
+2026-12-05T16:43:46.547Z
 
 {
   "tables": 61,
   "modules": 19,
-  "columns": 809,
-  "foreignKeys": 150,
+  "columns": 811,
+  "foreignKeys": 152,
   "uniqueConstraints": 97,
   "filteredUnique": 42,
   "checks": 120,

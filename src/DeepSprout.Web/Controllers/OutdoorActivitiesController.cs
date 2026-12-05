@@ -229,6 +229,14 @@ public sealed partial class OutdoorActivitiesController(DeepSproutV5DbContext db
         activity.Status = "Cancelled";
         activity.CancelledAtUtc = now;
         activity.CancellationReason = reason;
+        foreach (var session in await OutdoorActivitySchedule.Sessions(db, activity.Id)
+            .Where(row => row.Status == "Published" && row.EndsAtUtc > now).ToListAsync(ct))
+        {
+            session.Status = "Cancelled";
+            session.CancelledAtUtc = now;
+            session.CancelReason = reason;
+            SessionTeam.Notify(db, session, "SessionHostCancelled", now);
+        }
         foreach (var booking in await active.ToListAsync(ct)) bookings.Cancel(booking, actor, "Representative", reason, now);
         ActivityAudit(activity, actor, "Cancelled", before, reason, now);
         await db.SaveChangesAsync(ct);

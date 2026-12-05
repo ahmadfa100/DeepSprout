@@ -102,12 +102,11 @@ export async function load(route, profile) {
     return {profile,initiatives,reportInitiative:initiative,reporting,attendanceReport};
   }
   if (route.page === 'team') {
-    const published = initiatives.filter(item=>item.version);
     const id = route.query.get('initiative');
-    const staffInitiative = id ? published.find(item=>item.id === id) :
-      published.find(item=>['Published','RegistrationClosed'].includes(item.status)) || published[0];
+    const staffInitiative = id ? initiatives.find(item=>item.id === id) :
+      initiatives.find(item=>['Published','RegistrationClosed'].includes(item.status)) || initiatives[0];
     if (id && !staffInitiative) return {profile,error:'This Initiative is unavailable to your Institution.'};
-    if (route.query.get('tab') === 'groups')
+    if (route.query.get('tab') === 'groups' && staffInitiative?.version)
       return {profile,initiatives,staffInitiative,groups:staffInitiative ? await groups.load(staffInitiative.id) : null};
     return {profile,initiatives,staffInitiative,staff:staffInitiative ? await staff.request('owned/'+staffInitiative.id) : null};
   }
@@ -180,11 +179,18 @@ async function save(ctx, path, draft, publish) {
     return;
   }
   const id = record?.id || (draft.requestId ||= crypto.randomUUID());
-  const version = draft.serverVersion;
+  let version = draft.serverVersion;
   // The old form represents an unset age as an empty string.
   const details = {...draft,minAge:draft.minAge === '' ? null : draft.minAge,
     maxAge:draft.maxAge === '' ? null : draft.maxAge};
   if (publish) {
+    if (!revising) {
+      const saved = await request('/'+id+'/draft'+selection(ctx.institutionData.profile.id),'PUT',
+        {draft:details,stage:draft.step,version});
+      version = draft.serverVersion = saved.version;
+      draft.savedAt = saved.savedAt;
+      if (saved.draft?.components) draft.components = saved.draft.components;
+    }
     const published = await request('/'+id+(revising ? '/revise' : '/publish'),'POST',
       revising ? {draft:details,version,reason:draft.revisionReason} : {version});
     delete ctx.localUI.initiativeBuilder;

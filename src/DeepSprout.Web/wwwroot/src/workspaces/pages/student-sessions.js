@@ -37,6 +37,7 @@ export function render(data,picker,selected,individualEnabled) {
     return `<p class="breadcrumbs">${u.link('Session schedule',path(initiative),'text-link')} / ${esc(session.title)}</p>`+
       head({eyebrow:session.initiative+' · '+session.organizer,title:session.title,meta:pill(session.registrationState)})+
       card('Session details',`<p>${esc(sessionWhen(session))}</p><p>${esc(sessionMode(registration?.mode || session.mode))}</p>
+        ${session.hostName ? '<p>Session Host · '+esc(session.hostName)+'</p>' : ''}
         ${session.description ? '<p>'+esc(session.description)+'</p>' : ''}
         ${registration?.mode !== 'Online' ? venueMarkup(session) : ''}
         ${sessionAccessStatus(detail) ? '<p>'+esc(sessionAccessStatus(detail))+'</p>' : ''}

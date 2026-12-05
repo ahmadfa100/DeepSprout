@@ -15,7 +15,7 @@ const workspace = (role,page,initiative) => (role === 'Coach' ? 'mentor' : 'supe
 const activityPath = id => 'supervisor/experiences'+(id ? '?activity='+encodeURIComponent(id) : '');
 const appointmentPath = row => row.activityId ? activityPath(row.activityId) : workspace(row.role,'dashboard',row.initiativeId);
 const date = value => value ? new Date(value).toLocaleString() : '—';
-const pagesFor = role => role === 'Coach' ? ['dashboard','groups','assignments','reviews','reports','group-garden'] :
+const pagesFor = role => role === 'Coach' ? ['dashboard','groups','assignments','reviews','reports','group-garden','schedule'] :
   ['dashboard','students','schedule','attendance','excuses','reports','group-garden'];
 export const teamPath = id => 'organization/team?initiative='+encodeURIComponent(id);
 
@@ -53,6 +53,8 @@ export async function load(route, signedIn) {
       const title = scopes.find(row=>row.initiativeId === id).title;
       return {access,scopes,role,id,scope:{initiative:{title}},attendance:await attendance.load(role,id,route.page,route.id)};
     }
+    const pending = scopes.find(row=>row.initiativeId === id && row.pendingPublication);
+    if (pending) return {role,id,scopes,pending};
     const path = 'scope/'+role+'/'+encodeURIComponent(id);
     const scope = await request(path);
     const group = route.page === 'groups' && route.id ? await request(path+'/groups/'+encodeURIComponent(route.id)) : null;
@@ -122,6 +124,9 @@ export function render(ctx) {
     card('Appointments',data.assignments.length ? u.table(['Outdoor Activity','Institution','Appointment',''],data.assignments.map(row=>({cells:[
       esc(row.title),esc(row.institution),pill(row.status),row.canOpen ? u.link('Open Activity',activityPath(row.activityId)) : '—'
     ]}))) : '<p>No Outdoor Activity appointments are assigned to this account.</p>');
+  if (data.pending) return head({eyebrow:data.role+' · '+data.pending.institution,
+    title:data.pending.title || 'Initiative',actions:accessLink()})+
+    card('Appointment accepted','<p>Schedules and participant tools will be available after the initiative is published.</p>');
   const row = data.scope.initiative;
   const groupsPath = workspace(data.role,'groups',data.id);
   const picker = select('live-staff-scope','Initiative',data.scopes.map(item=>[item.initiativeId,item.title]),data.id);
@@ -147,7 +152,7 @@ export function render(ctx) {
     [stat(data.scope.groups.length,'Assigned groups',{href:groupsPath})] : [])]);
 }
 
-export const navigation = (items,area,data) => [...items,['group-garden','leaf','Group Garden']]
+export const navigation = (items,area,data) => [...items,...(area === 'mentor' ? [['schedule','calendar','Schedule']] : []),['group-garden','leaf','Group Garden']]
   .filter(([key])=>key === 'experiences' ? area === 'supervisor' : !data?.outdoor && pagesFor(area === 'mentor' ? 'Coach' : 'Supervisor').includes(key));
 export const navPath = (data,key) => key === 'experiences' || data.outdoor ? activityPath() : workspace(data.role,key,data.id);
 
@@ -212,12 +217,16 @@ export function renderTeam(ctx) {
   const historical = appointments.filter(row=>!['Active','Pending'].includes(row.appointment.status));
   const initiativePicker = teamPicker(data);
   const invite = role=>u.button('Invite '+role,'live-team-invite',{role},role === 'Supervisor' ? 'button primary' : 'button secondary');
-  const list = (rows,empty) => rows.length ? u.table(['Invitee','Role','Status','Dates','Actions'],rows.map(({appointment:a,staffName})=>{
+  const list = (rows,empty) => rows.length ? u.table(['Invitee','Role','Invitation','Email','Dates','Actions'],rows.map(({appointment:a,staffName})=>{
     const controls = [u.button('Details','live-team-details',{id:a.id},'button quiet small')];
-    if (a.status === 'Pending') controls.push(u.button('Cancel','live-team-cancel',{id:a.id},'button quiet small'));
+    if (a.status === 'Pending') controls.push(u.button('Revoke invitation','live-team-cancel',{id:a.id},'button quiet small'));
+    if (['Pending','Expired'].includes(a.status) && data.staff.canInvite)
+      controls.push(u.button('Resend','live-team-resend',{id:a.id},'button quiet small'));
     if (a.status === 'Active') controls.push(u.button('Revoke','live-team-revoke',{id:a.id},'button danger small'));
     return {search:staffName || a.email,status:a.status,cells:[
-      `<strong>${esc(staffName || a.email)}</strong>${staffName ? '<small>'+esc(a.email)+'</small>' : ''}`,esc(a.role),pill(a.status),
+      `<strong>${esc(staffName || a.email)}</strong>${staffName ? '<small>'+esc(a.email)+'</small>' : ''}`,esc(a.role),
+      pill({Active:'Accepted',Cancelled:'Revoked'}[a.status] || a.status),
+      a.delivery ? pill(a.delivery.status)+(a.delivery.detail ? '<small>'+esc(a.delivery.detail)+'</small>' : '') : '—',
       `<small>${a.acceptedAtUtc ? 'Accepted '+esc(date(a.acceptedAtUtc)) : 'Created '+esc(date(a.invitedAtUtc))}</small>
         ${a.status === 'Pending' ? '<small>Expires '+esc(date(a.expiresAtUtc))+'</small>' : ''}`,
       '<div class="actions">'+controls.join('')+'</div>']};
@@ -228,19 +237,20 @@ export function renderTeam(ctx) {
     stats([stat(active.filter(row=>row.appointment.role === 'Supervisor').length,'Active Supervisors',{of:3}),
       stat(active.filter(row=>row.appointment.role === 'Coach').length,'Active Coaches'),stat(pending.length,'Pending invitations')])+
     card('Active staff',list(active,'Nobody has accepted yet.'))+
-    card('Pending invitations',list(pending,'There are no pending invitations.'))+
+    card('Pending invitations',list(pending,'There are no pending invitations.')+
+      (pending.length ? '<p class="iw-muted">Sent means the email service accepted the message. The invitation stays pending until the recipient responds.</p>' : ''))+
     card('Invitation and appointment history',list(historical,'There are no ended appointments.'));
 }
 
 export function teamPicker(data) {
-  return select('live-team-initiative','Initiative',data.initiatives.filter(i=>i.version)
+  return select('live-team-initiative','Initiative',data.initiatives
     .map(i=>[i.id,i.title]),data.staffInitiative.id);
 }
 
 export function teamTabs(ctx, initiative, active) {
   const path = teamPath(initiative.id);
   return tabs([['Staff & invitations',ctx.workspacePath(path),'staff'],
-    ['Groups & allocation',ctx.workspacePath(path+'&tab=groups'),'groups']],active);
+    ...(initiative.version ? [['Groups & allocation',ctx.workspacePath(path+'&tab=groups'),'groups']] : [])],active);
 }
 
 export async function teamAction(action,target,ctx) {
@@ -251,21 +261,14 @@ export async function teamAction(action,target,ctx) {
     const role = target.dataset.role;
     u.modal('Invite a '+role,`<p>The invitation is scoped to <strong>${esc(initiative.title)}</strong>.</p>`+
       u.field('email','Email address','','email',true,'maxlength="320"'),async values=>{
-        const saved = await request(base,{email:values.email,role});
-        const url = new URL('/workspaces.html?partner=live&staffInvite=1',location.origin);
-        url.hash = '/auth/staff-invitation/'+initiative.id+'/'+saved.id+'?token='+saved.token;
-        document.getElementById('workspace-dialog').addEventListener('close',()=>u.modal('Invitation ready to share',
-          '<p>Copy the private link and share it with the invited person. The link expires '+esc(date(saved.expiresAtUtc))+'.</p>'+
-          u.field('link','Invitation link',url.href,'text',false,'readonly')+
-          u.button('Copy link','live-team-copy',{},'button quiet'),null,'Close',{readonly:true}),{once:true});
+        await request(base,{email:values.email,role});
         await ctx.render();
-      },'Create invitation');
-  } else if (action === 'live-team-copy') {
-    const input = document.querySelector('#workspace-dialog [name=link]');
-    if (!input) return;
-    input.select();
-    try { await navigator.clipboard.writeText(input.value); u.toast('Invitation link copied.'); }
-    catch { u.toast('Select and copy the invitation link.',true); }
+        u.toast('Invitation email queued.');
+      },'Send invitation');
+  } else if (action === 'live-team-resend') {
+    await request(base+'/'+target.dataset.id+'/resend',{});
+    await ctx.render();
+    u.toast('Invitation email queued. The previous link has been withdrawn.');
   } else if (action === 'live-team-details') {
     const {appointment,history} = await request(base+'/'+target.dataset.id);
     u.modal('Appointment history',`<p>${esc(appointment.email)} · ${esc(appointment.role)} · ${esc(appointment.status)}</p>`+
