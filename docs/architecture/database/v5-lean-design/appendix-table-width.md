@@ -6,11 +6,11 @@
 |---|---:|---:|---:|---:|
 | `provider.ExperienceRevision` | 30 | 31 | 10 | 1 |
 | `institution.InitiativeRevision` | 31 | 30 | 8 | 1 |
-| `session.Session` | 22 | 25 | 11 | 0 |
+| `session.Session` | 22 | 29 | 14 | 2 |
 | `institution.InitiativeApplication` | 22 | 21 | 10 | 0 |
 | `provider.ExperienceBooking` | 22 | 21 | 11 | 0 |
 | `lab.AssessmentAttempt` | 17 | 20 | 9 | 2 |
-| `task.Assignment` | 11 | 19 | 6 | 1 |
+| `task.Assignment` | 11 | 20 | 7 | 2 |
 | `task.OperationalReport` | 23 | 19 | 10 | 3 |
 | `org.StaffAppointment` | 21 | 18 | 11 | 0 |
 | `billing.Subscription` | — | 18 | 7 | 0 |
@@ -24,9 +24,10 @@
 | `institution.Initiative` | 19 | 14 | 8 | 1 |
 | `coach.GroupMembership` | 18 | 14 | 9 | 0 |
 | `session.Attendance` | 17 | 14 | 6 | 0 |
+| `provider.Experience` | 16 | 14 | 7 | 1 |
 | `recovery.ScheduledAction` | 15 | 13 | 4 | 0 |
 | `coach.CoachProgram` | 11 | 13 | 7 | 2 |
-| `provider.Experience` | 16 | 13 | 6 | 1 |
+| `task.SubmissionAttempt` | 11 | 13 | 8 | 1 |
 | `forms.FormVersion` | 13 | 13 | 2 | 2 |
 | `community.ContentReport` | 10 | 13 | 7 | 0 |
 | `ops.OutboxMessage` | 16 | 13 | 3 | 1 |
@@ -57,7 +58,6 @@
 | `task.ReviewDecision` | 11 | 9 | 3 | 0 |
 | `governance.ContentRelease` | 12 | 9 | 2 | 1 |
 | `task.AssignmentRecipient` | 10 | 8 | 0 | 0 |
-| `task.SubmissionAttempt` | 11 | 8 | 3 | 0 |
 | `session.SessionDuty` | 12 | 8 | 1 | 0 |
 | `forms.CompetitionJudgment` | 8 | 8 | 1 | 1 |
 | `iam.ConsentRecord` | 8 | 7 | 0 | 0 |
@@ -66,4 +66,4 @@
 | `community.Comment` | 8 | 6 | 0 | 0 |
 | `community.PostInteraction` | 5 | 6 | 1 | 0 |
 
-Tables with 20 or more columns among these 61: v4 9, v5 6.
+Tables with 20 or more columns among these 61: v4 9, v5 7.

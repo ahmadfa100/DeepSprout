@@ -165,7 +165,7 @@ export async function action(action,target,ctx) {
   if (action.startsWith('outdoor-') && ctx.staffData.activity)
     return outdoor.action(action,target,ctx,ctx.staffData.activity.activityId,ctx.staffData.activity);
   if (ctx.staffData.attendance && action.startsWith('live-att-')) return attendance.action(action,target,ctx,ctx.staffData.attendance);
-  if (ctx.staffData.work && (action.startsWith('live-assignment-') || action === 'live-work-review'))
+  if (ctx.staffData.work && (action.startsWith('live-assignment-') || action.startsWith('live-work-')))
     return work.action(action,target,ctx,ctx.staffData);
   if (ctx.staffData.reporting && action.startsWith('live-report-'))
     return reports.action(action,target,ctx,ctx.staffData.role,ctx.staffData.id,ctx.staffData.reporting);

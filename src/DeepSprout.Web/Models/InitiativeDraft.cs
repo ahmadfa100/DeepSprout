@@ -46,13 +46,15 @@ public sealed record InitiativeDraft
         if (Cover?.Image is not (null or "" or "assets/home-redesign/forest-hike.jpg" or
             "assets/home-redesign/sunset-overlook.jpg" or "assets/home-redesign/pottery-workshop.jpg"))
             return "Choose one of the available cover images.";
-        if (DeliveryMode is not (null or "Online" or "In-person" or "Hybrid") ||
-            OperatingMode is not (null or "awareness" or "structured"))
+        if (DeliveryMode is not (null or "Online" or "In-person" or "Face-to-Face" or "Hybrid") ||
+            OperatingMode is not (null or "awareness" or "structured") ||
+            LinkPolicy is not (null or "" or "24h" or "confirmed" or "day"))
             return "Choose a valid Initiative mode.";
         if (Components?.Any(item => item is null || item.Type is not ("Session" or "Survey or Quiz" or
             "Competition" or "Structured Group Activity" or "Outdoor Activity")
-            || !string.IsNullOrEmpty(item.ResourceId)) == true)
-            return "Choose supported component cards. Linked resources are handled in a later phase.";
+            || !string.IsNullOrEmpty(item.ResourceId) &&
+                (item.Type is not ("Session" or "Outdoor Activity") || !Guid.TryParse(item.ResourceId, out _))) == true)
+            return "Choose supported component cards and valid linked resources.";
         return null;
     }
 
@@ -68,11 +70,6 @@ public sealed record InitiativeDraft
             return "Enter the audience, valid age limits and participant consent.";
         if (DeliveryMode is null || Capacity is null)
             return "Choose the delivery mode and enter a capacity from 1 to 135.";
-        if (DeliveryMode != "Online" && string.IsNullOrWhiteSpace(Venue))
-            return "Choose a venue for in-person participation.";
-        if (DeliveryMode != "In-person" && (string.IsNullOrWhiteSpace(Platform) ||
-            Platform == "Other" && string.IsNullOrWhiteSpace(PlatformOther)))
-            return "Choose the online meeting platform.";
         var opens = TryDate(RegistrationOpen, out var open);
         var closes = TryDate(RegistrationClose, out var close);
         if (!opens && !string.IsNullOrEmpty(RegistrationOpen) || !closes && !string.IsNullOrEmpty(RegistrationClose) ||
@@ -83,19 +80,10 @@ public sealed record InitiativeDraft
         foreach (var component in Components)
         {
             if (component is null) return "Choose a valid component.";
-            if (component.Planned) continue;
+            if (component.Planned || component.Type == "Session") continue;
             if (string.IsNullOrWhiteSpace(component.Title)) return "Enter a title for each ready component.";
-            if (component.Type is "Competition" or "Outdoor Activity")
-                return "Keep competitions and Outdoor Activities planned until live linked resources are available.";
-            if (component.Type != "Session") continue;
-            if (!TryDate(component.Date, out var date) || date < start || date > end ||
-                !TimeOnly.TryParseExact(component.Time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) ||
-                !TimeOnly.TryParseExact(component.EndTime, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to) || to <= from)
-                return "Each ready session needs a date within the Initiative and valid start and end times.";
-            if (component.Format is not ("Online" or "In-person") ||
-                DeliveryMode != "Hybrid" && component.Format != DeliveryMode ||
-                component.Format == "In-person" && string.IsNullOrWhiteSpace(component.Venue) && string.IsNullOrWhiteSpace(Venue))
-                return "Each ready session needs a compatible format and an in-person venue where applicable.";
+            if (component.Type == "Competition" || component.Type == "Outdoor Activity" && string.IsNullOrWhiteSpace(component.ResourceId))
+                return "Choose a published Outdoor Activity or keep the component planned.";
         }
         if (string.IsNullOrWhiteSpace(Policies?.Completion)) return "Enter the completion criteria.";
         return null;
@@ -123,7 +111,7 @@ public sealed record InitiativeComponent
     [MaxLength(200)] public string? Title { get; init; }
     [MaxLength(2000)] public string? Description { get; init; }
     public bool Planned { get; init; }
-    public bool Publish { get; init; } = true;
+    public bool Publish { get; init; }
     public bool Expanded { get; init; }
     [MaxLength(10)] public string? Date { get; init; }
     [MaxLength(5)] public string? Time { get; init; }
@@ -135,6 +123,12 @@ public sealed record InitiativeComponent
     [MaxLength(2000)] public string? Meeting { get; init; }
     [MaxLength(120)] public string? Platform { get; init; }
     [Range(1, 32767)] public int? Capacity { get; init; }
+    [Range(1, 1000)] public int? OnlineCapacity { get; init; }
+    [Range(1, 1000)] public int? InPersonCapacity { get; init; }
+    [MaxLength(120)] public string? Room { get; init; }
+    [MaxLength(1000)] public string? Arrival { get; init; }
+    [Range(-90, 90)] public double? Latitude { get; init; }
+    [Range(-180, 180)] public double? Longitude { get; init; }
     public bool AttendanceRequired { get; init; } = true;
     [MaxLength(40)] public string? Purpose { get; init; }
     [MaxLength(80)] public string? ResourceId { get; init; }

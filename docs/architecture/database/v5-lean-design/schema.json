@@ -5,12 +5,12 @@
  "stats": {
   "tables": 61,
   "modules": 19,
-  "columns": 798,
-  "foreignKeys": 148,
+  "columns": 809,
+  "foreignKeys": 150,
   "uniqueConstraints": 97,
   "filteredUnique": 42,
   "checks": 120,
-  "jsonColumns": 38,
+  "jsonColumns": 42,
   "rowVersionTables": 21,
   "triggers": 0,
   "storedProcedures": 0,
@@ -29,7 +29,7 @@
   },
   "wide": {
    "v4": 9,
-   "v5": 6
+   "v5": 7
   }
  },
  "tables": [
@@ -4222,6 +4222,13 @@
      "note": "Incremented when the coach edits or reschedules."
     },
     {
+     "name": "SubmissionOptionsJson",
+     "type": "nvarchar(max)",
+     "nullable": true,
+     "default": null,
+     "note": "Accepted methods, resources and physical delivery instructions. Null preserves written response."
+    },
+    {
      "name": "HistoryJson",
      "type": "nvarchar(max)",
      "nullable": true,
@@ -4438,6 +4445,41 @@
      "nullable": false,
      "default": "SYSUTCDATETIME()",
      "note": ""
+    },
+    {
+     "name": "SubmissionMethod",
+     "type": "nvarchar(16)",
+     "nullable": true,
+     "default": null,
+     "note": "Method selected by the student. Null preserves historical attempts."
+    },
+    {
+     "name": "AttachmentsJson",
+     "type": "nvarchar(max)",
+     "nullable": true,
+     "default": null,
+     "note": "Additional SecureFile IDs and original display names for this attempt."
+    },
+    {
+     "name": "ReceivedByPersonId",
+     "type": "bigint",
+     "nullable": true,
+     "default": null,
+     "note": "Coach who confirmed physical receipt."
+    },
+    {
+     "name": "ReceivedAtUtc",
+     "type": "datetime2(0)",
+     "nullable": true,
+     "default": null,
+     "note": "When the Coach confirmed physical receipt."
+    },
+    {
+     "name": "ReceiptNotes",
+     "type": "nvarchar(800)",
+     "nullable": true,
+     "default": null,
+     "note": "Optional physical receipt notes."
     }
    ],
    "primaryKey": [
@@ -4455,6 +4497,10 @@
     {
      "column": "FileId",
      "references": "files.SecureFile"
+    },
+    {
+     "column": "ReceivedByPersonId",
+     "references": "iam.Person"
     }
    ],
    "unique": [
@@ -4961,13 +5007,6 @@
      "note": "from v4 SessionRevision"
     },
     {
-     "name": "ProtectedLinkRef",
-     "type": "nvarchar(300)",
-     "nullable": true,
-     "default": null,
-     "note": "from v4 SessionRevision"
-    },
-    {
      "name": "CheckInBeforeMinutes",
      "type": "smallint",
      "nullable": false,
@@ -4987,6 +5026,41 @@
      "nullable": true,
      "default": null,
      "note": "from v4 SessionRevision"
+    },
+    {
+     "name": "Description",
+     "type": "nvarchar(2000)",
+     "nullable": true,
+     "default": null,
+     "note": "Session description shown to participants."
+    },
+    {
+     "name": "ProtectedLinkRef",
+     "type": "nvarchar(2000)",
+     "nullable": true,
+     "default": null,
+     "note": "Organizer-supplied private meeting link."
+    },
+    {
+     "name": "LocationJson",
+     "type": "nvarchar(max)",
+     "nullable": true,
+     "default": null,
+     "note": "Explicit city, address, room, coordinates and arrival instructions for this session."
+    },
+    {
+     "name": "DraftScheduleJson",
+     "type": "nvarchar(max)",
+     "nullable": true,
+     "default": null,
+     "note": "Unfinished local date and time inputs. The UTC schedule is authoritative when this is null."
+    },
+    {
+     "name": "PublishWithInitiative",
+     "type": "bit",
+     "nullable": false,
+     "default": "0",
+     "note": "Organizer explicitly marked this builder draft ready for publication."
     }
    ],
    "primaryKey": [
@@ -5898,6 +5972,13 @@
      "nullable": false,
      "default": null,
      "note": ""
+    },
+    {
+     "name": "InitiativeId",
+     "type": "bigint",
+     "nullable": true,
+     "default": null,
+     "note": "Optional owning Institution initiative. The activity retains its own bookings and completion."
     }
    ],
    "primaryKey": [
@@ -5911,6 +5992,10 @@
     {
      "column": "CurrentRevisionId",
      "references": "provider.ExperienceRevision"
+    },
+    {
+     "column": "InitiativeId",
+     "references": "institution.Initiative"
     }
    ],
    "unique": [

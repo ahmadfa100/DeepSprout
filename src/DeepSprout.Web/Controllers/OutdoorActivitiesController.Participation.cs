@@ -197,6 +197,7 @@ public sealed partial class OutdoorActivitiesController
         public Experience Activity { get; init; } = null!;
         public Organization Organization { get; init; } = null!;
         public ExperienceRevision? Terms { get; init; }
+        public Guid? InitiativeId { get; init; }
         public int Confirmed { get; init; }
         public int Held { get; init; }
         public int Queued { get; init; }
@@ -213,6 +214,9 @@ public sealed partial class OutdoorActivitiesController
         select new ActivityRow
         {
             Activity = activity, Organization = org, Terms = terms,
+            InitiativeId = db.Set<Initiative>().Where(row => row.Id == activity.InitiativeId &&
+                row.InstitutionId == activity.OrganizationId && (row.Status == "Published" || row.Status == "RegistrationClosed"))
+                .Select(row => (Guid?)row.PublicId).SingleOrDefault(),
             Confirmed = db.Set<ExperienceBooking>().Count(row => row.ExperienceId == activity.Id && row.Status == "Confirmed"),
             Held = db.Set<ExperienceBooking>().Count(row => row.ExperienceId == activity.Id && row.Status == "Offered" &&
                 row.OfferExpiresAtUtc > now),
@@ -234,7 +238,7 @@ public sealed partial class OutdoorActivitiesController
             terms.WaitlistEnabled ? "Waiting list" : "Full";
         return new
         {
-            id = activity.PublicId, institutionId = org.PublicId, organizer = org.Name, activity.Status,
+            id = activity.PublicId, institutionId = org.PublicId, organizer = org.Name, row.InitiativeId, activity.Status,
             verified = org.Status == "Verified",
             kind = details?.Kind ?? draft?.Kind ?? activity.Kind, window, remaining = owned ? remaining : available,
             confirmed = owned ? row.Confirmed : (int?)null, held = owned ? row.Held : (int?)null, queued = owned ? row.Queued : (int?)null,

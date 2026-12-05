@@ -26,10 +26,13 @@ public sealed class InitiativeReportsController(DeepSproutV5DbContext db, TimePr
         Guid[]? CoachReportIds);
     public sealed record ReportReview(string? Version, [MaxLength(2000)] string? Note, [MaxLength(2000)] string? Correction);
     private sealed record Source(Guid AssignmentId, string Title, Guid GroupId, string GroupName, DateTime? DueAtUtc,
-        string AssignmentStatus, long RecipientId, string Student, string Status, int Attempts, bool CanReview);
+        string AssignmentStatus, long RecipientId, string Student, string Status, int Attempts, bool CanReview,
+        int PhysicalReceipts, bool AwaitingReceipt);
     private sealed record Metrics(int Assignments, int AssignedTasks, int SubmittedTasks, int ApprovedTasks, int PendingReviews,
-        int NeedsRevision, int Rejected, int Overdue, int Cancelled);
-    private sealed record Snapshot(Metrics Metrics, Guid[] AssignmentIds, DateTime? AsOfUtc);
+        int NeedsRevision, int Rejected, int Overdue, int Cancelled, int? PhysicalReceipts = null, int? AwaitingReceipt = null);
+    private sealed record ParticipationMetrics(int ConfirmedSessionRegistrations, int Present, int Late, int Absent,
+        int AcceptedExcuses, int OutdoorBookings, int OutdoorAttendees, int OutdoorCompletions);
+    private sealed record Snapshot(Metrics Metrics, Guid[] AssignmentIds, DateTime? AsOfUtc, ParticipationMetrics? Participation = null);
 
     [HttpGet("{role}/{initiativeId:guid}")]
     public async Task<IActionResult> Index(string role, Guid initiativeId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
@@ -53,6 +56,7 @@ public sealed class InitiativeReportsController(DeepSproutV5DbContext db, TimePr
         return Ok(new
         {
             from = start, to = end, metrics = Count(sources, now),
+            participation = role == "Coach" ? null : await Participation(initiative, start, end, ct),
             groups = names.Values.Select(row => new { id = row.PublicId, row.Name }),
             records = role == "Supervisor" ? sources : null,
             reports = reports.Select(row => new
@@ -120,7 +124,8 @@ public sealed class InitiativeReportsController(DeepSproutV5DbContext db, TimePr
             report.Status = "Submitted";
             report.SubmittedAtUtc = now;
             report.MetricsSnapshotJson = JsonSerializer.Serialize(new Snapshot(Count(sources, now),
-                sources.Select(row => row.AssignmentId).Distinct().ToArray(), Utc(now)), Json);
+                sources.Select(row => row.AssignmentId).Distinct().ToArray(), Utc(now),
+                role == "Supervisor" ? await Participation(initiative, input.From, input.To, ct) : null), Json);
         }
         try
         {
@@ -205,16 +210,55 @@ public sealed class InitiativeReportsController(DeepSproutV5DbContext db, TimePr
                 orderby assignment.Title, person.DisplayName
                 select new Source(assignment.PublicId, assignment.Title, team.PublicId, team.Name, assignment.DueAtUtc,
                     assignment.Status, recipient.Id, person.DisplayName, recipient.Status, recipient.LastAttemptNo,
-                    assignment.Status == "Published" && active.Any(row => row.GroupId == team.Id && row.PersonId == recipient.PersonId)))
+                    assignment.Status == "Published" && active.Any(row => row.GroupId == team.Id && row.PersonId == recipient.PersonId),
+                    db.Set<SubmissionAttempt>().Count(attempt => attempt.RecipientId == recipient.Id && attempt.ReceivedAtUtc != null),
+                    recipient.Status == "Submitted" && db.Set<SubmissionAttempt>().Any(attempt =>
+                        attempt.RecipientId == recipient.Id && attempt.AttemptNo == recipient.LastAttemptNo &&
+                        attempt.SubmissionMethod == "Physical" && attempt.ReceivedAtUtc == null)))
             .ToListAsync(ct);
     }
 
     private static Metrics Count(List<Source> rows, DateTime now) =>
         new(rows.Select(row => row.AssignmentId).Distinct().Count(), rows.Count, rows.Count(row => row.Attempts > 0),
-            rows.Count(row => row.Status == "Approved"), rows.Count(row => row.Status == "Submitted" && row.CanReview),
+            rows.Count(row => row.Status == "Approved"), rows.Count(row => row.Status == "Submitted" && row.CanReview && !row.AwaitingReceipt),
             rows.Count(row => row.Status == "NeedsRevision"), rows.Count(row => row.Status == "Rejected"),
             rows.Count(row => row.CanReview && row.DueAtUtc < now && row.Status is "Assigned" or "InProgress" or "NeedsRevision"),
-            rows.Count(row => row.Status == "Cancelled"));
+            rows.Count(row => row.Status == "Cancelled"), rows.Sum(row => row.PhysicalReceipts), rows.Count(row => row.AwaitingReceipt));
+
+    private async Task<ParticipationMetrics> Participation(Initiative initiative, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var start = from.ToDateTime(TimeOnly.MinValue);
+        var end = to.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var sessions = InitiativeSessions.Rows(db).Where(row => row.InitiativeId == initiative.Id &&
+            row.Status != "Draft" && row.StartsAtUtc >= start && row.StartsAtUtc < end);
+        var registrations = db.SessionRegistration.Where(row => sessions.Any(session => session.Id == row.SessionId));
+        var attendance = db.Attendance.Where(row => row.BookingId == null &&
+            registrations.Any(registration => registration.Id == row.RegistrationId && registration.SessionId == row.SessionId &&
+                registration.PersonId == row.PersonId));
+        var outdoor = db.Set<Experience>().Where(row => row.InitiativeId == initiative.Id && row.OrganizationId == initiative.InstitutionId);
+        var activities = db.Set<ExperienceRevision>().Where(row => row.StartsAtUtc >= start && row.StartsAtUtc < end &&
+            outdoor.Any(activity => activity.Id == row.ExperienceId && activity.CurrentRevisionId == row.Id));
+        var bookings = db.Set<ExperienceBooking>().Where(row => activities.Any(activity => activity.ExperienceId == row.ExperienceId));
+        var outdoorSessions = db.Session.Where(row => row.ExperienceId != null && row.InitiativeId == null &&
+            row.Purpose == "Session" && row.StartsAtUtc >= start && row.StartsAtUtc < end);
+        var outdoorAttendance = from fact in db.Attendance
+                                join booking in bookings on fact.BookingId equals (long?)booking.Id
+                                join session in outdoorSessions on fact.SessionId equals session.Id
+                                where session.ExperienceId == booking.ExperienceId && fact.PersonId == booking.PersonId &&
+                                    fact.RegistrationId == null && (fact.Status == "Present" || fact.Status == "Late")
+                                select booking.Id;
+        return new(
+            await registrations.CountAsync(row => row.Status == "Confirmed", ct),
+            await attendance.CountAsync(row => row.Status == "Present", ct),
+            await attendance.CountAsync(row => row.Status == "Late", ct),
+            await attendance.CountAsync(row => row.Status == "Absent", ct),
+            await db.Set<AbsenceExcuse>().CountAsync(row => row.Status == "Accepted" &&
+                attendance.Any(fact => fact.Id == row.AttendanceId && fact.PersonId == row.PersonId), ct),
+            await bookings.CountAsync(row => row.Status == "Confirmed", ct),
+            await outdoorAttendance.Distinct().CountAsync(ct),
+            await db.Set<Completion>().CountAsync(row => row.Status == "Completed" &&
+                bookings.Any(booking => booking.Id == row.BookingId && booking.PersonId == row.PersonId), ct));
+    }
 
     private static bool ValidPeriod(DateOnly from, DateOnly to, DateTime now) =>
         from != default && from <= to && to <= DateOnly.FromDateTime(now);

@@ -1,15 +1,15 @@
 DeepSprout v5 generator validation
-2026-12-04T19:13:15.898Z
+2026-12-05T10:41:12.397Z
 
 {
   "tables": 61,
   "modules": 19,
-  "columns": 798,
-  "foreignKeys": 148,
+  "columns": 809,
+  "foreignKeys": 150,
   "uniqueConstraints": 97,
   "filteredUnique": 42,
   "checks": 120,
-  "jsonColumns": 38,
+  "jsonColumns": 42,
   "rowVersionTables": 21,
   "triggers": 0,
   "storedProcedures": 0,
@@ -28,11 +28,11 @@ DeepSprout v5 generator validation
   },
   "wide": {
     "v4": 9,
-    "v5": 6
+    "v5": 7
   }
 }
 
-Warnings (33):
+Warnings (37):
 lab.AssessmentAttempt: v4 unique (PublicId) replaced by own set
 lab.AssessmentAttempt: v4 unique (PersonId,InstrumentCode WHERE Kind = 'Baseline' AND Status = 'Valid') replaced by own set
 lab.AssessmentAttempt: v4 unique (WindowId,InstrumentCode WHERE Kind = 'Official' AND Status = 'Valid') replaced by own set
@@ -66,6 +66,10 @@ provider.ExperienceBooking: v4 unique (ExperienceId,PersonId WHERE Status IN ('Q
 provider.ExperienceBooking: v4 unique (CredentialHash WHERE CredentialHash IS NOT NULL) replaced by own set
 community.PostInteraction: v4 unique (PostId,PersonId,ReactionCode) replaced by own set
 ops.OutboxMessage: v4 unique (EventPublicId) replaced by own set
+task.Assignment.SubmissionOptionsJson: JSON column has no shape note
+task.SubmissionAttempt.AttachmentsJson: JSON column has no shape note
+session.Session.LocationJson: JSON column has no shape note
+session.Session.DraftScheduleJson: JSON column has no shape note
 
 Errors (0):
 

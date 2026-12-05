@@ -1,4 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using DeepSprout.Infrastructure.Identity;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
@@ -19,6 +21,24 @@ if (args is [InstitutionPdfInspection.WorkerArgument])
 }
 
 var builder = WebApplication.CreateBuilder(args);
+var localProxyHost = builder.Configuration["ReverseProxy:LocalPublicHost"];
+if (!string.IsNullOrEmpty(localProxyHost))
+{
+    if (builder.Environment.IsDevelopment() || Uri.CheckHostName(localProxyHost) != UriHostNameType.Dns ||
+        !localProxyHost.Contains('.'))
+        throw new InvalidOperationException("A local proxy requires an exact public hostname and a non-Development environment.");
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        // The agent connects over loopback. Accept a single proxy hop and only its configured hostname.
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+        options.ForwardLimit = 1;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        options.KnownProxies.Add(IPAddress.Loopback);
+        options.KnownProxies.Add(IPAddress.IPv6Loopback);
+        options.AllowedHosts.Add(localProxyHost);
+    });
+}
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 // OAuth callbacks contain a short-lived authorization code in the query string.
@@ -37,7 +57,7 @@ builder.Services.AddDataProtection()
         builder.Configuration["DataProtection:KeyDirectory"]
         ?? Path.Combine(builder.Environment.ContentRootPath, ".keys")));
 
-// A database connection is opt-in and points at the approved 58-table design (DeepSproutV5DbContext).
+// A database connection is opt-in and points at the approved V5 design (DeepSproutV5DbContext).
 // Database migrations run separately from site startup.
 var connectionString = builder.Configuration.GetConnectionString("DeepSprout");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -46,6 +66,7 @@ builder.Services.AddDbContext<DeepSproutV5DbContext>(options => options.UseSqlSe
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<VerificationEmail>();
+builder.Services.AddSingleton<AssignmentFiles>();
 builder.Services.AddSingleton<InstitutionEvidence>();
 builder.Services.AddSingleton<InstitutionDocumentDrafts>();
 builder.Services.AddSingleton<InstitutionEvidenceRecovery>();
@@ -96,6 +117,8 @@ builder.Services.AddHttpClient<GeminiGuidanceService>(client =>
     .RemoveAllLoggers();
 builder.Services.AddScoped<OutdoorActivityBookings>();
 builder.Services.AddHostedService<OutdoorActivityOfferWorker>();
+if (builder.Configuration.GetValue("WorkflowNotifications:Enabled", true))
+    builder.Services.AddHostedService<WorkflowNotificationWorker>();
 builder.Services.AddScoped<AttendanceQrService>();
 builder.Services.AddScoped<JwtTokenService>();
 builder.Services.AddScoped<PracticeCatalog>();
@@ -203,6 +226,7 @@ builder.Services.AddAuthorization(options => options.AddPolicy(PersonalRecords.I
 var app = builder.Build();
 var pages = app.Services.GetRequiredService<PageCatalog>();
 
+if (!string.IsNullOrEmpty(localProxyHost)) app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();

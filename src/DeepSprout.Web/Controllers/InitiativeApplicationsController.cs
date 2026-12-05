@@ -302,7 +302,8 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
         if (draft?.MinAge is int min && (age is null || age < min) ||
             draft?.MaxAge is int max && (age is null || age > max))
             return "Your age does not meet the published eligibility range.";
-        if (mode is not ("Online" or "InPerson") || terms.ParticipationMode != "Hybrid" && mode != terms.ParticipationMode)
+        if (terms.ParticipationMode == "Hybrid" ? mode is not (null or "Online" or "InPerson") :
+            mode != terms.ParticipationMode)
             return "Choose a participation mode offered by this Initiative.";
         return null;
     }

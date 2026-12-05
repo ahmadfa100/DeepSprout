@@ -45,7 +45,7 @@ flowchart LR
   coach -->|1| org
   task -->|2| activity
   task -->|2| coach
-  task -->|5| iam
+  task -->|6| iam
   task -->|1| files
   task -->|1| institution
   task -->|1| provider
@@ -57,6 +57,7 @@ flowchart LR
   session -->|1| files
   session -->|1| coach
   provider -->|2| org
+  provider -->|1| institution
   provider -->|2| forms
   provider -->|3| iam
   provider -->|1| session
@@ -450,10 +451,12 @@ erDiagram
     bigint RecipientId FK
     bigint FileId FK
     bigint PracticeAttemptId FK
+    bigint ReceivedByPersonId FK
   }
   task_AssignmentRecipient ||--o{ task_SubmissionAttempt : "RecipientId"
   activity_PracticeAttempt |o--o{ task_SubmissionAttempt : "PracticeAttemptId"
   files_SecureFile |o--o{ task_SubmissionAttempt : "FileId"
+  iam_Person |o--o{ task_SubmissionAttempt : "ReceivedByPersonId"
   task_ReviewDecision {
     bigint Id PK
     bigint AttemptId FK
@@ -619,9 +622,11 @@ erDiagram
     nvarchar Kind
     nvarchar Status
     bigint CurrentRevisionId FK
+    bigint InitiativeId FK
   }
   org_Organization ||--o{ provider_Experience : "OrganizationId"
   provider_ExperienceRevision |o--o{ provider_Experience : "CurrentRevisionId"
+  institution_Initiative |o--o{ provider_Experience : "InitiativeId"
   provider_ExperienceRevision {
     bigint Id PK
     bigint ExperienceId FK
@@ -668,6 +673,9 @@ erDiagram
   iam_Person ||--o{ provider_ProviderIncident : "ReportedByPersonId"
   files_SecureFile |o--o{ provider_ProviderIncident : "FileId"
   org_Organization {
+    bigint Id PK
+  }
+  institution_Initiative {
     bigint Id PK
   }
   forms_FormVersion {

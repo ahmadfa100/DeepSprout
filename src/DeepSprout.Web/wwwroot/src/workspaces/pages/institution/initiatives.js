@@ -45,7 +45,8 @@ export function renderInitiativeDetail(ctx, i) {
       if (i.status === 'Draft') primary.push(u.link('Continue editing',path(detailPath+'/edit'),'button primary'));
       if (i.status === 'Published') primary.push(u.link('Update details',path(detailPath+'/edit'),'button primary'),
         u.button('Close applications','initiative-reg-close',{},'button quiet'));
-      if (i.status === 'RegistrationClosed') primary.push(u.button('Reopen applications','initiative-reg-open',{},'button quiet'));
+      if (i.status === 'RegistrationClosed') primary.push(u.link('Update details',path(detailPath+'/edit'),'button primary'),
+        u.button('Reopen applications','initiative-reg-open',{},'button quiet'));
       if (['Completed','Cancelled','Draft','Published'].includes(i.status))
         more.push(u.button('Archive','initiative-archive',{},'iw-menu-item'));
       if (['Draft','Published','RegistrationClosed'].includes(i.status))
@@ -74,7 +75,14 @@ export function renderInitiativeDetail(ctx, i) {
   if (tab === 'history') return heroBlock + tabsBar + card('Version & decision history', `<ol class="iw-history">${(i.history || []).slice().reverse().map(h => `<li><time>${esc(fmtDate(h.at))}</time><span><strong>v${esc(h.version || i.version)}</strong> · ${esc(h.change)}${h.reason ? ` · ${esc(h.reason)}` : ''}${h.before ? `<small>${esc(Object.entries(h.before).map(([k, v]) => `${k}: ${v} → ${h.after[k]}`).join(' · '))}</small>` : ''}</span><small>${esc(h.actorId === 'system' ? 'System' : nameOf(s, h.actorId))}</small></li>`).join('')}</ol>`);
   const comp = (i.components || []).map(c => `<li><span class="iw-comp-type">${esc(c.type)}</span><strong>${esc(c.title || `New ${c.type}`)}</strong>${c.planned ? `<small>Planned · details can be added later</small>${!live && i.status === 'Published' ? u.button('Add details', 'initiative-component-edit', {id:i.id, component:c.id}, 'button quiet small') : ''}` : !live && c.resourceId ? componentHref(c) : '<small>Part of this initiative</small>'}</li>`).join('');
   if (live) return heroBlock + tabsBar + invitationCard(i,sum)
-    + card('Components',`<ul class="iw-components">${comp || '<li>No components.</li>'}</ul>`,{eyebrow:'WHAT IT CONTAINS'})
+    + (ctx.institutionData.record.sessions?.length ? card('Sessions & workshops',`<ul class="iw-components">${ctx.institutionData.record.sessions.map(row=>
+      `<li>${i.version ? u.link(row.title,path(withInitiative('organization/sessions/'+row.id,i)),'text-link') : esc(row.title)}
+        ${pill(row.status)}</li>`).join('')}</ul>`) : '')
+    + (ctx.institutionData.record.activities?.length ? card('Linked Outdoor Activities',`<ul class="iw-components">${ctx.institutionData.record.activities.map(row=>
+      `<li>${u.link(row.title,path('organization/activities/'+row.id),'text-link')}${pill(row.status)}</li>`).join('')}</ul>`) : '')
+    + ((i.components || []).some(row=>!['Session','Outdoor Activity'].includes(row.type)) ?
+      card('Other components',`<ul class="iw-components">${i.components.filter(row=>!['Session','Outdoor Activity'].includes(row.type))
+        .map(row=>`<li><strong>${esc(row.title || row.type)}</strong><small>${esc(row.type)}</small></li>`).join('')}</ul>`) : '')
     + rulesCard(i);
   return heroBlock + tabsBar
     + stats([stat(sum.accepted, 'Accepted students', {of:sum.cap}), stat(sum.pending, 'Pending'), stat(sum.queued + sum.offered, 'Waiting list'), stat(sum.supervisors.length, 'Active Supervisors', {of:MAX_SUPERVISORS}), stat(sum.coaches.length, 'Coaches'), stat(sum.sessions.filter(x => x.status === 'Published').length, 'Published sessions')])
@@ -88,7 +96,7 @@ function invitationCard(i, sum) {
   const fact = (icon, label, value, secondary = '') => `<div class="inv-fact"><span class="inv-icon" aria-hidden="true">${u.icon(icon)}</span><div><dt>${esc(label)}</dt><dd>${esc(value)}${secondary ? `<small>${esc(secondary)}</small>` : ''}</dd></div></div>`;
   const area = [i.coverage, i.country].filter(Boolean).join(' · ') || 'Not restricted';
   const mode = (i.modes || []).join(' · ') || i.deliveryMode || 'Not specified';
-  return card('The invitation', `<div class="invitation-copy"><p>${esc(i.objective || i.summary || '')}</p>${i.description ? `<p>${esc(i.description)}</p>` : ''}</div><dl class="inv-facts">${fact('nodes','Topic',i.topic || 'Not specified')}${fact('calendar','Dates',`${fmtDate(i.start)} – ${fmtDate(i.end)}`,i.timezone || '')}${fact('people','Audience',i.audience || 'Not specified',`Ages ${i.minAge ?? 0}–${i.maxAge || 'any'}`)}${fact('mountain','Modes',mode,i.venue || '')}${fact('globe','Eligible area',area)}${fact('form','Applications',`${fmtDate(i.registrationOpen)} – ${fmtDate(i.registrationClose)}`,sum.registration)}${fact('ticket','Cost',i.cost?.type === 'Paid' ? `${i.cost.price} ${i.cost.currency} · simulated` : 'Free')}</dl>`, {eyebrow:'PUBLIC DETAILS'});
+  return card('The invitation', `<div class="invitation-copy"><p>${esc(i.objective || i.summary || '')}</p>${i.description ? `<p>${esc(i.description)}</p>` : ''}</div><dl class="inv-facts">${fact('nodes','Topic',i.topic || 'Not specified')}${fact('calendar','Dates',`${fmtDate(i.start)} – ${fmtDate(i.end)}`,i.timezone || '')}${fact('people','Audience',i.audience || 'Not specified',`Ages ${i.minAge ?? 0}–${i.maxAge || 'any'}`)}${fact('mountain','Initiative Delivery Mode',i.admissionLive ? deliveryLabel(i.deliveryMode) : mode,i.admissionLive ? '' : i.venue || '')}${fact('globe','Eligible area',area)}${fact('form','Applications',`${fmtDate(i.registrationOpen)} – ${fmtDate(i.registrationClose)}`,sum.registration)}${fact('ticket','Cost',i.cost?.type === 'Paid' ? `${i.cost.price} ${i.cost.currency} · simulated` : 'Free')}</dl>`, {eyebrow:'PUBLIC DETAILS'});
 }
 
 function rulesCard(i) {

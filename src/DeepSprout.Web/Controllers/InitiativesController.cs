@@ -56,7 +56,7 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         if (!await allowed.AnyAsync(ct)) return NotFound();
         var rows = await WithOwnerAndRevision().Where(row => allowed.Any(org => org.Id == row.Owner.Id))
             .OrderByDescending(row => row.Initiative.Id).ToListAsync(ct);
-        return Ok(rows.Select(OwnerView));
+        return Ok(rows.Select(row => OwnerView(row)));
     }
 
     [HttpGet("owned/{id:guid}")]
@@ -82,7 +82,16 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
                                  actor = person == null ? null : person.DisplayName }).ToListAsync(ct);
         var versions = await revisions.OrderByDescending(item => item.RevisionNo)
             .Select(item => new { item.RevisionNo, item.ChangeKind, item.ChangeReason, item.PublishedAtUtc }).ToListAsync(ct);
-        return Ok(new { initiative = OwnerView(row), history, versions });
+        var draft = InitiativeTerms.Read(row.Revision?.PublishedSnapshotJson ?? row.Initiative.DraftJson);
+        if (draft is not null && !revision.HasValue)
+        {
+            draft = InitiativeBuilderSessions.Hydrate(draft, await BuilderSessions(row.Initiative.Id, ct));
+        }
+        var activities = revision.HasValue ? [] : await LinkedActivities(row, owner: true, ct);
+        var sessions = revision.HasValue ? [] : await InitiativeSessions.Rows(db).AsNoTracking()
+            .Where(session => session.InitiativeId == row.Initiative.Id).OrderBy(session => session.StartsAtUtc)
+            .Select(session => new SessionListItem(session.PublicId, session.Title, session.Status)).ToListAsync(ct);
+        return Ok(new { initiative = OwnerView(row, draft), history, versions, activities, sessions });
     }
 
     [HttpPut("owned/{id:guid}/draft")]
@@ -92,7 +101,6 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
         if (id == Guid.Empty || input.Stage is < 0 or > 5) return BadRequest("Choose a valid draft and builder stage.");
         if (input.Draft.DraftError() is { } error) return BadRequest(error);
-        var json = JsonSerializer.Serialize(input.Draft, Json);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var org = await InstitutionAccess.VerifiedInstitutions(db, actor).SingleOrDefaultAsync(x => x.PublicId == institution, ct);
         if (org is null) return NotFound();
@@ -104,9 +112,6 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         {
             if (row.InstitutionId != org.Id) return NotFound();
             if (row.Status != "Draft") return Conflict("Only drafts can be saved in the builder.");
-            if (row.DraftJson == json && row.DraftLastSavedStage == input.Stage)
-                return Ok(OwnerView(new InitiativeView { Initiative = row, Owner = org }));
-            if (input.Version != Version(row)) return Conflict("This draft changed. Reopen it before saving.");
         }
         else
         {
@@ -115,6 +120,15 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
             db.Add(row);
         }
         var now = PersonalRecords.Now(clock);
+        if (isNew) await db.SaveChangesAsync(ct);
+        var (draft, sessionError) = await InitiativeBuilderSessions.Save(db, row, input.Draft,
+            InitiativeTerms.Read(row.DraftJson), now, actor, false, null, null, ct);
+        if (sessionError is not null) return BadRequest(sessionError);
+        var json = JsonSerializer.Serialize(draft, Json);
+        var same = !isNew && row.DraftJson == json && row.DraftLastSavedStage == input.Stage && !db.ChangeTracker.HasChanges();
+        if (same) return Ok(OwnerView(new InitiativeView { Initiative = row, Owner = org },
+            InitiativeBuilderSessions.Hydrate(draft, await BuilderSessions(row.Id, ct))));
+        if (!isNew && input.Version != Version(row)) return Conflict("This draft changed. Reopen it before saving.");
         row.DraftJson = json;
         row.DraftLastSavedStage = (byte)input.Stage;
         row.DraftUpdatedAtUtc = now;
@@ -122,7 +136,8 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         AddAudit(row, actor, isNew ? "DraftCreated" : "DraftSaved", isNew ? null : "Draft", null, now);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return Ok(OwnerView(new InitiativeView { Initiative = row, Owner = org }));
+        return Ok(OwnerView(new InitiativeView { Initiative = row, Owner = org },
+            InitiativeBuilderSessions.Hydrate(draft, await BuilderSessions(row.Id, ct))));
     }
 
     [HttpPost("owned/{id:guid}/publish")]
@@ -145,20 +160,16 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         var revising = update is not null;
         if (!revising && row.Status == "Published" && current?.RevisionNo == 1) return Ok(OwnerView(owned));
         if (Version(row) != version) return Conflict("This Initiative changed. Reopen it before publishing.");
-        if (revising ? row.Status != "Published" || current is null : row.Status != "Draft")
+        if (revising ? row.Status is not ("Published" or "RegistrationClosed") || current is null : row.Status != "Draft")
             return Conflict("This Initiative cannot be published in its current state.");
         if (revising && (string.IsNullOrWhiteSpace(reason) || reason.Length > 800))
             return BadRequest("Give a reason for the published update, up to 800 characters.");
-        if (revising && await HasActiveParticipants(row.Id, ct))
-            return Conflict("Published updates for Initiatives with active participation require the participation workflow.");
         var draft = update ?? InitiativeTerms.Read(row.DraftJson);
         if (draft is null) return BadRequest("Save the builder details before publishing.");
         if ((draft.DraftError() ?? draft.PublicationError()) is { } error) return BadRequest(error);
 
         var now = PersonalRecords.Now(clock);
         var number = (current?.RevisionNo ?? 0) + 1;
-        var snapshot = JsonSerializer.Serialize(draft, Json);
-        if (current?.PublishedSnapshotJson == snapshot) return BadRequest("Change at least one field before publishing an update.");
         DateTime starts, ends;
         DateTime? opens, closes;
         try
@@ -172,13 +183,50 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         {
             return BadRequest("The selected dates cannot be represented in this time zone.");
         }
+        var mode = InitiativeSessions.Mode(draft.DeliveryMode)!;
+        var existingSessions = await InitiativeSessions.Rows(db).Where(session => session.InitiativeId == row.Id &&
+            session.Status != "Cancelled").ToListAsync(ct);
+        if (existingSessions.Any(session => !InitiativeSessions.FitsInitiative(mode, session.Mode)))
+            return Conflict("Existing sessions are incompatible with the proposed Initiative Delivery Mode. Review them in Sessions & Workshops.");
+        if (revising && existingSessions.Any(session => session.DraftScheduleJson == null &&
+            (session.StartsAtUtc < starts || session.EndsAtUtc > ends)))
+            return Conflict("The revised Initiative dates must include its existing sessions.");
+        var currentDraft = InitiativeTerms.Read(current?.PublishedSnapshotJson);
+        var policyChanged = revising && (currentDraft?.LinkPolicy ?? "24h") != (draft.LinkPolicy ?? "24h");
+        if (revising && await HasActiveParticipants(row.Id, ct))
+        {
+            // Admissions keep their original revision. Keep the eligibility and capacity terms
+            // stable while existing participants are using them.
+            if (currentDraft is null || starts != current!.StartsAtUtc || ends != current.EndsAtUtc ||
+                opens != current.ApplicationOpensAtUtc || closes != current.ApplicationClosesAtUtc ||
+                draft.Capacity != current.Capacity || draft.Policies!.Waitlist != current.WaitlistEnabled ||
+                draft.MinAge != currentDraft.MinAge || draft.MaxAge != currentDraft.MaxAge ||
+                !SameText(draft.Audience, currentDraft.Audience) || !SameText(draft.Consent, currentDraft.Consent) ||
+                !SameText(draft.Requirements, currentDraft.Requirements) || !SameText(draft.Country, currentDraft.Country) ||
+                !SameText(draft.CountryOther, currentDraft.CountryOther) ||
+                !SameText(draft.Policies.Completion, currentDraft.Policies?.Completion))
+                return Conflict("The existing admissions require their current dates, eligibility, capacity and completion terms.");
+        }
+        var (canonical, sessionError) = await InitiativeBuilderSessions.Save(db, row, draft,
+            InitiativeTerms.Read(current?.PublishedSnapshotJson), now, actor, true, starts, ends, ct);
+        if (sessionError is not null) return BadRequest(sessionError);
+        var activityIds = canonical.Components!.Where(card => card is { Type: "Outdoor Activity", Planned: false, Publish: true } &&
+                Guid.TryParse(card.ResourceId, out _))
+            .Select(card => Guid.Parse(card!.ResourceId!)).Distinct().ToArray();
+        var activities = await db.Set<Experience>().Where(activity => activityIds.Contains(activity.PublicId) &&
+            activity.OrganizationId == row.InstitutionId && (activity.InitiativeId == null || activity.InitiativeId == row.Id) &&
+            activity.Status == "Published").ToListAsync(ct);
+        if (activities.Count != activityIds.Length) return BadRequest("Choose published Outdoor Activities owned by this Institution.");
+        foreach (var activity in activities) activity.InitiativeId = row.Id;
+        var snapshot = JsonSerializer.Serialize(canonical with { Venue = null, Address = null, MapCenter = null }, Json);
+        if (current?.PublishedSnapshotJson == snapshot) return BadRequest("Change at least one field before publishing an update.");
         var revision = new InitiativeRevision
         {
             InitiativeId = row.Id, RevisionNo = number,
             ChangeKind = !revising ? "Publish" : starts != current!.StartsAtUtc || ends != current.EndsAtUtc ? "Reschedule" : "TermsUpdate",
             ChangeReason = reason, Title = draft.Title!.Trim(), Summary = draft.Summary!.Trim(), TopicCode = draft.Topic!.Trim(),
             OperatingMode = draft.OperatingMode == "awareness" ? "Awareness" : "Structured",
-            ParticipationMode = draft.DeliveryMode == "In-person" ? "InPerson" : draft.DeliveryMode!,
+            ParticipationMode = mode,
             AudienceCode = draft.Audience!.Trim(), CoverageCode = !string.IsNullOrWhiteSpace(draft.Coverage)
                 ? draft.Coverage : draft.Country == "Other" ? draft.CountryOther : draft.Country,
             Capacity = (short)draft.Capacity!.Value, WaitlistEnabled = draft.Policies!.Waitlist,
@@ -192,11 +240,21 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         await db.SaveChangesAsync(ct);
         var before = row.Status;
         row.CurrentRevisionId = revision.Id;
-        row.Status = "Published";
+        if (!revising) row.Status = "Published";
         row.FirstPublishedAtUtc ??= now;
         row.DraftJson = null;
         row.DraftLastSavedStage = null;
         AddAudit(row, actor, revising ? revision.ChangeKind : "Published", before, reason, now);
+        if (policyChanged)
+            foreach (var session in existingSessions.Where(session => session.Status == "Published" && session.EndsAtUtc > now))
+            {
+                await OperationalNotifications.ObsoleteSessionSchedule(db, session.Id, ct);
+                var registrations = await db.SessionRegistration.AsNoTracking().Where(registration =>
+                    registration.SessionId == session.Id && registration.Status == "Confirmed").ToListAsync(ct);
+                foreach (var registration in registrations)
+                    OperationalNotifications.ScheduleSession(db, session, revision, registration, now, confirmation: false,
+                        releaseChanged: InitiativeSessions.ReleaseAt(session, current!, registration.RegisteredAtUtc) > now);
+            }
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Ok(OwnerView(owned with { Revision = revision }));
@@ -256,7 +314,7 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
     {
         var now = PersonalRecords.Now(clock);
         var row = await PublicRows(now).SingleOrDefaultAsync(item => item.Initiative.PublicId == id, ct);
-        if (row is not null) return Ok(ExploreView(row, now));
+        if (row is not null) return Ok(ExploreView(row, now, activities: await LinkedActivities(row, owner: false, ct)));
         if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
         var history = await (from app in db.Set<InitiativeApplication>().AsNoTracking()
                              join initiative in db.Set<Initiative>().AsNoTracking() on app.InitiativeId equals initiative.Id
@@ -299,7 +357,23 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         });
 
     private static string Version(Initiative row) => Convert.ToBase64String(row.RowVersion);
-    private object OwnerView(InitiativeView row)
+    private static bool SameText(string? first, string? second) => (first?.Trim() ?? "") == (second?.Trim() ?? "");
+
+    private Task<Dictionary<Guid, Session>> BuilderSessions(long initiativeId, CancellationToken ct) =>
+        InitiativeSessions.Rows(db).AsNoTracking().Where(session => session.InitiativeId == initiativeId)
+            .ToDictionaryAsync(session => session.PublicId, ct);
+
+    private sealed record LinkedActivity(Guid Id, string Title, string Status);
+    private sealed record SessionListItem(Guid Id, string Title, string Status);
+
+    private Task<List<LinkedActivity>> LinkedActivities(InitiativeView row, bool owner, CancellationToken ct) =>
+        (from activity in db.Set<Experience>().AsNoTracking()
+         join terms in db.Set<ExperienceRevision>() on activity.CurrentRevisionId equals (long?)terms.Id
+         where activity.InitiativeId == row.Initiative.Id && activity.OrganizationId == row.Owner.Id &&
+             (owner || activity.Status == "Published")
+         orderby terms.StartsAtUtc
+         select new LinkedActivity(activity.PublicId, terms.Title, activity.Status)).ToListAsync(ct);
+    private object OwnerView(InitiativeView row, InitiativeDraft? draft = null)
     {
         var now = PersonalRecords.Now(clock);
         return new
@@ -311,7 +385,7 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
             title = row.Revision?.Title, registration = Registration(row, now),
             row.Accepted, row.Suspended, row.Pending, row.Queued,
             discoverable = (row.Initiative.Status is "Published" or "RegistrationClosed") && row.Revision?.EndsAtUtc > now,
-            draft = InitiativeTerms.Read(row.Revision?.PublishedSnapshotJson ?? row.Initiative.DraftJson)
+            draft = draft ?? InitiativeTerms.Read(row.Revision?.PublishedSnapshotJson ?? row.Initiative.DraftJson)
         };
     }
 
@@ -323,7 +397,7 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         return row.Revision.ApplicationOpensAtUtc > now ? "Upcoming" : "InWindow";
     }
 
-    private static object ExploreView(InitiativeView row, DateTime now, bool historical = false)
+    private static object ExploreView(InitiativeView row, DateTime now, bool historical = false, List<LinkedActivity>? activities = null)
     {
         var revision = row.Revision!;
         var draft = InitiativeTerms.Read(revision.PublishedSnapshotJson);
@@ -331,7 +405,7 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         return new
         {
             id = row.Initiative.PublicId, institutionId = row.Owner.PublicId, organizer = row.Owner.Name,
-            city = row.Owner.HeadquartersCity, row.Initiative.Status, revision.RevisionNo,
+            city = revision.CoverageCode, row.Initiative.Status, revision.RevisionNo,
             revision.Title, revision.Summary, topic = revision.TopicCode, revision.ParticipationMode,
             revision.Capacity, seatsLeft = historical ? (int?)null : Math.Max(0, revision.Capacity - row.Accepted - row.Suspended),
             revision.WaitlistEnabled, applicationFormAvailable = revision.RegistrationFormVersionId == null &&
@@ -343,11 +417,12 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
                 ? LocalDate(revision.ApplicationOpensAtUtc.Value, revision.TimeZoneId) : null,
             registrationClose = revision.ApplicationClosesAtUtc.HasValue
                 ? LocalDate(revision.ApplicationClosesAtUtc.Value, revision.TimeZoneId, endOfDay: true) : null,
-            registration, historical, draft?.Venue, draft?.MinAge, draft?.MaxAge, draft?.Requirements, draft?.Country,
+            registration, historical, activities, draft?.MinAge, draft?.MaxAge, draft?.Requirements, draft?.Country,
             draft?.CountryOther, draft?.Objective, draft?.Description, draft?.Consent, draft?.Withdrawal,
             cover = draft?.DraftError() is null ? draft?.Cover : null,
             completion = draft?.Policies?.Completion,
-            components = draft?.Components?.Where(item => item is { Planned: false, Publish: true })
+            components = draft?.Components?.Where(item => item is { Planned: false, Publish: true } &&
+                item.Type is not ("Session" or "Outdoor Activity"))
                 .Select(item => new { item!.Title, item.Type, item.Description, item.Date, item.Time, item.EndTime, item.Format })
         };
     }

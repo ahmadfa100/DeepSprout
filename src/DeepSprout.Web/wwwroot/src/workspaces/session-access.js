@@ -20,9 +20,16 @@ export function meetingPlatform(value) {
 /** A safe HTTPS Google Meet, Zoom or Microsoft Teams link, or ''. */
 export function meetingUrl(value) {
   try {
-    const url = new URL(String(value || '').trim());
-    if (url.protocol !== 'https:' || !meetingPlatform(url.href)) return '';
-    return url.href;
+    const input = String(value || '').trim(), url = new URL(input);
+    if (input.length > 2000 || /[\s\\\u0000-\u001f\u007f]/.test(input) || url.protocol !== 'https:' ||
+        url.username || url.password || url.port || input.includes('#')) return '';
+    const path = decodeURIComponent(url.pathname), host = url.hostname;
+    if (host === 'meet.google.com' && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?$/.test(path)) return url.href;
+    if (['teams.microsoft.com','teams.live.com'].includes(host) &&
+        /^\/(?:l\/meetup-join\/19:[A-Za-z0-9_-]+@thread\.(?:skype|v2)\/0|meet\/\d{8,24})\/?$/.test(path)) return url.href;
+    if (hostMatches(host,'zoom.us') && /^\/(?:(?:j|wc\/join)\/\d{9,11}|my\/[A-Za-z][A-Za-z0-9._-]{4,63})\/?$/.test(path))
+      return url.href;
+    return '';
   } catch { return ''; }
 }
 

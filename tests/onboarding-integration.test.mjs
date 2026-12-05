@@ -53,8 +53,8 @@ function startTestHost(url, shieldVerification = false, externalWording = false,
       Jwt__SigningKey: signingKey, Shield__DisposableVerification: String(shieldVerification),
       Guidance__ExternalWordingEnabled: String(externalWording),
       Gemini__ApiKey: '', Gemini__DemoSubject: '',
-      InstitutionEvidence__Directory: keys+'-institution-evidence', InstitutionEvidence__ClamScanPath: '',
-      Smtp__Host: '', ...extra
+      AssignmentFiles__Directory: keys+'-assignment-files', InstitutionEvidence__Directory: keys+'-institution-evidence', InstitutionEvidence__ClamScanPath: '',
+      Smtp__Host: '', WorkflowNotifications__Enabled: 'false', ...extra
     }
   });
 }
@@ -103,6 +103,7 @@ after(async () => {
       for (const file of await readdir(keys)) await unlink(join(keys, file));
       await rmdir(keys);
       await rm(keys+'-institution-evidence',{recursive:true,force:true});
+      await rm(keys+'-assignment-files',{recursive:true,force:true});
     }
   }
 });
@@ -488,7 +489,8 @@ test('Partner registration verifies one Identity through a real SMTP exchange wi
         else if (/^MAIL FROM:/i.test(line)) socket.write('250 sender OK\r\n');
         else if (/^RCPT TO:/i.test(line)) {
           recipient=line;
-          socket.write(rejectDelivery ? '550 delivery unavailable\r\n' : '250 recipient OK\r\n');
+          socket.write(typeof rejectDelivery === 'string' ? rejectDelivery+'\r\n' :
+            rejectDelivery ? '550 delivery unavailable\r\n' : '250 recipient OK\r\n');
         } else if (line==='DATA') {data=[];socket.write('354 end data with a dot\r\n');}
         else if (line==='QUIT') socket.end('221 bye\r\n');
         else socket.write('250 OK\r\n');
@@ -501,11 +503,13 @@ test('Partner registration verifies one Identity through a real SMTP exchange wi
   try {
     await run('dotnet',['build','tests/DeepSprout.EvidenceScannerFixture','--output',scannerOutput,'--nologo'],
       {cwd:root,timeout:30_000});
-    smtpHost=startTestHost(base,false,false,{Smtp__Host:'127.0.0.1',Smtp__Port:String(smtp.address().port),
+    const smtpSettings={Smtp__Host:'127.0.0.1',Smtp__Port:String(smtp.address().port),
       Smtp__Security:'Loopback',Smtp__SenderEmail:'verification@example.test',Smtp__PublicOrigin:base,
       // Blank any developer SMTP credentials from User Secrets; the loopback sink is unauthenticated.
       Smtp__Username:'',Smtp__Password:'',
-      EmailVerification__TokenLifetimeSeconds:'8',InstitutionEvidence__ClamScanPath:scanner});
+      WorkflowNotifications__Enabled:'true',
+      EmailVerification__TokenLifetimeSeconds:'8',InstitutionEvidence__ClamScanPath:scanner};
+    smtpHost=startTestHost(base,false,false,smtpSettings);
     for (const stream of [smtpHost.stdout,smtpHost.stderr]) stream.on('data',chunk=>{diagnostics+=chunk.toString();});
     for(let attempts=0; attempts<80; attempts++){
       if((await fetch(base+register).catch(()=>null))?.ok) break;
@@ -669,6 +673,73 @@ test('Partner registration verifies one Identity through a real SMTP exchange wi
     const unavailable=session();
     assert.equal(await unavailable.signIn('phase8-mail-unconfigured',true,{Partner:'true'}),'/partner/application');
     assert.match(await (await unavailable.request('/account/verify-email')).text(),/delivery is currently unavailable/);
+
+    const f = await workFixture('workflow-smtp');
+    await confirmStaffTestEmail([f.names[4]]);
+    const id = randomUUID(), organizer = sessionsFor(f.initiative)+'/'+id;
+    const planned = await saved(await command(f.rep,f.repToken,organizer,sessionDraft({publish:true}),'PUT'));
+    rejectDelivery='451 temporary SMTP failure';
+    await saved(await command(f.student,f.studentToken,sessionApi+'/'+id+'/register',
+      {mode:'Online',consent:true,requestId:randomUUID(),version:planned.version}));
+    const eventFilter = `WHERE EventType='Workflow.SessionConfirmed' AND
+      JSON_VALUE(PayloadJson,'$.id')=(SELECT Id FROM session.Session WHERE PublicId='${id}')`;
+    const readStatus = () => sql(`SELECT CONCAT(Status,':',Attempts,':',IIF(DeliveredAtUtc IS NULL,0,1))
+      FROM ops.OutboxMessage ${eventFilter};`);
+    const awaitStatus = async expected => {
+      for (let attempt=0; attempt<45; attempt++) {
+        if (await readStatus() === expected) return;
+        await delay(500);
+      }
+      assert.equal(await readStatus(),expected);
+    };
+    await awaitStatus('Pending:1:0');
+    assert.equal(messages.filter(mail=>mail.recipient.toLowerCase().includes(f.names[4])).length,0);
+    const exited=once(smtpHost,'exit');
+    smtpHost.kill();
+    await exited;
+    await sql(`UPDATE ops.OutboxMessage SET NextAttemptAtUtc=DATEADD(minute,-1,SYSUTCDATETIME()) ${eventFilter};`);
+    rejectDelivery=false;
+    smtpHost=startTestHost(base,false,false,smtpSettings);
+    for (const stream of [smtpHost.stdout,smtpHost.stderr]) stream.on('data',()=>{});
+    await awaitStatus('Delivered:2:1');
+    const delivered=messages.filter(mail=>mail.recipient.toLowerCase().includes(f.names[4]));
+    assert.equal(delivered.length,1);
+    assert.match(delivered[0].body,/DeepSprout/);
+    assert.doesNotMatch(delivered[0].body,/meet\.google\.com/);
+    assert.equal(await sql(`SELECT COUNT(*) FROM ops.Notification n JOIN ops.OutboxMessage o
+      ON n.EmailOutboxMessageId=o.Id ${eventFilter.replace('WHERE ','WHERE o.')};`),'1');
+
+    await sql(`UPDATE institution.InitiativeRevision SET StartsAtUtc=DATEADD(day,-1,SYSUTCDATETIME())
+      WHERE Id=(SELECT CurrentRevisionId FROM institution.Initiative WHERE PublicId='${f.initiative}');`);
+    const scheduled = async (minutes,title) => {
+      const sessionId=randomUUID(), starts=Date.now()+minutes*60_000+9000;
+      const local = epoch=>new Date(epoch).toISOString().slice(0,-1);
+      const path = sessionsFor(f.initiative)+'/'+sessionId;
+      const plan = await saved(await command(f.rep,f.repToken,path,sessionDraft({title,timeZoneId:'UTC',
+        startsAt:local(starts),endsAt:local(starts+60*60_000),publish:true}),'PUT'));
+      await saved(await command(f.student,f.studentToken,sessionApi+'/'+sessionId+'/register',
+        {mode:'Online',consent:true,requestId:randomUUID(),version:plan.version}));
+      return {sessionId,path,plan};
+    };
+    const tomorrow = await scheduled(24*60,'Tomorrow meeting');
+    const soon = await scheduled(15,'Soon meeting');
+    const cancelled = await scheduled(15,'Cancelled reminder');
+    await saved(await command(f.rep,f.repToken,cancelled.path+'/cancel',{version:cancelled.plan.version,reason:'Organizer cancelled'}));
+    const notices = item => sql(`SELECT CONCAT(EventType,':',Status) FROM ops.OutboxMessage
+      WHERE JSON_VALUE(PayloadJson,'$.resource')='session.Session' AND
+        JSON_VALUE(PayloadJson,'$.id')=(SELECT Id FROM session.Session WHERE PublicId='${item.sessionId}') ORDER BY Id;`);
+    for (let attempt=0; attempt<45; attempt++) {
+      if ((await notices(tomorrow)).includes('SessionDayLinkAvailable:Delivered') &&
+          (await notices(soon)).includes('SessionSoonReminder:Delivered')) break;
+      await delay(500);
+    }
+    const tomorrowNotices = await notices(tomorrow);
+    assert.match(tomorrowNotices,/SessionDayLinkAvailable:Delivered/);
+    assert.doesNotMatch(tomorrowNotices,/Workflow\.SessionLinkAvailable:|Workflow\.SessionDayReminder:/);
+    assert.match(await notices(soon),/SessionSoonReminder:Delivered/);
+    const cancellation = await notices(cancelled);
+    assert.match(cancellation,/SessionSoonReminder:DeadLetter/);
+    assert.doesNotMatch(cancellation,/SessionSoonReminder:Delivered/);
   } finally {
     for (const socket of sockets) socket.destroy();
     await new Promise(resolve=>smtp.close(resolve));
@@ -1462,7 +1533,7 @@ function initiativeDraft(title) {
     platform:'Google Meet',timezone:'Europe/London',capacity:30,start,end,registrationOpen:futureDate(2),
     registrationClose:start,policies:{completion:'Attend the workshop.',waitlist:true,offerHours:24},
     components:[{id:'session-one',type:'Session',title:'Study session',format:'Online',date:start,time:'16:00',
-      endTime:'17:00',meeting:'https://example.test/private-only'}]};
+      endTime:'17:00',planned:true,meeting:'https://meet.google.com/qaz-wsxe-dcr'}]};
 }
 
 test('Initiative drafts, tenant authorization, versioned publication and lifecycle use V5 SQL', async () => {
@@ -1497,7 +1568,7 @@ test('Initiative drafts, tenant authorization, versioned publication and lifecyc
   await fresh.signIn('initiative-sql-rep',false);
   const reopened=await saved(await fresh.request(path));
   assert.equal(reopened.initiative.stage,5);
-  assert.equal(reopened.initiative.draft.components[0].meeting,'https://example.test/private-only');
+  assert.equal(reopened.initiative.draft.components[0].meeting,'https://meet.google.com/qaz-wsxe-dcr');
   assert.ok((await saved(await fresh.request(ownerApi+'?institution='+north))).some(row=>row.id===id));
   for (const status of ['Applied','Closed','Suspended']) {
     await sql(`UPDATE org.Organization SET Status='${status}' WHERE Name='initiative-sql North'`);
@@ -1515,7 +1586,8 @@ test('Initiative drafts, tenant authorization, versioned publication and lifecyc
   assert.equal(publicDetail.end,draft.end);
   assert.equal(publicDetail.registrationClose,draft.registrationClose);
   assert.equal(publicDetail.registration,'Upcoming');
-  assert.equal(publicDetail.components[0].meeting,undefined);
+  assert.equal(publicDetail.components.length,0);
+  assert.doesNotMatch(JSON.stringify(publicDetail),/meet\.google\.com/);
   await sql(`UPDATE institution.Initiative SET Status='Suspended' WHERE PublicId='${id}'`);
   assert.equal((await individual.request(exploreApi+'/'+id)).status,404);
   assert.ok(!(await saved(await individual.request(exploreApi))).some(row=>row.id===id));
@@ -1583,9 +1655,17 @@ test('Initiative builder resumes in SQL and separate regular Explore browser sho
     await discover.locator('#ex-count').filter({hasText:/listing/}).waitFor();
     assert.equal(await discover.locator('[data-open="'+id+'"]').count(),0);
     await form.locator('[name=audience]').fill(fields.audience);
-    await form.getByLabel('Meeting platform',{exact:true}).click();
-    await form.getByRole('button',{name:'Google Meet',exact:true}).click();
+    await form.getByLabel('When should participants receive the meeting link?',{exact:true}).waitFor();
     await advance('Initiative components');
+    await form.locator('[data-type=Session]').click();
+    const sessionCard = form.locator('.builder-component-card').filter({hasText:'New Session'});
+    await sessionCard.getByRole('button',{name:'Add info'}).click();
+    await sessionCard.locator('[name=title-0]').fill('Built from the Initiative');
+    await sessionCard.locator('[name=date-0]').fill(futureDate(9));
+    await sessionCard.locator('[name=time-0]').fill('15:00');
+    await sessionCard.locator('[name=endTime-0]').fill('16:00');
+    await sessionCard.getByLabel('Paste meeting link').fill('https://meet.google.com/qaz-wsxe-dcr');
+    await sessionCard.locator('[name=ready-0]').check();
     await form.getByRole('button',{name:/Structured Group Activity/}).click();
     await form.locator('.builder-component-card').filter({hasText:'New Structured Group Activity'}).waitFor();
     await advance('Staff & groups');
@@ -1608,6 +1688,7 @@ test('Initiative builder resumes in SQL and separate regular Explore browser sho
     await listing.getByText('Organized by initiative-browser North').waitFor();
     await listing.getByRole('button',{name:'View '+fields.title}).click();
     await discover.locator('[data-sql-initiative="'+id+'"]').getByText(fields.objective).waitFor();
+    await discover.locator('[data-sql-initiative="'+id+'"]').getByText('Built from the Initiative',{exact:true}).waitFor();
     await discover.getByRole('dialog').getByRole('button',{name:'Apply to join'}).waitFor();
     await discover.reload();
     await discover.locator('[data-sql-initiative="'+id+'"]').waitFor();
@@ -2336,7 +2417,7 @@ async function workFixture(prefix) {
   const [rep,other,coach,supervisor,student,peer,otherCoach] = accounts;
   const [repToken,otherToken,coachToken,superToken,studentToken,peerToken,otherCoachToken] = await Promise.all(accounts.map(communityToken));
   const {north,south} = await seedInitiativeOwners(prefix);
-  const initiative = await admissionDraft(rep,repToken,north,'Initiative work');
+  const initiative = await admissionDraft(rep,repToken,north,'Initiative work',{deliveryMode:'Hybrid'});
   const foreign = await admissionDraft(other,otherToken,south,'Foreign Institution work');
   const coachId = await groupStaff(rep,repToken,coach,coachToken,names[2],initiative,'Coach');
   await groupStaff(rep,repToken,supervisor,superToken,names[3],initiative,'Supervisor');
@@ -2392,7 +2473,7 @@ test('SQL Initiative assignments preserve versions, attempts, decision privacy, 
   assert.equal((await command(supervisor,f.superToken,view,{attemptNo:2,decision:'Approved'})).status,404);
   const approvals = await Promise.all([reviewed(2,'Approved','Good revision.'),reviewed(2,'Approved','Duplicate')]);
   assert.deepEqual(approvals.map(result=>result.status).sort(),[200,409]);
-  const reviews = (await inbox(student)).items.filter(row=>row.title==='Assignment reviewed');
+  const reviews = (await inbox(student)).items.filter(row=>['Assignment reviewed','Assignment revision requested'].includes(row.title));
   assert.equal(reviews.length,2);
   assert.doesNotMatch(JSON.stringify(reviews),/Restricted review note|Good revision/);
   assert.match((await noticeDetail(student,reviews[0].id)).link,new RegExp(`student/tasks/${id}\\?initiative=`));
@@ -2429,6 +2510,102 @@ test('SQL Initiative assignments preserve versions, attempts, decision privacy, 
   assert.equal((await coach.request(coachWork(initiative))).status,404);
   assert.equal((await groupPut(coach,f.coachToken,coachWork(initiative)+'/'+randomUUID(),draftWork(groupId))).status,404);
   assert.equal((await command(coach,f.coachToken,rejection,{attemptNo:1,decision:'Approved'})).status,404);
+});
+
+test('SQL Initiative assignments preserve secure digital attempts and a separate Coach physical receipt', async () => {
+  const f = await workFixture('submission-methods');
+  const id = randomUUID();
+  const task = draftWork(f.groupId,{studentApplicationIds:[f.admission.id],submission:{
+    methods:['Written','File','Image','Link','Physical'],deliveryInstructions:'Hand in the model.',
+    deliveryLocation:'Science room',deliveryRecipient:'Your assigned Coach'}});
+  await saved(await groupPut(f.coach,f.coachToken,coachWork(f.initiative)+'/'+id,task));
+  const assignment = (await saved(await f.coach.request(coachWork(f.initiative)))).assignments.find(row=>row.id === id);
+  const path = reviewWork(f.initiative,id,assignment.recipients[0].recipientId);
+  const mine = () => f.student.request(workApi+'/mine?id='+id).then(saved).then(rows=>rows[0]);
+  const send = (method,body,attempt) => command(f.student,f.studentToken,studentWork(f.initiative,id,'submit'),
+    {method,body,revisionNo:1,expectedAttemptNo:attempt});
+  const upload = (method,name,type,content,attempt) => {
+    const form = new FormData();
+    form.append('method',method);
+    form.append('revisionNo','1');
+    form.append('expectedAttemptNo',String(attempt));
+    form.append('attachments',new Blob([content],{type}),name);
+    return f.student.request(studentWork(f.initiative,id,'attachments'),{method:'POST',
+      headers:{RequestVerificationToken:f.studentToken},body:form});
+  };
+  const revise = attemptNo => command(f.coach,f.coachToken,path,{attemptNo,decision:'NeedsRevision',feedback:'More detail, please.'});
+  assert.equal((await upload('File','program.exe','application/octet-stream','MZ',0)).status,400);
+  assert.equal((await upload('Image','photo.png','image/png','Invalid contents',0)).status,400);
+  assert.equal((await upload('File','large.txt','text/plain',new Uint8Array(5*1024*1024+1),0)).status,400);
+  assert.equal((await saved(await upload('File','notes.txt','text/plain','Study notes',0))).lastAttemptNo,1);
+  assert.equal((await saved(await upload('File','notes.txt','text/plain','Study notes',0))).lastAttemptNo,1);
+  const attachment = (await mine()).attempts[0].files[0];
+  assert.equal(await (await f.student.request(attachment.url)).text(),'Study notes');
+  assert.equal((await f.peer.request(attachment.url)).status,404);
+  assert.equal((await f.otherCoach.request(attachment.url)).status,404);
+  assert.equal((await f.supervisor.request(attachment.url)).status,200);
+  await saved(await revise(1));
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2JkAAAAASUVORK5CYII=','base64');
+  await saved(await upload('Image','model.png','image/png',png,1));
+  assert.equal((await f.student.request((await mine()).attempts[1].files[0].url+'?preview=true')).headers.get('content-type'),'image/png');
+  await saved(await revise(2));
+  assert.equal((await send('Link','javascript:alert(1)',2)).status,400);
+  await saved(await send('Link','https://example.test/coursework',2));
+  await saved(await revise(3));
+  await saved(await send('Physical','Delivered at the end of class.',3));
+  const receipt = (account,token) => command(account,token,path+'/receipt',{attemptNo:4,notes:'Received the model.'});
+  assert.equal((await saved(await f.coach.request(path))).canConfirmReceipt,true);
+  assert.equal((await command(f.coach,f.coachToken,path,{attemptNo:4,decision:'Approved'})).status,409);
+  assert.equal((await receipt(f.student,f.studentToken)).status,404);
+  assert.equal((await receipt(f.supervisor,f.superToken)).status,404);
+  await saved(await receipt(f.coach,f.coachToken));
+  assert.equal((await mine()).status,'Submitted');
+  await saved(await command(f.coach,f.coachToken,path,{attemptNo:4,decision:'Approved'}));
+  const final = await mine();
+  assert.equal(final.status,'Approved');
+  assert.deepEqual(final.attempts.map(row=>row.method),['File','Image','Link','Physical']);
+  assert.equal(final.attempts[3].receivedBy,f.names[2]);
+  assert.equal(final.attempts[0].files[0].id,attachment.id);
+  assert.deepEqual(await saved(await f.student.request('/api/initiative-attendance/mine?initiative='+f.initiative)),[]);
+});
+
+test('Initiative assignments use the same submission and physical receipt in Student, Individual and Coach browsers', async () => {
+  const f = await workFixture('assignment-browser');
+  await finishSetup(f.student);
+  const id = randomUUID(), title = 'Class model handover';
+  await saved(await groupPut(f.coach,f.coachToken,coachWork(f.initiative)+'/'+id,draftWork(f.groupId,{
+    title,studentApplicationIds:[f.admission.id],submission:{methods:['Written','Physical'],deliveryInstructions:'Bring the model.',
+      deliveryLocation:'Science room',deliveryRecipient:'Your assigned Coach'}})));
+  const workspace='/workspaces.html?partner=live#/';
+  const browser=await chromium.launch({headless:true});
+  try {
+    const page = async (actor,width) => {
+      const context=await browser.newContext({viewport:{width,height:850},reducedMotion:'reduce'});
+      await context.addCookies([{name:'DeepSproutAuth',value:actor.authCookie().split('=')[1],url:origin}]);
+      const tab=await context.newPage();
+      tab.setDefaultTimeout(12000);
+      return tab;
+    };
+    const [student,individual,coach]=await Promise.all([page(f.student,390),page(f.student,1260),page(f.coach,1260)]);
+    await student.goto(origin+workspace+'student/tasks/'+id+'?initiative='+f.initiative);
+    const work=student.locator('[data-tk-submit="'+id+'"]');
+    await work.getByLabel('Submission method').selectOption('Physical');
+    await work.getByLabel('Handover note').fill('Delivered to the science room.');
+    await work.getByRole('button',{name:'Submit',exact:true}).click();
+    await student.getByText('Awaiting receipt confirmation',{exact:true}).waitFor();
+    await coach.goto(origin+workspace+'mentor/reviews?initiative='+f.initiative);
+    await coach.getByRole('row').filter({hasText:title}).getByRole('link',{name:'Open submission'}).click();
+    await coach.getByRole('button',{name:'Confirm physical receipt'}).click();
+    await coach.getByRole('dialog').getByRole('button',{name:'Confirm receipt'}).click();
+    await coach.getByRole('button',{name:'Approve',exact:true}).click();
+    await coach.getByRole('dialog').getByRole('button',{name:'Save review'}).click();
+    await coach.getByRole('button',{name:'Approve',exact:true}).waitFor({state:'hidden'});
+    await individual.goto(origin+'/src/pages/member/training/training.html#assigned');
+    const assigned=individual.locator('[data-task="'+id+'"]');
+    await assigned.getByText(title,{exact:true}).waitFor();
+    if (!await assigned.evaluate(item=>item.open)) await assigned.locator('summary').click();
+    await assigned.getByText('Received by '+f.names[2],{exact:false}).waitFor();
+  } finally { await browser.close(); }
 });
 
 test('Initiative reports freeze SQL counts and link reviewed Coach originals to the authorized Institution inbox', async () => {
@@ -5826,6 +6003,80 @@ test('Initiative Sessions use authorized publication, distinct registrations and
   assert.equal((await saved(await cancel(...winner,first.id))).status,'Cancelled');
   assert.equal((await saved(await register(...winner,requests[winnerIndex]))).status,'Cancelled');
   assert.equal((await roster()).session.onlineUsed,0);
+test('Initiative Builder publishes the same sessions, protects release times and links the original Outdoor Activity', async () => {
+  const prefix = 'initiative-connected';
+  const [rep,student,peer] = [session(),session(),session()];
+  await Promise.all([rep.signIn(prefix+'-rep'),student.signIn(prefix+'-student'),peer.signIn(prefix+'-peer')]);
+  const {north} = await seedInitiativeOwners(prefix);
+  const [csrf,studentToken] = await Promise.all([rep,student].map(communityToken));
+  const id = randomUUID(), online = randomUUID(), physical = randomUUID(), planned = randomUUID(), activity = randomUUID();
+  const owner = ownerApi+'/'+id, outdoor = outdoorApi+'/owned/'+north+'/'+activity;
+  const activityDraft = outdoorDraft('Museum visit');
+  const created = await saved(await command(rep,csrf,outdoor+'/draft',{draft:activityDraft,stage:6},'PUT'));
+  await saved(await command(rep,csrf,outdoor+'/publish',{version:created.version,organizerResponsibilityConfirmed:true}));
+  const draft = {...initiativeDraft('Connected initiative'),deliveryMode:'Hybrid',timezone:'UTC',linkPolicy:'24h',
+    registrationOpen:futureDate(-1), components:[
+      {id:online,type:'Session',title:'Remote workshop',format:'Online',date:futureDate(9),time:'15:00',endTime:'16:00',
+        meeting:'https://meet.google.com/qaz-wsxe-dcr',onlineCapacity:3,publish:true},
+      {id:physical,type:'Session',title:'Studio workshop',format:'Face-to-Face',date:futureDate(9),time:'14:00',endTime:'15:00',
+        venue:'Museum studio',mapCenter:'Amman',address:'East entrance',latitude:31.95,longitude:35.91,publish:true},
+      {id:planned,type:'Session',title:'Planned hybrid session',format:'Hybrid',planned:true},
+      {id:'outing',type:'Outdoor Activity',title:'Museum visit',resourceId:activity,publish:true}
+    ]};
+  const write = input=>command(rep,csrf,owner+'/draft?institution='+north,input,'PUT');
+  const savedDraft = await saved(await write({draft,stage:2}));
+  assert.equal((await saved(await write({draft,stage:2}))).version,savedDraft.version);
+  const sessionPath = id => sessionApi+'/discover/'+id;
+  assert.equal((await session().request(sessionPath(online))).status,404);
+  await saved(await command(rep,csrf,owner+'/publish',{version:savedDraft.version}));
+  await saved(await command(rep,csrf,owner+'/publish',{version:savedDraft.version}));
+  const managed = await saved(await rep.request(sessionsFor(id)));
+  assert.deepEqual(managed.sessions.map(row=>row.id).sort(),[online,physical,planned].sort());
+  assert.equal(managed.sessions.find(row=>row.id === planned).status,'Draft');
+  assert.equal((await session().request(sessionPath(planned))).status,404);
+  assert.equal((await saved(await session().request(sessionPath(physical)))).session.location.address,'East entrance');
+  const publicPage = await saved(await student.request(exploreApi+'/'+id));
+  assert.equal(publicPage.activities[0].id,activity);
+  assert.doesNotMatch(JSON.stringify(publicPage),/meet\.google\.com/);
+  assert.equal((await saved(await student.request(outdoorApi+'/discover/'+activity))).activity.initiativeId,id);
+  const bookingTerms = (await saved(await student.request(outdoorApi+'/discover/'+activity))).activity;
+  const bookingInput = {requestId:randomUUID(),revision:bookingTerms.revision,age:16,consent:true,eligibility:true,
+    mode:'InPerson',joinWaitingList:false,priceAcknowledged:false};
+  const booking = await saved(await command(student,studentToken,outdoorApi+'/'+activity+'/bookings',bookingInput));
+  assert.equal(booking.status,'Confirmed');
+  assert.equal((await saved(await command(student,studentToken,outdoorApi+'/'+publicPage.activities[0].id+'/bookings',bookingInput))).id,booking.id);
+  await groupAdmission(rep,csrf,student,studentToken,id);
+  const details = await saved(await student.request(sessionPath(online)));
+  const registration = await saved(await command(student,studentToken,sessionApi+'/'+online+'/register',
+    {mode:'Online',consent:true,requestId:randomUUID(),version:details.session.version}));
+  const before = await saved(await student.request(sessionPath(online)));
+  assert.equal(before.meetingLink,null);
+  assert.equal(Date.parse(before.session.startsAtUtc)-Date.parse(before.releaseAt),24*60*60*1000);
+  const join = sessionApi+'/'+online+'/join';
+  assert.equal((await student.request(join)).status,404);
+  assert.equal((await peer.request(join)).status,404);
+  const published = (await saved(await rep.request(owner))).initiative;
+  await saved(await command(rep,csrf,owner+'/status/RegistrationClosed',{version:published.version}));
+  const record = (await saved(await rep.request(owner))).initiative;
+  const incompatible = await command(rep,csrf,owner+'/revise',
+    {version:record.version,reason:'Proposed mode change',draft:{...record.draft,deliveryMode:'Online'}});
+  assert.equal(incompatible.status,409);
+  const morning = await saved(await command(rep,csrf,owner+'/revise',
+    {version:record.version,reason:'Use morning access',draft:{...record.draft,linkPolicy:'day'}}));
+  assert.equal(morning.status,'RegistrationClosed');
+  const morningDetails = await saved(await student.request(sessionPath(online)));
+  assert.equal(morningDetails.releaseAt, futureDate(9)+'T08:00:00Z');
+  assert.equal(morningDetails.meetingLink,null);
+  await saved(await command(rep,csrf,owner+'/revise',
+    {version:morning.version,reason:'Release link on confirmation',draft:{...record.draft,linkPolicy:'confirmed'}}));
+  const released = await student.request(join);
+  assert.equal(released.status,302);
+  assert.equal(released.headers.get('location'),draft.components[0].meeting);
+  assert.equal((await peer.request(join)).status,404);
+  await saved(await command(student,studentToken,sessionApi+'/'+online+'/registrations/'+registration.id+'/cancel',{}));
+  assert.equal((await student.request(join)).status,404);
+});
+
   assert.equal((await register(...winner,{...online,requestId:randomUUID()})).status,409);
   const next = await saved(await register(...winner,{...online,version:edited.version,requestId:randomUUID()}));
 
@@ -5895,8 +6146,11 @@ test('Initiative Sessions publish and registrations sync across Institution, Exp
     await dialog.getByLabel('Session title').fill(title);
     await dialog.locator('[name=startsAt]').fill(futureDate(9)+'T15:00');
     await dialog.locator('[name=endsAt]').fill(futureDate(9)+'T16:00');
-    await dialog.getByRole('radio',{name:'On-site',exact:true}).check();
-    await dialog.getByLabel('Venue or street address').fill('Study room in Amman');
+    await dialog.getByRole('radio',{name:'Face-to-Face',exact:true}).check();
+    await dialog.getByLabel('Venue name').fill('Study room in Amman');
+    await dialog.getByLabel('Street address or location description').fill('East entrance, first floor');
+    await dialog.getByLabel('Center map on').selectOption('31.9539,35.9106');
+    await dialog.locator('[data-session-map]').click({position:{x:100,y:70}});
     await dialog.getByLabel('On-site seats').fill('3');
     await dialog.getByRole('button',{name:'Save draft',exact:true}).click();
     await rep.getByRole('heading',{name:title}).waitFor();
@@ -5993,6 +6247,8 @@ test('Initiative attendance secures QR and typed check-in and keeps factual atte
   const f = await workFixture('attendance-sql');
   const qr = await attendanceFixture(f,'Mixed attendance',['InPerson','Online']);
   const typed = await attendanceFixture(f,'Typed check-in',['InPerson','InPerson']);
+    await sheet.getByText('East entrance, first floor',{exact:false}).waitFor();
+    assert.match(await sheet.getByRole('link',{name:'Get directions'}).getAttribute('href'),/destination=31\./);
   const expiring = await attendanceFixture(f,'Expiring pass',['InPerson']);
   const checkIn = (item,credential,account=f.supervisor,token=f.superToken) => command(account,token,item.url+'/check-in',{credential});
   const record = (item,index,body) => command(f.supervisor,f.superToken,item.url+'/registrations/'+item.registrations[index].id+'/record',body);
@@ -6067,6 +6323,27 @@ test('Initiative attendance secures QR and typed check-in and keeps factual atte
   assert.equal(corrected.history[0].actor,f.names[3]);
   assert.deepEqual((await readGarden(f.peer)).rabbits,[]);
   await setAttendanceWindow(f,typed.id,-30);
+test('Initiative attendance imports reviewed roster evidence only for the assigned Supervisor and matching online registrations', async () => {
+  const f = await workFixture('attendance-import');
+  const report = await attendanceFixture(f,'Review provider report',['InPerson','Online']);
+  const evidenceId = createHash('sha256').update('controlled report').digest('hex');
+  const submit = (account,token,entries) => command(account,token,report.url+'/online-report',{evidenceId,entries});
+  const entry = {registrationId:report.registrations[1].id,status:'Present'};
+  await saved(await report.assign(true));
+  assert.equal((await submit(f.supervisor,f.superToken,[entry])).status,409);
+  await setAttendanceWindow(f,report.id,-20);
+  assert.equal((await submit(f.rep,f.repToken,[entry])).status,404);
+  assert.equal((await submit(f.supervisor,f.superToken,[entry,entry])).status,400);
+  assert.equal((await submit(f.supervisor,f.superToken,[entry,{...entry,registrationId:report.registrations[0].id}])).status,409);
+  assert.equal((await attendanceOwn(report.id,f.peer))[0].status,'NotRecorded');
+  assert.equal((await saved(await submit(f.supervisor,f.superToken,[entry]))).recorded,1);
+  assert.equal((await submit(f.supervisor,f.superToken,[entry])).status,409);
+  const attendance = (await attendanceOwn(report.id,f.peer))[0];
+  assert.equal(attendance.status,'Present');
+  assert.equal(attendance.method,'OnlineRoster');
+  assert.equal((await attendanceOwn(report.id,f.student))[0].status,'NotRecorded');
+});
+
   await saved(await record(typed,1,{status:'Absent',method:'Manual',reason:'On-site supervisor confirmed the absence'}));
   assert.equal((await factual(typed,1)).status,'Absent');
   assert.equal((await factual(typed,1)).history[0].reason,'On-site supervisor confirmed the absence');

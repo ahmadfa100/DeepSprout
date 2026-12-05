@@ -1,6 +1,7 @@
 import * as u from '../ui.js';
 import {card,esc,head,pill} from './institution/common.js';
 import {workspaceRequest} from '../workspace-api.js';
+import {attemptDetails,instructions,methods} from './submission-fields.js';
 
 const api = '/api/initiative-work';
 export const load = id => workspaceRequest(api+'/coach/'+id);
@@ -30,22 +31,25 @@ export function render(ctx, data, picker) {
 
 function reviews(data,picker) {
   const rows = data.work.assignments.flatMap(task=>task.recipients.filter(row=>row.lastAttemptNo).map(row=>({...row,task})));
-  const pending = rows.filter(row=>row.status === 'Submitted' && row.task.status === 'Published');
+  const waiting = rows.filter(row=>row.awaitingReceipt && row.task.status === 'Published');
+  const pending = rows.filter(row=>row.status === 'Submitted' && !row.awaitingReceipt && row.task.status === 'Published');
   const table = list => list.length ? u.table(['Student','Assignment','Attempt','Status',''],list.map(row=>({cells:[
-    esc(row.student),esc(row.task.terms.title),esc(row.lastAttemptNo),pill(row.status,label(row.status)),
+    esc(row.student),esc(row.task.terms.title),esc(row.lastAttemptNo),pill(row.status,row.awaitingReceipt ? 'Awaiting receipt' : label(row.status)),
     u.link('Open submission',nav('reviews/'+row.task.id+'/'+row.recipientId,data.id),'button quiet small')]}))) : '<p>No records in this section.</p>';
   return head({eyebrow:'COACH · SUBMISSIONS',title:'Review queue',meta:picker})+
     (data.review ? reviewCard(data.review)+u.link('Back to review queue',nav('reviews',data.id),'button quiet') :
-      card('Waiting for a review',table(pending))+card('Previous submissions',table(rows.filter(row=>!pending.includes(row)))));
+      (waiting.length ? card('Awaiting physical receipt',table(waiting)) : '')+
+      card('Waiting for a review',table(pending))+card('Previous submissions',table(rows.filter(row=>!pending.includes(row) && !waiting.includes(row)))));
 }
 
 export function reviewCard(row) {
   return card(row.terms.title,`<p>${esc(row.student)} · ${esc(row.groupName)} · ${pill(row.status,label(row.status))}</p>
     <ol class="iw-history">${row.attempts.map(item=>`<li><time>${esc(date(item.submittedAtUtc))}</time>
-      <div><strong>Attempt ${esc(item.attemptNo)}</strong><p class="tk-instructions">${esc(item.body || '')}</p>
+      <div><strong>Attempt ${esc(item.attemptNo)}</strong>${attemptDetails(item)}
       ${item.reviews.map(decision=>`<p><strong>${esc(label(decision.decision))} · ${esc(decision.reviewer)}</strong>
         <small>${esc(date(decision.decidedAtUtc))}</small></p>${decision.feedback ? '<p>'+esc(decision.feedback)+'</p>' : ''}
         ${decision.privateNote ? '<p><strong>Restricted note</strong> '+esc(decision.privateNote)+'</p>' : ''}`).join('')}</div></li>`).join('')}</ol>
+      ${row.canConfirmReceipt ? u.button('Confirm physical receipt','live-work-receipt',{},'button primary') : ''}
       ${row.canReview ? `<div class="actions">${[['Approved','Approve'],['NeedsRevision','Request revision'],['Rejected','Reject']].map(([decision,text])=>
         u.button(text,'live-work-review',{decision},decision === 'Approved' ? 'button primary' : 'button quiet')).join('')}</div>` : ''}`);
 }
@@ -63,6 +67,15 @@ function editor(data, initiative, ctx, existing, selected) {
     u.field('due','Due date and time',local(terms?.dueAtUtc),'datetime-local',true)+
     u.checkbox('required','Required assignment',terms?.isRequired ?? true)+
     u.checkbox('late','Allow late submissions',terms?.allowLate ?? false)+
+    `<fieldset class="iw-fieldset"><legend>Accepted submission methods</legend>
+      ${Object.entries(methods).map(([method,label])=>u.checkbox('method',label,(terms?.submission?.methods || ['Written']).includes(method),method)).join('')}
+      </fieldset>`+
+    u.field('resource','Resource link (optional)',terms?.submission?.resourceUrl,'url',false,'maxlength="2000"')+
+    `<fieldset data-physical-delivery class="iw-fieldset"><legend>Physical delivery</legend>
+      ${u.area('deliveryInstructions','Delivery instructions',terms?.submission?.deliveryInstructions)}
+      ${u.field('deliveryLocation','Delivery location',terms?.submission?.deliveryLocation)}
+      ${u.field('deliveryRecipient','Receiving Coach or contact',terms?.submission?.deliveryRecipient)}
+      ${u.field('deliveryDeadline','Delivery deadline (optional)',local(terms?.submission?.deliveryDeadline),'datetime-local')}</fieldset>`+
     (existing ? u.area('reason','Reason for this change','',true) :
       `<fieldset class="iw-fieldset"><legend>Recipients</legend><p>Choose students or leave all boxes unchecked to assign the whole group.</p>
        ${eligible.map(row=>u.checkbox('recipient',row.name,false,row.id)).join('') || '<p>No eligible students are currently placed in this group.</p>'}</fieldset>`),
@@ -72,10 +85,22 @@ function editor(data, initiative, ctx, existing, selected) {
         startsAtUtc:values.starts ? new Date(values.starts).toISOString() : null,
         dueAtUtc:new Date(values.due).toISOString(),isRequired:form.elements.required.checked,
         allowLate:form.elements.late.checked,reason:values.reason,
-        studentApplicationIds:!existing && recipients.length ? recipients : null,version:existing?.version ?? null},'PUT');
+        studentApplicationIds:!existing && recipients.length ? recipients : null,version:existing?.version ?? null,
+        submission:{methods:[...form.querySelectorAll('[name=method]:checked')].map(row=>row.value),
+          resourceUrl:values.resource || null,deliveryInstructions:values.deliveryInstructions || null,
+          deliveryLocation:values.deliveryLocation || null,deliveryRecipient:values.deliveryRecipient || null,
+          deliveryDeadline:values.deliveryDeadline ? new Date(values.deliveryDeadline).toISOString() : null}},'PUT');
       await ctx.render();
       u.toast('Assignment saved.');
     },existing ? 'Save changes' : 'Publish assignment',{wide:true});
+  const form = document.getElementById('dialog-form');
+  const physical = form.querySelector('[data-physical-delivery]');
+  const toggle = () => {
+    physical.hidden = physical.disabled = !form.querySelector('[name=method][value=Physical]').checked;
+    physical.querySelectorAll('[name]:not([name=deliveryDeadline])').forEach(input=>input.required = !physical.hidden);
+  };
+  toggle();
+  form.querySelector('[name=method][value=Physical]').addEventListener('change',toggle);
 }
 
 export async function action(action,target,ctx,data) {
@@ -88,7 +113,7 @@ export async function action(action,target,ctx,data) {
     },'Continue');
   } else if (action === 'live-assignment-edit' && row) editor(data.work,data.id,ctx,row);
   else if (action === 'live-assignment-detail' && row) {
-    u.modal(row.terms.title,`<p class="tk-instructions">${esc(row.terms.instructions)}</p><p>Due ${esc(date(row.terms.dueAtUtc))}</p>
+    u.modal(row.terms.title,`<p class="tk-instructions">${esc(row.terms.instructions)}</p><p>Due ${esc(date(row.terms.dueAtUtc))}</p>${instructions(row.terms.submission)}
       ${row.cancelReason ? '<p>'+esc(row.cancelReason)+'</p>' : ''}<h3>Version history</h3>
       ${row.history.length ? `<ol class="iw-history">${row.history.map(item=>`<li><time>${esc(date(item.changedAtUtc))}</time>
         <div><strong>Version ${esc(item.revisionNo)} · ${esc(item.title)}</strong><p>${esc(item.instructions)}</p>
@@ -100,6 +125,14 @@ export async function action(action,target,ctx,data) {
       await workspaceRequest(api+'/coach/'+data.id+'/'+row.id+'/cancel',{version:row.version,reason:values.reason});
       await ctx.render();
     },'Cancel assignment');
+  } else if (action === 'live-work-receipt' && data.review?.canConfirmReceipt) {
+    const item = data.review;
+    u.modal('Confirm physical receipt',u.area('notes','Receipt notes (optional)','',false,'maxlength="800"'),async values=>{
+      await workspaceRequest(api+'/review/'+data.id+'/'+item.id+'/'+item.recipientId+'/receipt',
+        {attemptNo:item.lastAttemptNo,notes:values.notes});
+      await ctx.render();
+      u.toast('Physical receipt confirmed.');
+    },'Confirm receipt');
   } else if (action === 'live-work-review' && data.review) {
     const item = data.review;
     const decision = target.dataset.decision;

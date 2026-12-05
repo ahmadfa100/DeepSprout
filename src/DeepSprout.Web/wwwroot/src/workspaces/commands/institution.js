@@ -11,19 +11,19 @@ export const deliveryLabel=mode=>DELIVERY_MODES.find(m=>m[0]===mode)?.[1]||mode|
 export const sessionFormats=mode=>mode==='Online'?['Online']:mode==='In-person'?['In-person']:['Online','In-person'];
 /** The participation modes a delivery mode publishes on Explore cards. */
 export const modesFor=mode=>mode==='Online'?['Online']:mode==='In-person'?['In-person']:['Online','In-person','Hybrid'];
-export function publishBlockers(s,i){const out=[],add=(step,field,message)=>out.push({step,field,message});
+export function publishBlockers(s,i,live=false){const out=[],add=(step,field,message)=>out.push({step,field,message});
  if(!String(i.title||'').trim())add(0,'title','Add a title');if(!i.topic)add(0,'topic','Choose a topic');if(!String(i.objective||'').trim())add(0,'objective','Describe the primary objective');if(!String(i.summary||'').trim())add(0,'summary','Write a short public summary');
  if(!i.start||!i.end)add(0,'start','Set start and end dates');else if(i.end<i.start)add(0,'end','The end date must follow the start date');if(!i.timezone)add(0,'timezone','Choose a time zone');
  if(!String(i.audience||'').trim())add(1,'audience','Describe the intended audience');if(i.minAge!==undefined&&i.maxAge&&Number(i.maxAge)<Number(i.minAge))add(1,'maxAge','Maximum age must be at least the minimum age');
  if(!String(i.consent||'').trim())add(1,'consent','State the consent participants agree to');
- if(!(i.modes||[]).length)add(1,'modes','Choose at least one participation mode');if((i.modes||[]).some(m=>m!=='Online')&&!String(i.venue||'').trim())add(1,'venue','Choose a place on the map for in-person participation');
+ if(!(i.modes||[]).length)add(1,'modes','Choose an Initiative Delivery Mode');if(!live&&(i.modes||[]).some(m=>m!=='Online')&&!String(i.venue||'').trim())add(1,'venue','Choose a place on the map for in-person participation');
  const cap=Number(i.capacity);if(!Number.isInteger(cap)||cap<1||cap>MAX_SEATS)add(1,'capacity',`Capacity must be 1–${MAX_SEATS} accepted students`);
  if(i.registrationOpen&&i.registrationClose&&i.registrationClose<i.registrationOpen)add(1,'registrationClose','Registration must close after it opens');if(i.registrationClose&&i.end&&i.registrationClose>i.end)add(1,'registrationClose','Registration must close before the initiative ends');
  if(i.cost?.type==='Paid'&&(!(Number(i.cost.price)>0)||!i.cost.currency))add(1,'price','A paid initiative needs a positive price and currency');
  if(!(i.components||[]).length)add(2,'components','Add at least one component');(i.components||[]).forEach((c,n)=>{if(c.planned) return;if(!String(c.title||'').trim())add(2,`title-${n}`,`Add a title to component ${n+1}`);if(c.type==='Session'&&!c.resourceId&&(!c.date||!c.time||!c.endTime||c.endTime<=c.time))add(2,`date-${n}`,`Add a date and valid times to “${c.title||`component ${n+1}`}”`);if(c.type==='Session'&&!c.resourceId&&c.format&&c.format!=='Online'&&!String(c.venue||i.venue||'').trim())add(2,`venue-${n}`,`Choose a place on the map for “${c.title||`component ${n+1}`}”`);if(['Mentor Program','Competition'].includes(c.type)&&!c.resourceId)add(2,`resource-${n}`,`Choose the linked ${c.type.toLowerCase()} for “${c.title||`component ${n+1}`}”`);if(c.type==='Outdoor Activity'&&!(s.experiences||[]).some(e=>e.id===c.resourceId&&e.ownerId===(i.ownerId||s.organizations.find(o=>o.memberIds.includes(s.session?.personId))?.id)&&!['Cancelled','Archived'].includes(e.status)))add(2,`resource-${n}`,`Choose an Outdoor Activity from the list for “${c.title||`component ${n+1}`}”`);if(c.type==='Session'&&!c.resourceId&&i.deliveryMode&&!sessionFormats(i.deliveryMode).includes(c.format||'Online'))add(2,`format-${n}`,`Session “${c.title||n+1}” is ${c.format||'Online'}, which does not fit a ${deliveryLabel(i.deliveryMode)} initiative`);});
  // The Initiative's overall delivery mode decides which logistics it must publish (each session keeps its own mode).
- if(['Online','Hybrid'].includes(i.deliveryMode)&&!String(i.platform||'').trim())add(1,'platform','Choose a meeting platform');
- if(['Online','Hybrid'].includes(i.deliveryMode)&&i.platform==='Other'&&!String(i.platformOther||'').trim())add(1,'platformOther','Name the meeting platform');
+ if(!live&&['Online','Hybrid'].includes(i.deliveryMode)&&!String(i.platform||'').trim())add(1,'platform','Choose a meeting platform');
+ if(!live&&['Online','Hybrid'].includes(i.deliveryMode)&&i.platform==='Other'&&!String(i.platformOther||'').trim())add(1,'platformOther','Name the meeting platform');
  if(!String(i.policies?.completion||i.completion||'').trim())add(4,'completion','State the completion criteria');
  return out;}
 export function institutionCommand(s,action,p,actor) {

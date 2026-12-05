@@ -1,3 +1,4 @@
+import {mountSessionMap} from '../../session-location.js';
 /**
  * Sessions, factual attendance and the excuse chain.
  * Representative: schedules sessions, assigns Supervisor duty, sees rosters
@@ -156,42 +157,6 @@ function syncSessionAccess(form) {
   const link = form.querySelector('[data-session-map-link]');
   const address = form.elements.address?.value.trim();
   if (link) { link.href = mapUrl(address || 'Amman, Jordan'); link.hidden = !address; }
-}
-const mapPoint = (lat, lon, zoom) => { const scale = 256 * 2 ** zoom; return [(lon + 180) / 360 * scale, (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * scale]; };
-const mapCoords = (x, y, zoom) => { const scale = 256 * 2 ** zoom; return [(180 / Math.PI) * Math.atan(Math.sinh(Math.PI * (1 - 2 * y / scale))), x / scale * 360 - 180]; };
-function mountSessionMap(form) {
-  const map = form.querySelector('[data-session-map]');
-  const address = form.elements.address;
-  const match = address.value.trim().match(/^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)$/);
-  let lat = match ? Number(match[1]) : 31.9539, lon = match ? Number(match[2]) : 35.9106, zoom = 12;
-  let pin = match ? [lat, lon] : null, drag = null, dragged = false;
-  const paint = () => {
-    const tiles = map.querySelector('.iw-session-map-tiles'), [cx, cy] = mapPoint(lat, lon, zoom);
-    tiles.replaceChildren(); tiles.style.transform = '';
-    for (let y = Math.floor(cy / 256) - 1; y <= Math.floor(cy / 256) + 1; y++) for (let x = Math.floor(cx / 256) - 2; x <= Math.floor(cx / 256) + 2; x++) {
-      const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.src = `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`;
-      img.style.left = `calc(50% + ${Math.round(x * 256 - cx)}px)`; img.style.top = `calc(50% + ${Math.round(y * 256 - cy)}px)`; tiles.append(img);
-    }
-    const marker = map.querySelector('.iw-session-map-pin'); marker.hidden = !pin;
-    if (pin) { const [px, py] = mapPoint(pin[0], pin[1], zoom); marker.style.left = `calc(50% + ${Math.round(px - cx)}px)`; marker.style.top = `calc(50% + ${Math.round(py - cy)}px)`; }
-  };
-  const select = (dx = 0, dy = 0) => {
-    const [cx, cy] = mapPoint(lat, lon, zoom); pin = mapCoords(cx + dx, cy + dy, zoom);
-    address.value = `${pin[0].toFixed(5)}, ${pin[1].toFixed(5)}`;
-    form.querySelector('[data-session-map-status]').textContent = `Meeting point selected · ${address.value}`;
-    address.dispatchEvent(new Event('input', {bubbles:true})); paint();
-  };
-  map.addEventListener('click', e => { if (e.target.closest('[data-map-zoom]')) return; if (dragged) { dragged = false; return; } const r = map.getBoundingClientRect(); select(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); });
-  map.addEventListener('keydown', e => { if (e.target !== map || !['Enter',' '].includes(e.key)) return; e.preventDefault(); select(); });
-  map.addEventListener('pointerdown', e => { if (e.target.closest('[data-map-zoom]')) return; drag = {id:e.pointerId, x:e.clientX, y:e.clientY, lat, lon}; map.setPointerCapture(e.pointerId); });
-  map.addEventListener('pointermove', e => { if (!drag || e.pointerId !== drag.id) return; map.querySelector('.iw-session-map-tiles').style.transform = `translate(${e.clientX - drag.x}px, ${e.clientY - drag.y}px)`; });
-  map.addEventListener('pointerup', e => { if (!drag || e.pointerId !== drag.id) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.hypot(dx, dy) > 5) { const [cx, cy] = mapPoint(drag.lat, drag.lon, zoom); [lat, lon] = mapCoords(cx - dx, cy - dy, zoom); dragged = true; setTimeout(() => { dragged = false; }, 0); } drag = null; paint(); });
-  map.addEventListener('pointercancel', () => { drag = null; paint(); });
-  map.querySelectorAll('[data-map-zoom]').forEach(button => button.addEventListener('click', () => { zoom = Math.max(8, Math.min(17, zoom + Number(button.dataset.mapZoom))); paint(); }));
-  form.querySelector('[data-session-map-city]').addEventListener('change', e => { [lat, lon] = e.target.value.split(',').map(Number); paint(); map.focus(); });
-  address.addEventListener('input', () => { const m = address.value.trim().match(/^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)$/); if (m && Math.abs(Number(m[1])) <= 85 && Math.abs(Number(m[2])) <= 180) { pin = [Number(m[1]), Number(m[2])]; [lat, lon] = pin; paint(); } else if (pin) { pin = null; paint(); } });
-  if (pin) form.querySelector('[data-session-map-status]').textContent = `Meeting point selected · ${address.value}`;
-  paint();
 }
 export function sessionAction(action, target, ctx) {
   const d = target.dataset, s = ctx.s;

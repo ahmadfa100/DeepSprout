@@ -1,6 +1,7 @@
 using DeepSprout.Domain.V5;
 using DeepSprout.Infrastructure.V5;
 using Microsoft.EntityFrameworkCore;
+using System.Text.RegularExpressions;
 
 namespace DeepSprout.Web.Services;
 
@@ -46,6 +47,56 @@ internal static class InitiativeSessions
     internal static bool Allows(string sessionMode, string requested) =>
         requested is "Online" or "InPerson" && (sessionMode == requested || sessionMode == "Hybrid");
 
+    internal static bool FitsInitiative(string? delivery, string mode) =>
+        mode is "Online" or "InPerson" or "Hybrid" &&
+        (delivery == "Hybrid" || Mode(delivery) == mode);
+
+    internal static string? Mode(string? value) => value is "In-person" or "Face-to-Face" ? "InPerson" : value;
+
+    internal sealed record Location(string? City, string? Address, string? Room, double? Latitude,
+        double? Longitude, string? Arrival);
+
+    internal static Location? VenueDetails(Session session) => InitiativeWork.Read<Location>(session.LocationJson);
+
+    internal static bool ValidLocation(Location? location) => location is null ||
+        location.City?.Length is not > 120 && location.Address?.Length is not > 500 &&
+        location.Room?.Length is not > 120 && location.Arrival?.Length is not > 1000 &&
+        (location.Latitude is null && location.Longitude is null ||
+         location.Latitude is >= -90 and <= 90 && location.Longitude is >= -180 and <= 180);
+
+    internal static DateTime ReleaseAt(Session session, InitiativeRevision terms, DateTime registered)
+    {
+        var start = session.StartsAtUtc;
+        var policy = InitiativeTerms.Read(terms.PublishedSnapshotJson)?.LinkPolicy;
+        if (policy == "confirmed") return registered;
+        if (policy != "day") return start.AddHours(-24);
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(session.TimeZoneId, out var zone)) zone = TimeZoneInfo.Utc;
+        var morning = TimeZoneInfo.ConvertTimeFromUtc(start, zone).Date.AddHours(8);
+        // Move through a daylight-saving gap to the first available local minute.
+        while (zone.IsInvalidTime(morning)) morning = morning.AddMinutes(1);
+        var utc = TimeZoneInfo.ConvertTimeToUtc(morning, zone);
+        return utc < start ? utc : start;
+    }
+
+    internal static bool CanJoin(Session session, InitiativeRevision terms, SessionRegistration registration, DateTime now) =>
+        registration is { Status: "Confirmed", Mode: "Online" } && Allows(session.Mode, "Online") &&
+        FitsInitiative(terms.ParticipationMode, session.Mode) &&
+        session.Status == "Published" && session.EndsAtUtc > now && ReleaseAt(session, terms, registration.RegisteredAtUtc) <= now;
+
+    internal static DateTime? LocalTime(DateTime? value, TimeZoneInfo timeZone) =>
+        value is DateTime { Kind: DateTimeKind.Unspecified } time && !timeZone.IsInvalidTime(time) && !timeZone.IsAmbiguousTime(time)
+            ? TimeZoneInfo.ConvertTimeToUtc(time, timeZone) : null;
+
+    internal static string? PublicationError(Session session)
+    {
+        if (session.DraftScheduleJson != null) return "Complete the session date and times before publishing.";
+        if (Allows(session.Mode, "Online") && (MeetingLink(session.ProtectedLinkRef) is null || session.OnlineCapacity == null))
+            return "Set a valid meeting link and online seat capacity before publishing.";
+        if (Allows(session.Mode, "InPerson") && string.IsNullOrWhiteSpace(session.Venue))
+            return "Set the on-site venue before publishing.";
+        return null;
+    }
+
     internal static string State(Session session, bool operational, DateTime now, int onlineUsed, int inPersonUsed)
     {
         if (session.Status == "Cancelled") return "Cancelled";
@@ -60,8 +111,10 @@ internal static class InitiativeSessions
     {
         id = row.Session.PublicId, initiativeId = row.Initiative.PublicId, initiative = row.Terms.Title,
         institutionId = row.Institution.PublicId, organizer = row.Institution.Name, row.Session.Title, row.Session.Status,
-        row.Session.Mode, row.Session.TimeZoneId, startsAtUtc = InitiativeWork.Utc(row.Session.StartsAtUtc),
-        endsAtUtc = InitiativeWork.Utc(row.Session.EndsAtUtc), row.Session.Venue, row.Session.OnlineCapacity,
+        initiativeMode = row.Terms.ParticipationMode, row.Session.Mode, row.Session.TimeZoneId,
+        row.Session.Description, startsAtUtc = row.Session.DraftScheduleJson == null ? InitiativeWork.Utc(row.Session.StartsAtUtc) : null,
+        endsAtUtc = row.Session.DraftScheduleJson == null ? InitiativeWork.Utc(row.Session.EndsAtUtc) : null,
+        row.Session.Venue, location = VenueDetails(row.Session), row.Session.OnlineCapacity,
         row.Session.InPersonCapacity, row.OnlineUsed, row.InPersonUsed, row.Session.CancelReason,
         registrationState = State(row.Session, operational, now, row.OnlineUsed, row.InPersonUsed),
         version = InitiativeWork.Version(row.Session.RowVersion)
@@ -78,10 +131,20 @@ internal static class InitiativeSessions
 
     internal static string? MeetingLink(string? value)
     {
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps ||
-            link.UserInfo.Length > 0 || !link.IsDefaultPort) return null;
-        string[] domains = ["meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com"];
-        return domains.Any(domain => link.Host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
-            link.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase)) ? value : null;
+        if (value is null || value.Length > 2000 || value.Any(char.IsWhiteSpace) || value.Any(char.IsControl) ||
+            value.Contains('\\') || !Uri.TryCreate(value, UriKind.Absolute, out var link) ||
+            link.Scheme != Uri.UriSchemeHttps || link.UserInfo.Length != 0 || !link.IsDefaultPort || value.Contains('#'))
+            return null;
+        var host = link.IdnHost;
+        var path = Uri.UnescapeDataString(link.AbsolutePath);
+        var valid = host switch
+        {
+            "meet.google.com" => Regex.IsMatch(path, @"\A/[a-z]{3}-[a-z]{4}-[a-z]{3}/?\z"),
+            "teams.microsoft.com" or "teams.live.com" => Regex.IsMatch(path,
+                @"\A/(?:l/meetup-join/19:[A-Za-z0-9_-]+@thread\.(?:skype|v2)/0|meet/[0-9]{8,24})/?\z"),
+            _ => (host == "zoom.us" || host.EndsWith(".zoom.us", StringComparison.Ordinal)) &&
+                Regex.IsMatch(path, @"\A/(?:(?:j|wc/join)/[0-9]{9,11}|my/[A-Za-z][A-Za-z0-9._-]{4,63})/?\z")
+        };
+        return valid ? link.AbsoluteUri : null;
     }
 }

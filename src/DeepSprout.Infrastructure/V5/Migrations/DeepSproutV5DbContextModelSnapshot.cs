@@ -308,6 +308,9 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .HasColumnType("nvarchar(16)")
                         .HasDefaultValueSql("'Draft'");
 
+                    b.Property<string>("SubmissionOptionsJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -332,6 +335,8 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                             t.HasCheckConstraint("CK_Assignment_ReviewMode", "ReviewMode IN ('SystemRule','CoachReview')");
 
                             t.HasCheckConstraint("CK_Assignment_Status", "Status IN ('Draft','Published','Cancelled','Closed')");
+
+                            t.HasCheckConstraint("CK_Assignment_SubmissionOptionsJson_IsJson", "[SubmissionOptionsJson] IS NULL OR ISJSON([SubmissionOptionsJson]) = 1");
                         });
                 });
 
@@ -1071,6 +1076,9 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                     b.Property<DateTime?>("DraftUpdatedAtUtc")
                         .HasColumnType("datetime2(3)");
 
+                    b.Property<long?>("InitiativeId")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -1101,6 +1109,8 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .HasName("PK_Experience");
 
                     b.HasIndex(new[] { "CurrentRevisionId" }, "IX_Experience_CurrentRevisionId");
+
+                    b.HasIndex(new[] { "InitiativeId" }, "IX_Experience_InitiativeId");
 
                     b.HasIndex(new[] { "OrganizationId" }, "IX_Experience_OrganizationId");
 
@@ -4107,6 +4117,13 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .HasColumnType("datetime2(3)")
                         .HasDefaultValueSql("SYSUTCDATETIME()");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("DraftScheduleJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime>("EndsAtUtc")
                         .HasColumnType("datetime2(3)");
 
@@ -4118,6 +4135,9 @@ namespace DeepSprout.Infrastructure.V5.Migrations
 
                     b.Property<long?>("InitiativeId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("LocationJson")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("MeetingAudience")
                         .HasMaxLength(16)
@@ -4135,13 +4155,18 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .HasColumnType("int");
 
                     b.Property<string>("ProtectedLinkRef")
-                        .HasMaxLength(300)
-                        .HasColumnType("nvarchar(300)");
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<Guid>("PublicId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier")
                         .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<bool>("PublishWithInitiative")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValueSql("0");
 
                     b.Property<string>("Purpose")
                         .IsRequired()
@@ -4197,6 +4222,10 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                     b.ToTable("Session", "session", t =>
                         {
                             t.HasCheckConstraint("CK_Session_Capacity", "(OnlineCapacity IS NULL OR OnlineCapacity > 0) AND (InPersonCapacity IS NULL OR InPersonCapacity > 0)");
+
+                            t.HasCheckConstraint("CK_Session_DraftScheduleJson_IsJson", "[DraftScheduleJson] IS NULL OR ISJSON([DraftScheduleJson]) = 1");
+
+                            t.HasCheckConstraint("CK_Session_LocationJson_IsJson", "[LocationJson] IS NULL OR ISJSON([LocationJson]) = 1");
 
                             t.HasCheckConstraint("CK_Session_Mode", "Mode IN ('Online','InPerson','Hybrid')");
 
@@ -4466,6 +4495,9 @@ namespace DeepSprout.Infrastructure.V5.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("AttachmentsJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int>("AttemptNo")
                         .HasColumnType("int");
 
@@ -4483,8 +4515,22 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                     b.Property<long?>("PracticeAttemptId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("ReceiptNotes")
+                        .HasMaxLength(800)
+                        .HasColumnType("nvarchar(800)");
+
+                    b.Property<DateTime?>("ReceivedAtUtc")
+                        .HasColumnType("datetime2(0)");
+
+                    b.Property<long?>("ReceivedByPersonId")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("RecipientId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("SubmissionMethod")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
 
                     b.Property<DateTime>("SubmittedAtUtc")
                         .HasColumnType("datetime2(3)");
@@ -4494,6 +4540,8 @@ namespace DeepSprout.Infrastructure.V5.Migrations
 
                     b.HasIndex(new[] { "FileId" }, "IX_SubmissionAttempt_FileId");
 
+                    b.HasIndex(new[] { "ReceivedByPersonId" }, "IX_SubmissionAttempt_ReceivedByPersonId");
+
                     b.HasIndex(new[] { "RecipientId", "AttemptNo" }, "UQ_SubmissionAttempt_RecipientId_AttemptNo")
                         .IsUnique();
 
@@ -4501,7 +4549,10 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .IsUnique()
                         .HasFilter("PracticeAttemptId IS NOT NULL");
 
-                    b.ToTable("SubmissionAttempt", "task");
+                    b.ToTable("SubmissionAttempt", "task", t =>
+                        {
+                            t.HasCheckConstraint("CK_SubmissionAttempt_AttachmentsJson_IsJson", "[AttachmentsJson] IS NULL OR ISJSON([AttachmentsJson]) = 1");
+                        });
                 });
 
             modelBuilder.Entity("DeepSprout.Domain.V5.Subscription", b =>
@@ -5338,6 +5389,12 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("FK_Experience_CurrentRevisionId");
 
+                    b.HasOne("DeepSprout.Domain.V5.Initiative", null)
+                        .WithMany()
+                        .HasForeignKey("InitiativeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Experience_InitiativeId");
+
                     b.HasOne("DeepSprout.Domain.V5.Organization", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId")
@@ -6120,6 +6177,12 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .HasForeignKey("PracticeAttemptId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("FK_SubmissionAttempt_PracticeAttemptId");
+
+                    b.HasOne("DeepSprout.Domain.V5.Person", null)
+                        .WithMany()
+                        .HasForeignKey("ReceivedByPersonId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_SubmissionAttempt_ReceivedByPersonId");
 
                     b.HasOne("DeepSprout.Domain.V5.AssignmentRecipient", null)
                         .WithMany()

@@ -20,6 +20,8 @@ public sealed class InitiativeAttendanceController(DeepSproutV5DbContext db, Att
     public sealed record RecordInput([Required] string Status, [Required] string Method,
         [MaxLength(800)] string? Reason, [MaxLength(30)] string? Version);
     public sealed record DutyInput(bool Active);
+    public sealed record ReportEntry(Guid RegistrationId, [Required, MaxLength(16)] string Status, [MaxLength(30)] string? Version);
+    public sealed record ReportInput([Required, MaxLength(64)] string EvidenceId, [Required] ReportEntry[] Entries);
 
     [HttpGet("scopes/Supervisor")]
     public async Task<IActionResult> SupervisorScopes(CancellationToken ct)
@@ -147,6 +149,26 @@ public sealed class InitiativeAttendanceController(DeepSproutV5DbContext db, Att
             return BadRequest("Choose a supported factual status and verification method.");
         if (await PersonalRecords.PersonId(db, User, ct) is not long actor) return Unauthorized();
         try { return Ok(await attendance.RecordAsync(sessionId, registrationId, actor, input.Status, input.Method, input.Reason?.Trim(), input.Version, ct)); }
+        catch (AttendanceQrException error) { return StatusCode(error.Status, error.Message); }
+    }
+
+    [HttpPost("sessions/{sessionId:guid}/online-report")]
+    [RequestSizeLimit(32768)]
+    public async Task<IActionResult> OnlineReport(Guid sessionId, ReportInput input, CancellationToken ct)
+    {
+        if (await PersonalRecords.PersonId(db, User, ct) is not long actor) return Unauthorized();
+        if (input.EvidenceId.Length != 64 || !input.EvidenceId.All(Uri.IsHexDigit) ||
+            input.Entries.Length is < 1 or > 135 || input.Entries.Any(row =>
+                row is null || row.RegistrationId == Guid.Empty || row.Status is not ("Present" or "Late")) ||
+            input.Entries.Select(row => row.RegistrationId).Distinct().Count() != input.Entries.Length)
+            return BadRequest("Choose distinct confirmed online participants from a reviewed attendance report.");
+        try
+        {
+            await attendance.ImportOnlineReport(sessionId, actor, input.Entries.Select(row =>
+                new AttendanceQrService.ReportRow(row.RegistrationId, row.Status, row.Version)).ToArray(),
+                "Supervisor confirmed online report " + input.EvidenceId.ToLowerInvariant(), ct);
+            return Ok(new { recorded = input.Entries.Length });
+        }
         catch (AttendanceQrException error) { return StatusCode(error.Status, error.Message); }
     }
 

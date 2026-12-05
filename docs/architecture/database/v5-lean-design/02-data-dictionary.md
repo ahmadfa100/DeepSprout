@@ -872,6 +872,7 @@ A task a coach gives to a group, with its current text and due date.
 | DueAtUtc | datetime2(3) | Y |  | from v4 AssignmentRevision |
 | AllowLate | bit |  | 0 | from v4 AssignmentRevision |
 | RevisionNo | int |  | 1 | Incremented when the coach edits or reschedules. |
+| SubmissionOptionsJson | nvarchar(max) | Y |  | Accepted methods, resources and physical delivery instructions. Null preserves written response. |
 | HistoryJson | nvarchar(max) | Y |  | Earlier versions: title, instructions, due date, reason, time. Recipients keep the version they were assigned. · JSON: [{"revisionNo":1,"title":"…","instructions":"…","dueAtUtc":"…","reason":"…","changedAtUtc":"…"}] |
 
 **Unique:** `(PublicId)`
@@ -921,6 +922,11 @@ Each submission and resubmission by a student (text, file or linked practice).
 | PracticeAttemptId | bigint | Y |  | FK → activity.PracticeAttempt |
 | SubmittedAtUtc | datetime2(3) |  |  |  |
 | CreatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() |  |
+| SubmissionMethod | nvarchar(16) | Y |  | Method selected by the student. Null preserves historical attempts. |
+| AttachmentsJson | nvarchar(max) | Y |  | Additional SecureFile IDs and original display names for this attempt. |
+| ReceivedByPersonId | bigint | Y |  | Coach who confirmed physical receipt. · FK → iam.Person |
+| ReceivedAtUtc | datetime2(0) | Y |  | When the Coach confirmed physical receipt. |
+| ReceiptNotes | nvarchar(800) | Y |  | Optional physical receipt notes. |
 
 **Unique:** `(RecipientId, AttemptNo)` · `(PracticeAttemptId)` WHERE PracticeAttemptId IS NOT NULL
 
@@ -1021,10 +1027,14 @@ A session (or meeting) of an initiative or an experience, with time, mode, capac
 | CreatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() |  |
 | RowVersion | rowversion |  |  |  |
 | Venue | nvarchar(300) | Y |  | from v4 SessionRevision |
-| ProtectedLinkRef | nvarchar(300) | Y |  | from v4 SessionRevision |
 | CheckInBeforeMinutes | smallint |  |  | from v4 SessionRevision |
 | CheckInAfterMinutes | smallint |  |  | from v4 SessionRevision |
 | CompletionRuleRef | nvarchar(120) | Y |  | from v4 SessionRevision |
+| Description | nvarchar(2000) | Y |  | Session description shown to participants. |
+| ProtectedLinkRef | nvarchar(2000) | Y |  | Organizer-supplied private meeting link. |
+| LocationJson | nvarchar(max) | Y |  | Explicit city, address, room, coordinates and arrival instructions for this session. |
+| DraftScheduleJson | nvarchar(max) | Y |  | Unfinished local date and time inputs. The UTC schedule is authoritative when this is null. |
+| PublishWithInitiative | bit |  | 0 | Organizer explicitly marked this builder draft ready for publication. |
 
 **Unique:** `(PublicId)`
 
@@ -1203,6 +1213,7 @@ An Institution-owned outdoor activity, trip or camp: owning Institution, kind, l
 | CancellationReason | nvarchar(800) | Y |  |  |
 | CreatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() |  |
 | RowVersion | rowversion |  |  |  |
+| InitiativeId | bigint | Y |  | Optional owning Institution initiative. The activity retains its own bookings and completion. · FK → institution.Initiative |
 
 **Unique:** `(PublicId)`
 

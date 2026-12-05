@@ -278,7 +278,7 @@ public sealed class InstitutionEvidence(IConfiguration configuration, IWebHostEn
         }
     }
 
-    private static void ValidateDocx(Stream content)
+    internal static void ValidateDocx(Stream content)
     {
         try
         {

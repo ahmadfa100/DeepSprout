@@ -39,13 +39,16 @@ public sealed class VerificationEmail(IConfiguration configuration, IWebHostEnvi
     }
 
     // Sends one plain-text message. Returns false instead of throwing when the provider refuses it.
-    public async Task<bool> SendAsync(string recipient, string subject, string body, CancellationToken ct)
+    internal string? WorkflowLink(string path) => PublicOrigin() is { } origin ? new Uri(origin, path).AbsoluteUri : null;
+
+    public async Task<bool> SendAsync(string recipient, string subject, string body, CancellationToken ct, Guid? eventId = null)
     {
         if (!IsConfigured) return false;
         using var message = new MimeMessage();
         message.From.Add(new MailboxAddress(Setting("SenderName") ?? "DeepSprout", MailboxAddress.Parse(Setting("SenderEmail")!).Address));
         message.To.Add(new MailboxAddress("", recipient));
         message.Subject = subject;
+        if (eventId.HasValue) message.MessageId = $"{eventId.Value:N}@{PublicOrigin()!.Host}";
         message.Body = new TextPart("plain") { Text = body };
 
         // StartTls fails when the server does not offer STARTTLS. It never falls back to plain text.

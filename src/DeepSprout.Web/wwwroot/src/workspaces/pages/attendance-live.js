@@ -1,7 +1,8 @@
 import * as u from '../ui.js';
 import {card,emptyState,esc,head,pill,stat,stats,tabs} from './institution/common.js';
 import {attendanceRequest,attendanceLabel,attendanceMethod,attendanceTime,sessionAttendancePath} from '../attendance-api.js';
-import {sessionMode,sessionWhen} from '../session-api.js';
+import {sessionLocal,sessionMode,sessionWhen} from '../session-api.js';
+import {readReport} from '../attendance/report.js';
 
 export const load = (role,id,view,session) => attendanceRequest('/'+role+'/'+encodeURIComponent(id)+
   (view === 'excuses' ? '/excuses' : session ? '/'+encodeURIComponent(session) : ''));
@@ -40,6 +41,8 @@ export function render(ctx,data,role,initiative,picker) {
     (hasOnSite && canRecord ? card('In-person check-in',
       `<p>${canVerify ? 'Scan a participant’s pass on a supported camera, or enter its typed code.' : 'This check-in window is closed.'}</p>
         ${canVerify ? u.button('Validate QR or code','live-att-code',{},'button primary') : ''}`) : '')+
+    (session.mode !== 'InPerson' && canRecord && data.canRecordManual ? card('Online attendance',
+      u.button('Review a CSV or XLSX report','live-att-report',{},'button quiet')) : '')+
     card('Confirmed roster',roster.length ? u.table(['Participant','Mode','Attendance','Method','Actions'],roster.map(row=>({
       search:row.displayName,cells:[esc(row.displayName),esc(sessionMode(row.mode)),displayStatus(row.status,row.excuseStatus),
         esc(attendanceMethod(row.method) || '—'),rowActions(row,data)]
@@ -83,6 +86,7 @@ export function action(action,target,ctx,data) {
   if (action === 'live-att-duty') return request('/duty/'+target.dataset.id,{active:target.dataset.active==='true'},'PUT').then(finish);
   if (action === 'live-att-code')
     return checkInDialog(async values=>{ await request('/check-in',{credential:values.credential}); await finish(); });
+  if (action === 'live-att-report') return reportDialog(data,request,finish);
   if (action === 'live-att-history') {
     const row = getRow();
     return u.modal('Attendance history',`<ol class="iw-history">${row.history.map(entry=>`<li>
@@ -109,6 +113,46 @@ export function action(action,target,ctx,data) {
         {decision:recommending ? values.decision : target.dataset.decision,reason:values.reason,version:row.version});
       await finish();
     },recommending ? 'Send recommendation' : 'Save final decision');
+}
+
+function reportDialog(data, request, finish) {
+  const dialog = document.getElementById('workspace-dialog');
+  const {session} = data;
+  const date = sessionLocal(session.startsAtUtc,session.timeZoneId).slice(0,10);
+  u.modal('Review online attendance report',u.field('report','CSV or XLSX attendance report','','file',true,'accept=".csv,.xlsx"'),
+    async (values,form)=>{
+      const report = await readReport(form.elements.report.files[0],session.timeZoneId,date);
+      const name = value => String(value || '').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+      const candidates = data.roster.filter(row=>row.mode === 'Online' && row.canVerifyParticipant);
+      const matches = report.records.map(record=>{
+        const same = candidates.filter(row=>name(row.displayName) === name(record.name));
+        return {record,row:same.length === 1 ? same[0] : null,ambiguous:same.length > 1};
+      });
+      const rows = matches.map(match=>{
+        const {row,record,ambiguous} = match;
+        const duplicate = row && matches.filter(other=>other.row?.registrationId === row.registrationId).length > 1;
+        const correctDate = !record.joinedAt || sessionLocal(record.joinedAt,session.timeZoneId).slice(0,10) === date;
+        const evidence = record.minutes > 0 || record.joinedAt && record.leftAt && record.leftAt > record.joinedAt;
+        const ready = row && !record.guest && !duplicate && correctDate && evidence && row.status === 'NotRecorded';
+        return {...match,ready,note:ambiguous ? 'Ambiguous name' : !row ? 'Unmatched' : duplicate ? 'Duplicate report entries' :
+          !correctDate ? 'Different session date' : !evidence ? 'Missing participation evidence' :
+          record.guest ? 'Guest' : row.status !== 'NotRecorded' ? 'Already recorded' : 'Matched'};
+      });
+      dialog.addEventListener('close',()=>setTimeout(()=>{
+        u.modal('Confirm reviewed matches',`<p>Verify that the report is for this session before selecting entries.</p>
+          <ul class="iw-mini-list">${rows.slice(0,250).map(({record,row,ready,note})=>
+            `<li>${ready ? u.checkbox('entry',row.displayName,false,row.registrationId) : '<span>'+esc(record.name || 'Unnamed participant')+'</span>'}
+              <small>${esc(note)}${record.minutes > 0 ? ' · '+esc(Math.round(record.minutes))+' min' : ''}</small></li>`).join('')}</ul>
+          ${rows.length > 250 ? '<p>Only the first 250 entries are shown. Split the report to review additional entries.</p>' : ''}`,
+          async (selected,form)=>{
+            const ids = [...form.querySelectorAll('[name=entry]:checked')].map(input=>input.value);
+            if (!ids.length) throw new Error('Select confirmed matches to record their attendance.');
+            await request('/online-report',{evidenceId:report.fingerprint,entries:rows.filter(({ready,row})=>
+              ready && ids.includes(row.registrationId)).map(({row})=>({registrationId:row.registrationId,status:'Present',version:row.version}))});
+            await finish();
+          },'Confirm attendance',{wide:true});
+      },0),{once:true});
+    },'Review matches');
 }
 
 export function checkInDialog(save) {

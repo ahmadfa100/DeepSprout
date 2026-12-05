@@ -14,6 +14,8 @@ import {MAX_SEATS,activeGrantsFor} from '../initiative-rules.js';
 import {DEFAULT_POLICIES} from '../migrate.js';
 import {staffFor} from '../../shared/selectors.js';
 import {builderChoice} from './controls.js';
+import {meetingField} from '../meeting-setup.js';
+import {locationFields} from '../session-location.js';
 
 const COMPONENTS = [
   ['Session','A scheduled online, in-person or hybrid session with its own registration.'],
@@ -34,16 +36,28 @@ const blank = () => ({title:'', topic:TOPICS[0], objective:'', summary:'', descr
   capacity:60, registrationOpen:'', registrationClose:'', cost:{type:'Free', price:0, currency:'JOD'}, withdrawal:'You can withdraw at any time from My Initiatives. Your submitted work stays in your history.',
   operatingMode:'structured', components:[], enrollment:true, policies:{...DEFAULT_POLICIES}, teamIds:[]});
 
-function field(name, label, value, {type = 'text', required = false, extra = '', hint = '', errors = []} = {}) {
+const liveFormats = mode => mode === 'Hybrid' ? ['Online','In-person','Hybrid'] : sessionFormats(mode);
+const isPublished = status => ['Published','RegistrationClosed'].includes(status);
+const requiredMark = ' <span class="required">*</span>';
+
+function field(name, label, value, {type = 'text', required = false, requiredToPublish = false, extra = '', hint = '', errors = []} = {}) {
   const error = errors.find(e => e.field === name);
-  return `<label class="field ${error ? 'has-error' : ''}"><span>${u.esc(label)}${required ? ' <span class="required">*</span>' : ''}</span><input name="${u.esc(name)}" type="${type}" value="${u.esc(value ?? '')}" ${required ? 'required' : ''} ${extra} ${error ? 'aria-invalid="true"' : ''}>${hint ? `<small>${u.esc(hint)}</small>` : ''}${error ? `<small class="field-error">${u.esc(error.message)}</small>` : ''}</label>`;
+  return `<label class="field ${error ? 'has-error' : ''}"><span>${u.esc(label)}${required || requiredToPublish ? requiredMark : ''}</span><input name="${u.esc(name)}" type="${type}" value="${u.esc(value ?? '')}" ${required ? 'required' : ''} ${extra} ${error ? 'aria-invalid="true"' : ''}>${hint ? `<small>${u.esc(hint)}</small>` : ''}${error ? `<small class="field-error">${u.esc(error.message)}</small>` : ''}</label>`;
 }
 function area(name, label, value, {required = false, hint = '', errors = [], rows = 3, placeholder = ''} = {}) {
   const error = errors.find(e => e.field === name);
-  return `<label class="field ${error ? 'has-error' : ''}"><span>${u.esc(label)}${required ? ' <span class="required">*</span>' : ''}</span><textarea name="${u.esc(name)}" rows="${rows}" ${required ? 'required' : ''} ${placeholder ? `placeholder="${u.esc(placeholder)}"` : ''} ${error ? 'aria-invalid="true"' : ''}>${u.esc(value ?? '')}</textarea>${hint ? `<small>${u.esc(hint)}</small>` : ''}${error ? `<small class="field-error">${u.esc(error.message)}</small>` : ''}</label>`;
+  return `<label class="field ${error ? 'has-error' : ''}"><span>${u.esc(label)}${required ? requiredMark : ''}</span><textarea name="${u.esc(name)}" rows="${rows}" ${required ? 'required' : ''} ${placeholder ? `placeholder="${u.esc(placeholder)}"` : ''} ${error ? 'aria-invalid="true"' : ''}>${u.esc(value ?? '')}</textarea>${hint ? `<small>${u.esc(hint)}</small>` : ''}${error ? `<small class="field-error">${u.esc(error.message)}</small>` : ''}</label>`;
 }
-const choice = (name, label, options, value, extra = '') => builderChoice(name, label, options, value, {required:/\brequired\b/.test(extra)});
-const section = (title, body, note = '') => `<fieldset class="builder-section"><legend>${u.esc(title)}</legend>${note ? `<p class="iw-muted">${u.esc(note)}</p>` : ''}${body}</fieldset>`;
+const choice = (name, label, options, value, required = false) => builderChoice(name, label, options, value, {required});
+const section = (title, body, note = '', required = false) => `<fieldset class="builder-section"><legend>${u.esc(title)}${required ? requiredMark : ''}</legend>${note ? `<p class="iw-muted">${u.esc(note)}</p>` : ''}${body}</fieldset>`;
+
+function applyFixedSessionFormat(draft, live) {
+  const formats = sessionFormats(draft.deliveryMode);
+  if (formats.length !== 1) return;
+  for (const component of draft.components) {
+    if (['Session','Workshop'].includes(component.type) && (!component.resourceId || live && !isPublished(draft.status))) component.format = formats[0];
+  }
+}
 // The twelve governorate seats provide useful starting points; users can pan to any place.
 const MAP_CENTERS = [['Amman',31.9539,35.9106],['Irbid',32.5568,35.8469],['Zarqa',32.0728,36.088],['As-Salt',32.0392,35.7272],['Mafraq',32.3429,36.208],['Jerash',32.2819,35.8993],['Ajloun',32.3326,35.7517],['Madaba',31.7167,35.7939],['Karak',31.1853,35.7047],['Tafilah',30.8338,35.6161],['Ma’an',30.194,35.734],['Aqaba',29.5267,35.0078]];
 function mapPicker(name, venue, address, centerName) {
@@ -63,17 +77,52 @@ function mapPicker(name, venue, address, centerName) {
 function componentEditor(c, i, d, ctx, org, errors) {
   const expanded = !!c.expanded;
   const head = `<div class="builder-component-head"><div><span class="eyebrow">${u.esc(c.type)} · ${c.planned ? 'PLANNED' : 'READY'}</span><h3>${u.esc(c.title || `New ${c.type}`)}</h3><p>${c.planned ? 'Publish this card now; add its details later.' : 'This component will go live with the initiative.'}</p></div><div class="actions"><button type="button" class="button secondary small" data-action="builder-component-toggle" data-index="${i}" aria-expanded="${expanded}">${expanded ? 'Hide info' : '+ Add info'}</button>${itemControls(i, d.components.length)}</div></div>`;
+  if (ctx.liveInstitution && isPublished(d.status) && c.type === 'Session' && c.resourceId) {
+    const route = (ctx.workspacePath || (value=>value))('organization/sessions/'+c.resourceId+'?initiative='+d.id);
+    return `<section class="item-editor builder-component-card"><h3>${u.esc(c.title)}</h3>
+      ${u.link('Open session',route,'button quiet small')}</section>`;
+  }
   if (!expanded) return `<section class="item-editor builder-component-card">${head}</section>`;
-  const isSession = ['Session','Workshop'].includes(c.type), format = sessionFormats(d.deliveryMode).includes(c.format) ? c.format : sessionFormats(d.deliveryMode)[0];
-  let details = `${field(`title-${i}`, 'Component title', c.title, {errors})}${area(`description-${i}`, 'Description', c.description || '')}`;
-  if (isSession) details += `<div class="form-grid">${field(`date-${i}`, 'Date', c.date || '', {type:'date', errors})}${choice(`format-${i}`, 'Session format', sessionFormats(d.deliveryMode), format)}${field(`time-${i}`, 'Start', c.time || '', {type:'time'})}${field(`endTime-${i}`, 'End', c.endTime || '', {type:'time'})}</div>${format === 'Online' ? `<div class="form-grid">${choice(`platform-${i}`, 'Meeting platform', [['','Use initiative platform'],['Zoom','Zoom'],['Google Meet','Google Meet'],['Microsoft Teams','Microsoft Teams'],['Webex','Webex'],['Other','Other']], c.platform || '')}${field(`meeting-${i}`, 'Meeting link (optional until publishing)', c.meeting || '', {type:'url', hint:'Shared only with confirmed registrants.'})}</div>` : mapPicker(`venue-${i}`, c.venue || '', c.address || '', c.mapCenter || d.mapCenter || 'Amman')}${field(`capacity-${i}`, 'Seats', c.capacity || 30, {type:'number', extra:'min="1"'})}${u.checkbox(`attendance-${i}`, 'Record attendance', c.attendanceRequired !== false)}${u.checkbox(`publish-${i}`, 'Publish this session with the initiative', c.publish !== false)}`;
+  let details = `${field(`title-${i}`, 'Component title', c.title, {requiredToPublish:true, errors})}${area(`description-${i}`, 'Description', c.description || '')}`;
+  if (['Session','Workshop'].includes(c.type)) {
+    const formats = ctx.liveInstitution ? liveFormats(d.deliveryMode) : sessionFormats(d.deliveryMode);
+    const format = formats.includes(c.format) ? c.format : formats[0];
+    const formatControl = ctx.liveInstitution ? choice(`format-${i}`, 'Session format', formats.map(mode=>[mode,deliveryLabel(mode)]), format) : formats.length === 1
+      ? field(`format-${i}`, 'Session format', format, {extra:'readonly'})
+      : choice(`format-${i}`, 'Session format', formats, format, !c.resourceId);
+    const requiredToPublish = !c.resourceId;
+    details += `<div class="form-grid">
+      ${field(`date-${i}`, 'Date', c.date || '', {type:'date', requiredToPublish, errors})}
+      ${formatControl}
+      ${field(`time-${i}`, 'Start', c.time || '', {type:'time', requiredToPublish})}
+      ${field(`endTime-${i}`, 'End', c.endTime || '', {type:'time', requiredToPublish})}
+    </div>`;
+    if (ctx.liveInstitution) {
+      if (format !== 'In-person') details += section('Online access',
+        meetingField({url:c.meeting,name:`meeting-${i}`})+
+        field(`onlineCapacity-${i}`, 'Online seats', c.onlineCapacity ?? c.capacity ?? 30, {type:'number',extra:'min="1" max="1000"'}));
+      if (format !== 'Online') details += section('Session location',
+        locationFields(c.venue,{...c,city:c.mapCenter},`-${i}`)+
+        field(`inPersonCapacity-${i}`, 'On-site seats (optional)', c.inPersonCapacity, {type:'number',extra:'min="1" max="1000"'}));
+      details += u.checkbox(`attendance-${i}`, 'Record attendance', c.attendanceRequired !== false);
+    } else {
+    if (format === 'Online') details += `<div class="form-grid">
+      ${choice(`platform-${i}`, 'Meeting platform', [['','Use initiative platform'],['Zoom','Zoom'],['Google Meet','Google Meet'],['Microsoft Teams','Microsoft Teams']], c.platform || '')}
+      ${field(`meeting-${i}`, 'Meeting link (optional until publishing)', c.meeting || '', {type:'url', hint:'Shared only with confirmed registrants.'})}
+    </div>`;
+    else details += section('Session venue', mapPicker(`venue-${i}`, c.venue || '', c.address || '', c.mapCenter || d.mapCenter || 'Amman'), '', requiredToPublish && !d.venue);
+    details += field(`capacity-${i}`, 'Seats', c.capacity || 30, {type:'number', extra:'min="1"'})
+      + u.checkbox(`attendance-${i}`, 'Record attendance', c.attendanceRequired !== false)
+      + u.checkbox(`publish-${i}`, 'Publish this session with the initiative', c.publish !== false);
+    }
+  }
   if (c.type === 'Survey or Quiz') details += choice(`purpose-${i}`, 'Form purpose', ['Survey','Quiz','Feedback','Registration form'], c.purpose || 'Survey') +
     u.note(ctx.liveInstitution ? 'This card describes the form. Form questions and responses are managed in a later workflow.' : 'Created as a draft identified form. Add its questions in Forms & surveys.');
-  if (c.type === 'Mentor Program') details += choice(`resource-${i}`, 'Approved Coach Program', [['', 'Choose a published program'], ...ctx.s.programs.filter(x => ['Published','Paused'].includes(x.status) && (ctx.s.programLinks || []).some(l => l.programId === x.id && l.institutionId === org.id && l.status === 'Active')).map(x => [x.id, x.title])], c.resourceId || '');
-  if (c.type === 'Competition') details += choice(`resource-${i}`, 'Competition', [['', 'Choose a competition'], ...ctx.s.competitions.filter(x => x.ownerId === org.id).map(x => [x.id, x.title])], c.resourceId || '');
-  if (c.type === 'Outdoor Activity') details += choice(`resource-${i}`, 'Your Outdoor Activity', [['', 'Choose one of your activities'], ...ctx.s.experiences.filter(x => x.ownerId === org.id && !['Cancelled','Archived'].includes(x.status)).map(x => [x.id, `${x.title} · ${x.status}`])], c.resourceId || '') + u.note('Linked, not copied: the activity keeps its own bookings and capacity. Students book it separately.');
+  if (c.type === 'Mentor Program') details += choice(`resource-${i}`, 'Approved Coach Program', [['', 'Choose a published program'], ...ctx.s.programs.filter(x => ['Published','Paused'].includes(x.status) && (ctx.s.programLinks || []).some(l => l.programId === x.id && l.institutionId === org.id && l.status === 'Active')).map(x => [x.id, x.title])], c.resourceId || '', true);
+  if (c.type === 'Competition') details += choice(`resource-${i}`, 'Competition', [['', 'Choose a competition'], ...ctx.s.competitions.filter(x => x.ownerId === org.id).map(x => [x.id, x.title])], c.resourceId || '', !ctx.liveInstitution);
+  if (c.type === 'Outdoor Activity') details += choice(`resource-${i}`, 'Your Outdoor Activity', [['', 'Choose one of your activities'], ...ctx.s.experiences.filter(x => x.ownerId === org.id && (ctx.liveInstitution ? ['Published','RegistrationClosed'].includes(x.status) && (!x.initiativeId || x.initiativeId === d.id) : !['Cancelled','Archived'].includes(x.status))).map(x => [x.id, `${x.title} · ${x.status}`])], c.resourceId || '', !ctx.liveInstitution) + u.note('Linked, not copied: the activity keeps its own bookings and capacity. Students book it separately.');
   if (c.type === 'Structured Group Activity') details += u.note('Coaches assign approved Meaningful Practices to your internal groups.');
-  return `<section class="item-editor builder-component-card">${head}<div class="builder-component-details">${details}<label class="builder-activation"><input type="checkbox" name="ready-${i}" ${c.planned ? '' : 'checked'}><span><strong>Publish this component now</strong><small>Leave off to keep the card planned and complete its details later.</small></span></label></div></section>`;
+  return `<section class="item-editor builder-component-card">${head}<div class="builder-component-details">${details}<label class="builder-activation"><input type="checkbox" name="ready-${i}" ${c.planned ? '' : 'checked'}><span><strong>Publish this component now</strong><small>Complete the fields marked with an asterisk to publish this component, or leave this unchecked to keep it planned.</small></span></label></div></section>`;
 }
 
 /** Public card + detail preview — the same facts the Explore projection shows. */
@@ -85,9 +134,13 @@ export function publicPreview(org, d) {
 
 export function initiativeBuilder(ctx, existing) {
   const org = ctx.liveInstitution || orgFor(ctx.s);
-  const revising = ctx.liveInstitution && existing?.status === 'Published';
+  const revising = ctx.liveInstitution && isPublished(existing?.status);
   const d = draftFor(ctx, 'initiative', existing ? structuredClone(existing) : blank());
   delete d.registrationForm;
+  if (ctx.liveInstitution) {
+    d.venue = d.address = d.mapCenter = null;
+    if (['Face-to-Face','InPerson'].includes(d.deliveryMode)) d.deliveryMode = 'In-person';
+  }
   d.components = (d.components || []).map(c => {
     if(c.planned !== undefined)return c;
     const validOutdoor=c.type!=='Outdoor Activity'||ctx.s.experiences.some(e=>e.id===c.resourceId&&e.ownerId===org.id&&!['Cancelled','Archived'].includes(e.status));
@@ -99,24 +152,33 @@ export function initiativeBuilder(ctx, existing) {
   const asked = ctx.route.query.get('mode');
   if (!existing && asked && DELIVERY_MODES.some(m => m[0] === asked) && !d.title) d.deliveryMode = asked;
   d.deliveryMode ||= (d.modes || []).length > 1 || d.primaryMode === 'Hybrid' ? 'Hybrid' : (d.modes || [])[0] || 'Online';
+  applyFixedSessionFormat(d, ctx.liveInstitution);
   if(ctx.liveInstitution) d.modes = modesFor(d.deliveryMode);
   const online = ['Online','Hybrid'].includes(d.deliveryMode), physical = ['In-person','Hybrid'].includes(d.deliveryMode);
-  const errors = publishBlockers(ctx.s, {...d, status:'Draft'}).filter(e => e.step === d.step && (d.errors || []).length);
+  const blockersFor = draft => publishBlockers(ctx.s, {...draft, ownerId:org.id, status:'Draft'}, !!ctx.liveInstitution);
+  const errors = blockersFor(d).filter(e => e.step === d.step && (d.errors || []).length);
   let body = '';
-  if (d.step === 0) body = section('Identity', `${field('title', 'Initiative title', d.title, {required:true, errors})}<div class="form-grid">${choice('topic', 'Category / topic', TOPICS, TOPICS.includes(d.topic) ? d.topic : 'Other')}${choice('timezone', 'Time zone', ZONES, d.timezone)}</div>${d.topic === 'Other' || !TOPICS.includes(d.topic) ? field('topicOther', 'Your topic', d.topic === 'Other' ? '' : d.topic, {required:true}) : ''}${area('objective', 'Primary objective', d.objective, {required:true, errors, hint:'What participants will be able to do. Avoid medical or treatment claims.'})}${area('summary', 'Short public summary', d.summary, {required:true, errors, hint:'Shown on the Explore card. One or two sentences.'})}${area('description', 'Full description (optional)', d.description, {rows:4})}`)
+  if (d.step === 0) body = section('Identity', `${field('title', 'Initiative title', d.title, {required:true, errors})}<div class="form-grid">${choice('topic', 'Category / topic', TOPICS, TOPICS.includes(d.topic) ? d.topic : 'Other', true)}${choice('timezone', 'Time zone', ZONES, d.timezone, true)}</div>${d.topic === 'Other' || !TOPICS.includes(d.topic) ? field('topicOther', 'Your topic', d.topic === 'Other' ? '' : d.topic, {required:true}) : ''}${area('objective', 'Primary objective', d.objective, {required:true, errors, hint:'What participants will be able to do. Avoid medical or treatment claims.'})}${area('summary', 'Short public summary', d.summary, {required:true, errors, hint:'Shown on the Explore card. One or two sentences.'})}${area('description', 'Full description (optional)', d.description, {rows:4})}`)
     + section('Dates', `<div class="form-grid">${field('start', 'Start date', d.start, {type:'date', required:true, errors})}${field('end', 'Expected end date', d.end, {type:'date', required:true, errors})}</div>`)
     + section('Cover image', `${builderChoice('coverImage', 'Image (optional)', COVERS, d.cover.image, {images:true})}${d.cover.image ? field('coverAlt', 'Alternative text', d.cover.alt, {hint:'Describe the image for screen-reader users.'}) : ''}`)
     + `<p class="static-info">${u.icon('shield')} Owned by <strong>${u.esc(org.name)}</strong> (verified) · Representative ${u.esc(ctx.person.name)}. Ownership resolves automatically.</p>`;
   if (d.step === 1) body = section('Audience & eligibility', `${field('audience', 'Intended audience', d.audience, {required:true, errors})}<div class="form-grid">${field('minAge', 'Minimum age', d.minAge, {type:'number', extra:'min="0" max="120"'})}${field('maxAge', 'Maximum age', d.maxAge, {type:'number', extra:'min="0" max="120"', errors})}</div>${choice('country', 'Audience country (optional)', [['','Any country'],['Jordan','Jordan'],['Saudi Arabia','Saudi Arabia'],['United Arab Emirates','United Arab Emirates'],['Other','Other']], d.country || '')}${d.country === 'Other' ? field('countryOther', 'Country', d.countryOther || '') : ''}${area('requirements', 'Participant requirements (optional)', d.requirements)}${area('consent', 'Consent participants agree to', d.consent, {required:true, errors})}`)
-    + section('Delivery mode', `<div class="builder-mode" role="radiogroup" aria-label="Initiative delivery mode">${DELIVERY_MODES.map(([v, l, t]) => `<label class="builder-mode-option"><input type="radio" name="deliveryMode" value="${v}" ${d.deliveryMode === v ? 'checked' : ''}><span>${u.icon(v === 'Online' ? 'globe' : v === 'Hybrid' ? 'hybrid' : 'people')}<strong>${u.esc(l)}</strong><small>${u.esc(t)}</small></span></label>`).join('')}</div><p class="iw-muted">The overall mode decides what you publish below. Each session keeps its own format: ${u.esc(sessionFormats(d.deliveryMode).join(' / '))} sessions fit a ${u.esc(deliveryLabel(d.deliveryMode))} initiative.</p>`)
-    + (online ? section('Online access', `<div class="form-grid">${choice('platform', 'Meeting platform', [['','Choose a platform'],['Zoom','Zoom'],['Google Meet','Google Meet'],['Microsoft Teams','Microsoft Teams'],['Webex','Webex'],['Other','Other']], d.platform || '', 'required')}${choice('linkPolicy', 'When participants receive the link (optional)', [['','Not specified yet'],['24h','24 hours before each session'],['confirmed','As soon as their session place is confirmed'],['day','On the morning of each session']], d.linkPolicy || '')}</div>${d.platform === 'Other' ? field('platformOther', 'Platform name', d.platformOther || '', {required:true}) : ''}${area('onlineDetails', 'How online participants join (optional)', d.onlineDetails, {hint:'Never paste a private meeting link here — links go only to confirmed registrants.', placeholder:'A protected meeting link is shared with confirmed registrants before each session.'})}${field('captions', 'Accessibility online (optional)', d.captions || '', {hint:'Captions, recordings, low-bandwidth options.'})}`, 'Shown publicly without the private link.') : '')
-    + (physical ? section('Place on the map', `${mapPicker('venue', d.venue, d.address, d.mapCenter || org.city || 'Amman')}${choice('attendanceMethod', 'On-site check-in method', ['Booking code or roster check by the assigned Supervisor','QR booking code at the door','Paper roster confirmed by the Supervisor'], d.attendanceMethod)}`, 'Select the meeting place on the map. Attendance needs an active Supervisor.') : '')
+    + section('Initiative Delivery Mode', `<div class="builder-mode" role="radiogroup" aria-label="Initiative delivery mode">${DELIVERY_MODES.map(([v, l, t]) => `<label class="builder-mode-option"><input type="radio" name="deliveryMode" value="${v}" ${d.deliveryMode === v ? 'checked' : ''}><span>${u.icon(v === 'Online' ? 'globe' : v === 'Hybrid' ? 'hybrid' : 'people')}<strong>${u.esc(l)}</strong><small>${u.esc(t)}</small></span></label>`).join('')}</div><p class="iw-muted">The overall mode decides what you publish below. Each session keeps its own format: ${u.esc((ctx.liveInstitution ? liveFormats(d.deliveryMode) : sessionFormats(d.deliveryMode)).map(deliveryLabel).join(' / '))} sessions fit a ${u.esc(deliveryLabel(d.deliveryMode))} initiative.</p>`, '', true)
+    + (ctx.liveInstitution && online ? section('Online access policy', choice('linkPolicy','When should participants receive the meeting link?',
+      [['24h','24 hours before the session'],['confirmed','Immediately after confirmed session registration'],
+        ['day','On the morning of the session']],d.linkPolicy || '24h'),
+      'Morning release is at 08:00 in the session time zone, or when the session starts if it begins earlier.') : '')
+    + (!ctx.liveInstitution && online ? section('Online access', `<div class="form-grid">${choice('platform', 'Meeting platform', [['','Choose a platform'],['Zoom','Zoom'],['Google Meet','Google Meet'],['Microsoft Teams','Microsoft Teams']], d.platform || '', true)}${choice('linkPolicy', 'When participants receive the link (optional)', [['','Not specified yet'],['24h','24 hours before each session'],['confirmed','As soon as their session place is confirmed'],['day','On the morning of each session']], d.linkPolicy || '')}</div>${d.platform === 'Other' ? field('platformOther', 'Platform name', d.platformOther || '', {required:true}) : ''}${area('onlineDetails', 'How online participants join (optional)', d.onlineDetails, {hint:'Never paste a private meeting link here — links go only to confirmed registrants.', placeholder:'A protected meeting link is shared with confirmed registrants before each session.'})}${field('captions', 'Accessibility online (optional)', d.captions || '', {hint:'Captions, recordings, low-bandwidth options.'})}`, 'Shown publicly without the private link.') : '')
+    + (!ctx.liveInstitution && physical ? section('Place on the map', `${mapPicker('venue', d.venue, d.address, d.mapCenter || org.city || 'Amman')}${choice('attendanceMethod', 'On-site check-in method', ['Booking code or roster check by the assigned Supervisor','QR booking code at the door','Paper roster confirmed by the Supervisor'], d.attendanceMethod)}`, 'Select the meeting place on the map. Attendance needs an active Supervisor.', true) : '')
+    + (ctx.liveInstitution ? field('coverage','Geographical coverage (optional)',d.coverage,{extra:'maxlength="120"'}) : '')
     + section('Capacity & applications', `<div class="form-grid">${field('capacity', `Accepted-student capacity (1–${MAX_SEATS})`, d.capacity, {type:'number', required:true, extra:`min="1" max="${MAX_SEATS}"`, errors, hint:'Pending and waiting-list applicants never use a seat.'})}${field('registrationOpen', 'Applications open', d.registrationOpen, {type:'date'})}${field('registrationClose', 'Applications close', d.registrationClose, {type:'date', errors})}</div>`)
     + section('Withdrawal information', area('withdrawal', 'Cancellation & withdrawal information', d.withdrawal));
   if (d.step === 2) body = `<p>Add the components this initiative needs. Start with a simple card, then add details when ready.</p><div class="component-gallery is-rich">${COMPONENTS.filter(([type])=>!ctx.liveInstitution || type!=='Mentor Program').map(([type, text]) => `<button type="button" data-action="builder-component-add" data-type="${u.esc(type)}"><strong>${u.esc(type)}</strong><small>${u.esc(text)}</small><span aria-hidden="true">+</span></button>`).join('')}</div>`
     + (d.components.length ? d.components.map((c, i) => componentEditor(c, i, d, ctx, org, errors)).join('') : '<div class="builder-empty">No components yet. Choose one above.</div>');
   if (d.step === 3) {
-    if (ctx.liveInstitution) body = `<div class="builder-team-start">${u.icon('people')}<div><h3>Staff & groups</h3><p>Staff invitations and groups will become available in the staffing workflow. You can continue to publication.</p></div></div>`;
+    if (ctx.liveInstitution) body = `<div class="builder-team-start">${u.icon('people')}<div><h3>Staff & groups</h3>
+      ${revising ? u.link('Manage staff and groups',ctx.workspacePath('organization/team?initiative='+d.id),'button quiet') :
+        '<p>After publication, invite staff and create groups from the Staff page.</p>'}</div></div>`;
     else if (!d.id) body = `<div class="builder-team-start">${u.icon('people')}<div><h3>Invite your team when ready</h3><p>Save this private draft to invite staff and create groups.</p>${u.button('Save draft to invite', 'initiative-ensure', {}, 'button secondary small')}</div></div>`;
     else {
       const staff = staffFor(ctx.s, d.id), groups = ctx.s.groups.filter(g => g.parentType === 'initiative' && g.initiativeId === d.id);
@@ -131,7 +193,7 @@ export function initiativeBuilder(ctx, existing) {
     + section('Conduct & attendance', `${area('discipline', 'Participant disciplinary policy', d.policies.discipline)}${area('attendance', 'Attendance rule', d.policies.attendance)}${area('excuse', 'Absence & excuse rule', d.policies.excuse)}${area('makeup', 'Make-up / waiver rule', d.policies.makeup, {hint:'Leave “Not configured” unless you publish an explicit rule. An accepted excuse never counts as attendance.'})}`)
     + section('Completion, privacy & notices', `${area('completion', 'Completion criteria', d.policies.completion, {required:true, errors, hint:'Published before enrollment. Check-in or an accepted excuse alone never implies completion.'})}${area('privacy', 'Privacy & safety', d.policies.privacy)}${area('notifications', 'Participant notifications', d.policies.notifications)}`);
   if (d.step === 5) {
-    const blockers = publishBlockers(ctx.s, {...d, status:'Draft'});
+    const blockers = blockersFor(d);
     const warnings = [];
     if (ctx.liveInstitution) warnings.push('Publication makes the Initiative discoverable. Applications, bookings and staff invitations will become available in their own workflows.');
     else {
@@ -152,18 +214,24 @@ export function initiativeBuilder(ctx, existing) {
     banner:draft => `<div class="builder-banner">${scene(sceneKey('initiative', draft.deliveryMode), {size:'band'})}<div><span class="ds-chip is-neutral"><i aria-hidden="true"></i>${u.esc(deliveryLabel(draft.deliveryMode))} initiative</span><p>${u.esc(DELIVERY_MODES.find(m => m[0] === draft.deliveryMode)?.[2] || '')}</p></div></div>`,
     preview:draft => publicPreview(org, draft),
     publishedMessage:'Published. It is now visible in the regular Explore page.',
-    validate(draft, step) { return step === 2 ? [] : publishBlockers(ctx.s, {...draft, status:'Draft'}).filter(e => e.step === step).map(e => e.message); },
-    publishDisabled:draft => publishBlockers(ctx.s, {...draft, status:'Draft'}).length > 0,
+    validate(draft, step) { return step === 2 ? [] : blockersFor(draft).filter(e => e.step === step).map(e => e.message); },
+    publishDisabled:draft => blockersFor(draft).length > 0,
     capture(d, v, f) {
       if (d.step === 0) { for (const k of ['title','objective','summary','description','start','end','timezone']) d[k] = v[k] ?? d[k]; if (v.topic !== undefined) d.topic = v.topic === 'Other' ? (v.topicOther?.trim() || 'Other') : v.topic; d.cover = {image:v.coverImage || '', alt:v.coverAlt || ''}; }
-      if (d.step === 1) { for (const k of ['audience','requirements','consent','country','venue','address','mapCenter','platform','platformOther','linkPolicy','onlineDetails','captions','attendanceMethod','registrationOpen','registrationClose','withdrawal']) if (v[k] !== undefined) d[k] = v[k]; if (v.country === 'Other') d.countryOther = v.countryOther || ''; d.minAge = v.minAge === '' ? '' : Number(v.minAge); d.maxAge = v.maxAge === '' ? '' : Number(v.maxAge); d.capacity = ctx.liveInstitution && v.capacity === '' ? null : Number(v.capacity); if (DELIVERY_MODES.some(m => m[0] === v.deliveryMode)) d.deliveryMode = v.deliveryMode; d.modes = modesFor(d.deliveryMode); d.primaryMode = d.deliveryMode; d.cost = {type:'Free', price:0, currency:'JOD'}; }
-      if (d.step === 2) d.components = d.components.map((c, i) => { if (!c.expanded) return c; const next = {...c, planned:!f.elements[`ready-${i}`]?.checked, title:v[`title-${i}`] ?? c.title, description:v[`description-${i}`] ?? c.description}; if (['Session','Workshop'].includes(c.type)) Object.assign(next, {date:v[`date-${i}`] ?? c.date, format:v[`format-${i}`] ?? c.format, time:v[`time-${i}`] ?? c.time, endTime:v[`endTime-${i}`] ?? c.endTime, venue:v[`venue-${i}`] ?? c.venue, address:v[`address-${i}`] ?? c.address, mapCenter:v[`mapCenter-${i}`] ?? c.mapCenter, meeting:v[`meeting-${i}`] ?? c.meeting, platform:v[`platform-${i}`] ?? c.platform, capacity:Number(v[`capacity-${i}`] || c.capacity || 30), attendanceRequired:f.elements[`attendance-${i}`]?.checked !== false, publish:f.elements[`publish-${i}`]?.checked !== false}); if (['Mentor Program','Competition','Outdoor Activity'].includes(c.type)) {next.resourceId = v[`resource-${i}`] ?? c.resourceId ?? ''; const source = c.type === 'Mentor Program' ? ctx.s.programs : c.type === 'Competition' ? ctx.s.competitions : ctx.s.experiences; if (!next.title?.trim()) next.title = source.find(x => x.id === next.resourceId)?.title || ''; } if(c.type === 'Survey or Quiz') next.purpose = v[`purpose-${i}`] ?? c.purpose; return next; });
+      if (d.step === 1) { for (const k of ['audience','requirements','consent','country','coverage','venue','address','mapCenter','platform','platformOther','linkPolicy','onlineDetails','captions','attendanceMethod','registrationOpen','registrationClose','withdrawal']) if (v[k] !== undefined) d[k] = v[k]; if (v.country === 'Other') d.countryOther = v.countryOther || ''; d.minAge = v.minAge === '' ? '' : Number(v.minAge); d.maxAge = v.maxAge === '' ? '' : Number(v.maxAge); d.capacity = ctx.liveInstitution && v.capacity === '' ? null : Number(v.capacity); if (DELIVERY_MODES.some(m => m[0] === v.deliveryMode)) d.deliveryMode = v.deliveryMode; applyFixedSessionFormat(d, ctx.liveInstitution); d.modes = modesFor(d.deliveryMode); d.primaryMode = d.deliveryMode; d.cost = {type:'Free', price:0, currency:'JOD'}; }
+      if (d.step === 2) d.components = d.components.map((c, i) => { if (!c.expanded || ctx.liveInstitution && isPublished(d.status) && c.type === 'Session' && c.resourceId) return c; const next = {...c, planned:!f.elements[`ready-${i}`]?.checked, title:v[`title-${i}`] ?? c.title, description:v[`description-${i}`] ?? c.description}; if (['Session','Workshop'].includes(c.type)) Object.assign(next, {date:v[`date-${i}`] ?? c.date, format:v[`format-${i}`] ?? c.format, time:v[`time-${i}`] ?? c.time, endTime:v[`endTime-${i}`] ?? c.endTime, venue:v[`venue-${i}`] ?? c.venue, address:v[`address-${i}`] ?? c.address, mapCenter:v[`mapCenter-${i}`] ?? c.mapCenter, meeting:v[`meeting-${i}`] ?? c.meeting, platform:v[`platform-${i}`] ?? c.platform, capacity:Number(v[`capacity-${i}`] || c.capacity || 30), attendanceRequired:f.elements[`attendance-${i}`]?.checked !== false, publish:f.elements[`publish-${i}`]?.checked !== false}); if (ctx.liveInstitution && c.type === 'Session') {
+          const number = name => v[`${name}-${i}`] === '' ? null :
+            v[`${name}-${i}`] === undefined ? c[name] : Number(v[`${name}-${i}`]);
+          Object.assign(next,{publish:!next.planned,mapCenter:v[`city-${i}`] ?? c.mapCenter,room:v[`room-${i}`] ?? c.room,
+            arrival:v[`arrival-${i}`] ?? c.arrival,latitude:number('latitude'),longitude:number('longitude'),
+            onlineCapacity:number('onlineCapacity'),inPersonCapacity:number('inPersonCapacity')});
+        } if (['Mentor Program','Competition','Outdoor Activity'].includes(c.type)) {next.resourceId = v[`resource-${i}`] ?? c.resourceId ?? ''; const source = c.type === 'Mentor Program' ? ctx.s.programs : c.type === 'Competition' ? ctx.s.competitions : ctx.s.experiences; if (!next.title?.trim()) next.title = source.find(x => x.id === next.resourceId)?.title || ''; } if(c.type === 'Survey or Quiz') next.purpose = v[`purpose-${i}`] ?? c.purpose; return next; });
       if (d.step === 3) d.components = d.components.map((c, i) => c.type === 'Session' && f.querySelector(`[name="duty-${i}"]`) ? {...c, supervisorIds:parseChecks(f, `duty-${i}`)} : c);
       if (d.step === 4) { d.policies = {...d.policies, waitlist:f.elements.waitlist?.checked, offerManual:f.elements.offerManual?.checked || false, offerHours:Number(v.offerHours || 24), discipline:v.discipline, attendance:v.attendance, excuse:v.excuse, makeup:v.makeup, completion:v.completion, privacy:v.privacy, notifications:v.notifications}; d.completion = v.completion; }
       if (d.step === 5 && revising) d.revisionReason = v.revisionReason;
     },
     itemAction(a, t, d, ctx) {
-      if (a === 'builder-component-add') { const type = t.dataset.type; if (!COMPONENTS.some(([value]) => value === type)) return true; d.components.push({id:id('component'), type, kind:type, title:'', description:'', format:sessionFormats(d.deliveryMode)[0], planned:true, publish:true, attendanceRequired:true, expanded:false}); return true; }
+      if (a === 'builder-component-add') { const type = t.dataset.type; if (!COMPONENTS.some(([value]) => value === type)) return true; d.components.push({id:ctx.liveInstitution && type === 'Session' ? crypto.randomUUID() : id('component'), type, kind:type, title:'', description:'', format:(ctx.liveInstitution ? liveFormats(d.deliveryMode) : sessionFormats(d.deliveryMode))[0], planned:true, publish:true, attendanceRequired:true, expanded:false}); return true; }
       if (a === 'builder-component-toggle') { const c=d.components[Number(t.dataset.index)]; if(c)c.expanded=!c.expanded; return true; }
       return reorder(a, t, d.components);
     },

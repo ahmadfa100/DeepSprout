@@ -33,7 +33,14 @@ internal static class InAppNotifications
         (Application, "initiative.publication.suspended") => new("Initiative suspended", "The Initiative associated with your application was suspended.", "Initiative"),
         (Application, "initiative.publication.restored") => new("Initiative restored", "Publication was restored for the Initiative associated with your application.", "Initiative"),
         (InitiativeSessions.SessionResource, "SessionRescheduled") => new("Session rescheduled", "A session you registered for has updated details.", "Initiative session"),
+        (InitiativeSessions.SessionResource, "SessionDetailsChanged") => new("Session details updated", "Check the current meeting link or arrival details before attending.", "Initiative session"),
         (InitiativeSessions.SessionResource, "SessionCancelled") => new("Session cancelled", "A session you registered for was cancelled.", "Initiative session"),
+        (InitiativeSessions.SessionResource, "SessionConfirmed") => new("Session registration confirmed", "Your session registration is confirmed.", "Initiative session"),
+        (InitiativeSessions.SessionResource, "SessionConfirmedLinkAvailable") => new("Session registration confirmed", "Your session registration is confirmed and the meeting link is available in DeepSprout.", "Initiative session"),
+        (InitiativeSessions.SessionResource, "SessionDayLinkAvailable") => new("Session starts in 24 hours", "Your session is tomorrow. The meeting link is available in DeepSprout.", "Initiative session"),
+        (InitiativeSessions.SessionResource, "SessionLinkAvailable") => new("Meeting link available", "Open the session in DeepSprout to view your meeting link.", "Initiative session"),
+        (InitiativeSessions.SessionResource, "SessionDayReminder") => new("Session starts in 24 hours", "Check the current schedule in DeepSprout.", "Initiative session"),
+        (InitiativeSessions.SessionResource, "SessionSoonReminder") => new("Session starts soon", "Check the session for your joining or arrival details.", "Initiative session"),
         (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Confirmed") => new("Outdoor booking confirmed", "Your place was confirmed.", "Outdoor Activity"),
         (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Cancelled") => new("Outdoor booking cancelled", "Your booking was cancelled.", "Outdoor Activity"),
         (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Queued") => new("Outdoor waiting list", "You joined the waiting list.", "Outdoor Activity"),
@@ -44,7 +51,12 @@ internal static class InAppNotifications
         (OutdoorActivityBookings.BookingKind, "OutdoorActivity.Pending") => new("Outdoor booking request", "Your booking request is pending.", "Outdoor Activity"),
         (OutdoorActivityBookings.BookingKind, "OutdoorActivity.ActivitySuspended") => new("Outdoor Activity suspended", "Publication was suspended for the activity associated with your booking.", "Outdoor Activity"),
         (OutdoorActivityBookings.BookingKind, "OutdoorActivity.ActivityRestored") => new("Outdoor Activity restored", "Publication was restored for the activity associated with your booking.", "Outdoor Activity"),
+        (OutdoorActivityBookings.BookingKind, "OutdoorActivity.ActivityRevised") => new("Outdoor Activity updated", "Check your booking for schedule and activity updates.", "Outdoor Activity"),
         (Recipient, "AssignmentReviewed") => new("Assignment reviewed", "Your Coach reviewed a submission.", "Student workspace"),
+        (Recipient, "AssignmentPublished") => new("New assignment", "Your Coach assigned new work to you.", "Student workspace"),
+        (Recipient, "AssignmentDueSoon") => new("Assignment due soon", "Check your assignment deadline and submission options.", "Student workspace"),
+        (Recipient, "AssignmentRevisionRequested") => new("Assignment revision requested", "Your Coach requested changes to your work. See their feedback in DeepSprout.", "Student workspace"),
+        (Recipient, "PhysicalReceiptConfirmed") => new("Physical submission received", "Your Coach confirmed they received your work.", "Student workspace"),
         (Appointment, "AppointmentAccepted") => new("Staff appointment accepted", "Your staff appointment was activated.", "Staff workspace"),
         (Appointment, "AppointmentRevoked") => new("Staff appointment revoked", "The Institution ended this staff appointment.", "Staff workspace"),
         (Excuse, "ExcuseRecommended") => new("Excuse recommendation recorded", "A Supervisor has reviewed your absence excuse for an Institution decision.", "Initiative session"),
@@ -106,7 +118,8 @@ internal static class InAppNotifications
         var accepted = apps.Where(item => item.row.Status == "Accepted" && eligible.Any(row => row.Id == item.initiative.Id));
         var activities = from row in db.Set<Experience>().AsNoTracking()
                          join org in db.Set<Organization>() on row.OrganizationId equals org.Id
-                         where org.Kind == "Institution" && org.Status == "Verified" && (row.Status == "Published" || row.Status == "Completed")
+                         where org.Kind == "Institution" && org.Status == "Verified" &&
+                             (row.Status == "Published" || row.Status == "Completed" || row.Status == "Cancelled")
                          select row;
         var bookings = from row in db.Set<ExperienceBooking>().AsNoTracking()
                        join activity in activities on row.ExperienceId equals activity.Id

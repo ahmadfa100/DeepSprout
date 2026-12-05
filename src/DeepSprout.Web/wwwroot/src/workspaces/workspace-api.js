@@ -4,10 +4,10 @@ export async function workspaceRequest(path, payload, method = payload === undef
     const session = await fetch('/account/session',{cache:'no-store',redirect:'manual'});
     if (!session.ok) throw Object.assign(new Error('Sign in again to continue.'),{status:session.status});
     headers.RequestVerificationToken = (await session.json()).requestToken;
-    headers['Content-Type'] = 'application/json';
+    if (!(payload instanceof FormData)) headers['Content-Type'] = 'application/json';
   }
   const response = await fetch(path,{cache:'no-store',headers,method,
-    body:payload === undefined ? undefined : JSON.stringify(payload)});
+    body:payload === undefined || payload instanceof FormData ? payload : JSON.stringify(payload)});
   if (response.status === 204) return null;
   if (response.ok && responseType === 'blob') {
     if (!/^text\/csv(?:;|$)/i.test(response.headers.get('content-type') || ''))

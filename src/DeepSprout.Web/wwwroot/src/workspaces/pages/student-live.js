@@ -34,7 +34,7 @@ export function render(ctx) {
   const choices = Array.from(new Map(data.memberships.map(row=>[row.initiativeId,row.title])));
   const picker = choices.length > 1 ? select('live-student-initiative','Initiative',choices,selected?.initiativeId) : '';
   if (ctx.route.page === 'garden') return renderLiveGarden(data.garden,picker);
-  if (ctx.route.page === 'sessions') return sessions.render(data.sessions,picker,selected);
+  if (ctx.route.page === 'sessions') return sessions.render(data.sessions,picker,selected,data.individualEnabled);
   if (ctx.route.page === 'progress') return sessions.progress(data.sessions,selected,picker);
   if (ctx.route.page === 'tasks') return head({eyebrow:'INITIATIVE ASSIGNMENTS',title:'My Tasks',meta:picker})+
     work.render(data.tasks,'live-student-work',Boolean(ctx.route.id));
@@ -74,6 +74,7 @@ export function render(ctx) {
 }
 
 export function mount(ctx) {
+  if (ctx.route.page === 'tasks') work.mountMethods(document.querySelector('[data-tk-board="live-student-work"]'));
   if (ctx.route.page === 'sessions') sessions.mount(ctx.staffData.sessions,ctx);
 }
 
@@ -107,6 +108,6 @@ export async function submit(form,ctx) {
   if (!task) return;
   const button = form.querySelector('[type=submit]');
   button.disabled = true;
-  try { await work.save(task,'submit',form.elements.text.value); await ctx.render(); }
+  try { await work.save(task,'submit',form); await ctx.render(); }
   finally { button.disabled = false; }
 }

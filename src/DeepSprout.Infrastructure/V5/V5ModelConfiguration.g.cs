@@ -808,6 +808,7 @@ internal static class V5ModelConfiguration
             {
                 t.HasCheckConstraint("CK_Assignment_Status", "Status IN ('Draft','Published','Cancelled','Closed')");
                 t.HasCheckConstraint("CK_Assignment_ReviewMode", "ReviewMode IN ('SystemRule','CoachReview')");
+                t.HasCheckConstraint("CK_Assignment_SubmissionOptionsJson_IsJson", "[SubmissionOptionsJson] IS NULL OR ISJSON([SubmissionOptionsJson]) = 1");
                 t.HasCheckConstraint("CK_Assignment_HistoryJson_IsJson", "[HistoryJson] IS NULL OR ISJSON([HistoryJson]) = 1");
             });
             e.HasKey(x => x.Id).HasName("PK_Assignment");
@@ -829,6 +830,7 @@ internal static class V5ModelConfiguration
             e.Property(x => x.DueAtUtc).HasColumnType("datetime2(3)");
             e.Property(x => x.AllowLate).HasColumnType("bit").HasDefaultValueSql("0");
             e.Property(x => x.RevisionNo).HasColumnType("int").HasDefaultValueSql("1");
+            e.Property(x => x.SubmissionOptionsJson).HasColumnType("nvarchar(max)");
             e.Property(x => x.HistoryJson).HasColumnType("nvarchar(max)");
             e.HasIndex(x => x.PublicId, "UQ_Assignment_PublicId").IsUnique().HasFilter(null);
             e.HasIndex(x => x.PracticeVersionId, "IX_Assignment_PracticeVersionId");
@@ -860,7 +862,10 @@ internal static class V5ModelConfiguration
         });
         m.Entity<SubmissionAttempt>(e =>
         {
-            e.ToTable("SubmissionAttempt", "task");
+            e.ToTable("SubmissionAttempt", "task", t =>
+            {
+                t.HasCheckConstraint("CK_SubmissionAttempt_AttachmentsJson_IsJson", "[AttachmentsJson] IS NULL OR ISJSON([AttachmentsJson]) = 1");
+            });
             e.HasKey(x => x.Id).HasName("PK_SubmissionAttempt");
             e.Property(x => x.Id).HasColumnType("bigint").UseIdentityColumn();
             e.Property(x => x.RecipientId).HasColumnType("bigint");
@@ -870,12 +875,19 @@ internal static class V5ModelConfiguration
             e.Property(x => x.PracticeAttemptId).HasColumnType("bigint");
             e.Property(x => x.SubmittedAtUtc).HasColumnType("datetime2(3)");
             e.Property(x => x.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
+            e.Property(x => x.SubmissionMethod).HasColumnType("nvarchar(16)").HasMaxLength(16);
+            e.Property(x => x.AttachmentsJson).HasColumnType("nvarchar(max)");
+            e.Property(x => x.ReceivedByPersonId).HasColumnType("bigint");
+            e.Property(x => x.ReceivedAtUtc).HasColumnType("datetime2(0)");
+            e.Property(x => x.ReceiptNotes).HasColumnType("nvarchar(800)").HasMaxLength(800);
             e.HasIndex(x => new { x.RecipientId, x.AttemptNo }, "UQ_SubmissionAttempt_RecipientId_AttemptNo").IsUnique().HasFilter(null);
             e.HasIndex(x => x.PracticeAttemptId, "UX_SubmissionAttempt_PracticeAttemptId_1").IsUnique().HasFilter("PracticeAttemptId IS NOT NULL");
             e.HasOne<AssignmentRecipient>().WithMany().HasForeignKey(x => x.RecipientId).HasConstraintName("FK_SubmissionAttempt_RecipientId").OnDelete(DeleteBehavior.NoAction);
             e.HasOne<PracticeAttempt>().WithMany().HasForeignKey(x => x.PracticeAttemptId).HasConstraintName("FK_SubmissionAttempt_PracticeAttemptId").OnDelete(DeleteBehavior.NoAction);
             e.HasIndex(x => x.FileId, "IX_SubmissionAttempt_FileId");
             e.HasOne<SecureFile>().WithMany().HasForeignKey(x => x.FileId).HasConstraintName("FK_SubmissionAttempt_FileId").OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => x.ReceivedByPersonId, "IX_SubmissionAttempt_ReceivedByPersonId");
+            e.HasOne<Person>().WithMany().HasForeignKey(x => x.ReceivedByPersonId).HasConstraintName("FK_SubmissionAttempt_ReceivedByPersonId").OnDelete(DeleteBehavior.NoAction);
         });
         m.Entity<ReviewDecision>(e =>
         {
@@ -954,6 +966,8 @@ internal static class V5ModelConfiguration
                 t.HasCheckConstraint("CK_Session_Mode", "Mode IN ('Online','InPerson','Hybrid')");
                 t.HasCheckConstraint("CK_Session_Status", "Status IN ('Draft','Published','Cancelled','Completed')");
                 t.HasCheckConstraint("CK_Session_Capacity", "(OnlineCapacity IS NULL OR OnlineCapacity > 0) AND (InPersonCapacity IS NULL OR InPersonCapacity > 0)");
+                t.HasCheckConstraint("CK_Session_LocationJson_IsJson", "[LocationJson] IS NULL OR ISJSON([LocationJson]) = 1");
+                t.HasCheckConstraint("CK_Session_DraftScheduleJson_IsJson", "[DraftScheduleJson] IS NULL OR ISJSON([DraftScheduleJson]) = 1");
             });
             e.HasKey(x => x.Id).HasName("PK_Session");
             e.Property(x => x.Id).HasColumnType("bigint").UseIdentityColumn();
@@ -977,10 +991,14 @@ internal static class V5ModelConfiguration
             e.Property(x => x.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
             e.Property(x => x.RowVersion).HasColumnType("rowversion").IsRowVersion();
             e.Property(x => x.Venue).HasColumnType("nvarchar(300)").HasMaxLength(300);
-            e.Property(x => x.ProtectedLinkRef).HasColumnType("nvarchar(300)").HasMaxLength(300);
             e.Property(x => x.CheckInBeforeMinutes).HasColumnType("smallint");
             e.Property(x => x.CheckInAfterMinutes).HasColumnType("smallint");
             e.Property(x => x.CompletionRuleRef).HasColumnType("nvarchar(120)").HasMaxLength(120);
+            e.Property(x => x.Description).HasColumnType("nvarchar(2000)").HasMaxLength(2000);
+            e.Property(x => x.ProtectedLinkRef).HasColumnType("nvarchar(2000)").HasMaxLength(2000);
+            e.Property(x => x.LocationJson).HasColumnType("nvarchar(max)");
+            e.Property(x => x.DraftScheduleJson).HasColumnType("nvarchar(max)");
+            e.Property(x => x.PublishWithInitiative).HasColumnType("bit").HasDefaultValueSql("0");
             e.HasIndex(x => x.PublicId, "UQ_Session_PublicId").IsUnique().HasFilter(null);
             e.HasIndex(x => new { x.InitiativeId, x.StartsAtUtc }, "IX_Session_InitiativeId_StartsAtUtc").HasFilter("InitiativeId IS NOT NULL");
             e.HasIndex(x => new { x.ExperienceId, x.StartsAtUtc }, "IX_Session_ExperienceId_StartsAtUtc").HasFilter("ExperienceId IS NOT NULL");
@@ -1165,11 +1183,14 @@ internal static class V5ModelConfiguration
             e.Property(x => x.CancellationReason).HasColumnType("nvarchar(800)").HasMaxLength(800);
             e.Property(x => x.CreatedAtUtc).HasColumnType("datetime2(3)").HasDefaultValueSql("SYSUTCDATETIME()");
             e.Property(x => x.RowVersion).HasColumnType("rowversion").IsRowVersion();
+            e.Property(x => x.InitiativeId).HasColumnType("bigint");
             e.HasIndex(x => x.PublicId, "UQ_Experience_PublicId").IsUnique().HasFilter(null);
             e.HasIndex(x => x.OrganizationId, "IX_Experience_OrganizationId");
             e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).HasConstraintName("FK_Experience_OrganizationId").OnDelete(DeleteBehavior.NoAction);
             e.HasIndex(x => x.CurrentRevisionId, "IX_Experience_CurrentRevisionId");
             e.HasOne<ExperienceRevision>().WithMany().HasForeignKey(x => x.CurrentRevisionId).HasConstraintName("FK_Experience_CurrentRevisionId").OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => x.InitiativeId, "IX_Experience_InitiativeId");
+            e.HasOne<Initiative>().WithMany().HasForeignKey(x => x.InitiativeId).HasConstraintName("FK_Experience_InitiativeId").OnDelete(DeleteBehavior.NoAction);
         });
         m.Entity<ExperienceRevision>(e =>
         {

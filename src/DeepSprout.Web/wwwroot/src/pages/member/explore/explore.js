@@ -90,7 +90,7 @@
     } catch { myAttendance = []; attendanceError = 'Your attendance could not be loaded.'; }
   }
   function sqlSession(session) {
-    return {...session,sessionMode:session.mode,listing:'sql-session',kind:'session',kindLabel:'Session / Workshop',
+    return {...session,city:session.location?.city,sessionMode:session.mode,listing:'sql-session',kind:'session',kindLabel:'Session / Workshop',
       mode:{Online:'online',Hybrid:'hybrid',InPerson:'in-person'}[session.mode],
       summary:session.initiative,startDate:session.startsAtUtc.slice(0,10),endDate:session.endsAtUtc.slice(0,10)};
   }
@@ -595,8 +595,7 @@
     const item=current;
     const ages = item.minAge != null || item.maxAge != null
       ? ' · Ages '+(item.minAge ?? 'any')+'–'+(item.maxAge ?? 'any') : '';
-    const location = item.mode === 'online' ? 'Online' : (item.venue || item.city || 'In person')+
-      (item.mode === 'hybrid' ? ' or online' : '');
+    const delivery = sessionApi?.sessionMode(item.participationMode) || item.participationMode;
     const dates = [item.registrationOpen,item.registrationClose].map(fmtDay).filter(Boolean).join(' – ');
     const mine = myApplication(item.id);
     const canApply = signedIn && !applicationsError && item.applicationFormAvailable && item.registration === 'InWindow'
@@ -606,7 +605,7 @@
       media:item.image ? {src:root+item.image,alt:item.imageAlt} : null,
       kind:{icon:'i-flag',label:'Initiative'},badge:item.historical ? 'Historical Initiative' : trust(item),
       title:item.title,by:'Organized by <strong>'+esc(item.organizer)+'</strong>',lead:item.summary,
-      facts:[['When',esc(when(item)),'i-calendar'],['Where',esc(location),'i-globe'],
+      facts:[['When',esc(when(item)),'i-calendar'],['Initiative Delivery Mode',esc(delivery),'i-globe'],
         ['Capacity',esc(item.capacity)+' students','i-users'],['Application window',esc(dates || 'No dates listed'),'i-clock']],
       action:`<p class="ex-muted">${esc(sqlAvailability(item))}</p>${mine ? appChip(mine.status) : ''}
         ${canApply ? '<button type="button" class="ex-button" data-act="apply">Apply to join '+icon('i-arrow')+'</button>' : ''}
@@ -622,6 +621,9 @@
           (component.date?' · '+esc(fmtDay(component.date)+' · '+component.time+'–'+component.endTime+' · '+component.format):'')+
           (component.description?'<p>'+esc(component.description)+'</p>':'')+'</li>').join('')+'</ul>' : ''),
         section('Sessions & workshops',initiativeSessions(item.id)),
+        section('Outdoor Activities',item.activities?.length ? '<ul class="ex-session-list">'+item.activities.map(activity=>
+          `<li class="ex-session"><strong>${esc(activity.title)}</strong><button type="button" class="ex-button is-quiet ex-small"
+            data-open="${esc(activity.id)}" data-sql-outdoor-link>View activity</button></li>`).join('')+'</ul>' : ''),
         section('Participation rules',[item.consent,item.completion,item.withdrawal].filter(Boolean).map(text=>'<p>'+esc(text)+'</p>').join(''))
       ],foot:'Times in '+esc(item.timezone)
     }));
@@ -652,15 +654,18 @@
         <button type="submit" class="ex-button">Register for this session</button></form>`;
     view(frame({wrap:'data-sql-session="'+esc(session.id)+'"',kind:{icon:'i-calendar',label:'Session / Workshop'},badge:trust(item),
       title:session.title,by:'Organized by <strong>'+esc(session.organizer)+'</strong>',
-      facts:[['When',esc(when(item)),'i-calendar'],['Where',esc(where(item)),'i-pin'],
+      lead:session.description,
+      facts:[['When',esc(when(item)),'i-calendar'],['Where',esc(registration?.mode === 'Online' ? 'Online' : where(item)),'i-pin'],
         ['Seats',esc(sessionApi.modeSeats(session)),'i-users'],['Registration',esc(session.registrationState),'i-clock']],
       sections:[section('Initiative',`<button type="button" class="ex-button is-quiet ex-small" data-open="${esc(session.initiativeId)}">${esc(session.initiative)}</button>`),
+        registration?.mode !== 'Online' && session.venue ? section('Venue and arrival',sessionApi.venueMarkup(session)) : '',
         session.cancelReason ? section('Cancellation','<p>'+esc(session.cancelReason)+'</p>') : '',
         fact?.attendanceRequired ? section('Attendance and excuse','<div data-live-participant-attendance>'+
           attendanceApi.participantAttendance(fact,'ex-button')+'</div>') :
           registration && attendanceError ? section('Attendance','<p class="ex-error" role="alert">'+esc(attendanceError)+'</p>') : ''],
       action:(registration ? '<div>'+appChip(registration.status)+' · '+esc(sessionApi.sessionMode(registration.mode))+'</div>' : '')+
-        (meetingLink ? `<a class="ex-button" href="${esc(meetingLink)}" target="_blank" rel="noopener noreferrer">Join online</a>` : '')+
+        (sessionApi.sessionAccessStatus(item.details) ? '<p>'+esc(sessionApi.sessionAccessStatus(item.details))+'</p>' : '')+
+        (meetingLink ? `<a class="ex-button" href="${sessionApi.joinSession(session.id)}" target="_blank" rel="noopener noreferrer">Join Session</a>` : '')+
         (registration?.canCancel ? '<button type="button" class="ex-button is-quiet" data-live-session-cancel>Cancel registration</button>' : '')+
         (!registration || registration.status === 'Cancelled' ? registrationForm : '')+
         '<p class="ex-error" role="alert" data-live-session-error hidden></p>'}));
@@ -903,6 +908,8 @@
       facts:[['When',esc(when(item)+' · '+item.timeZoneId),'i-calendar'],['Where',esc(where(item)),'i-pin'],
         ['Availability',esc(outdoorAvailability(item)),'i-users'],['Price',esc(cost),'i-ticket']],
       sections:[
+        item.initiativeId ? section('Linked Initiative',`<button type="button" class="ex-button is-quiet ex-small"
+          data-open="${esc(item.initiativeId)}">View Initiative</button>`) : '',
         item.costKind === 'Paid' || booking?.costKind === 'Paid' ? '<p class="ex-muted">DeepSprout does not collect payment for this booking.</p>' : '',
         scheduled ? section('Schedule',`<ol class="exd-timeline">${scheduled}</ol>`) : '',
         section('Eligibility and consent',`<p>${esc(details.eligibility || item.audienceCode)}</p>
@@ -1088,7 +1095,7 @@
       <form class="ex-form" id="ex-live-form" novalidate>
         <p class="ex-muted">Applying as <strong>${esc(me.displayName || me.name)}</strong> · ${esc(me.email)}</p>
         <label class="ex-field"><span>Your age</span><input name="age" type="number" inputmode="numeric" min="1" max="120" required value="${esc(draft.age || '')}"><small>${esc(item.eligibility)}</small></label>
-        ${item.modes.length > 1 ? `<label class="ex-field"><span>How would you mostly take part?</span><select name="mode">${item.modes.map(m => `<option${draft.mode === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>` : ''}
+        ${item.modes.length > 1 ? sql ? '<p>Choose Online or Face-to-Face when registering for each session.</p>' : `<label class="ex-field"><span>How would you mostly take part?</span><select name="mode">${item.modes.map(m => `<option${draft.mode === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>` : ''}
         <label class="ex-field"><span>Why would you like to join? (optional)</span><textarea name="motivation" rows="3" maxlength="400">${esc(draft.motivation || '')}</textarea></label>
         ${item.cost?.type === 'Paid' ? `<div class="ex-commit"><p><strong>Paid initiative · ${esc(item.cost.price)} ${esc(item.cost.currency)}.</strong> Payment is simulated in this demo. No card is requested and nothing is charged.</p></div>` : ''}
         ${sql ? `<label class="ex-consent"><input type="checkbox" name="eligible"${draft.eligible ? ' checked' : ''} required><span>I meet the published eligibility requirements.${item.requirements ? ' '+esc(item.requirements) : ''}</span></label>` : ''}
@@ -1124,7 +1131,7 @@
   function showLiveReview() {
     const item = current;
     const sql = item.listing === 'sql';
-    const rows = [['Initiative', item.title], ['Institution', item.organizer], ['When', `${when(item)} · ${item.timezone}`], ['Your age', draft.age], ['Main mode', draft.mode], ['Cost', costText(item)],
+    const rows = [['Initiative', item.title], ['Institution', item.organizer], ['When', `${when(item)} · ${item.timezone}`], ['Your age', draft.age], ['Participation', item.listing === 'sql' && item.mode === 'hybrid' ? 'Choose for each session' : draft.mode], ['Cost', costText(item)],
       ['What happens', sql ? 'The Institution Representative reviews your application' : item.full ? 'Eligible applicants join the waiting list in order' : 'The Representative or a Supervisor reviews your application once']];
     if (draft.motivation) rows.push(['Why you’re joining', draft.motivation]);
     view(`<div style="height:var(--space-22)"></div>
@@ -1148,7 +1155,7 @@
         if (sql) {
           const saved = await requestApplications('/'+item.id+'/apply', {
             requestId:draft.requestId ||= crypto.randomUUID(), revision:item.revisionNo, age:Number(draft.age),
-            mode:draft.mode === 'In-person' ? 'InPerson' : 'Online', motivation:draft.motivation,
+            mode:item.mode === 'hybrid' ? null : draft.mode === 'In-person' ? 'InPerson' : 'Online', motivation:draft.motivation,
             consent:draft.consent, meetsRequirements:draft.eligible
           });
           await loadMyApplications();
@@ -1525,7 +1532,7 @@
         else showUnavailableSource('my-initiatives');
       }
       if (booking && location.hash === '#my-bookings') {
-        const entry = myOutdoor.bookings.find(row=>row.booking.id === booking && ['Published','Completed'].includes(row.activityStatus));
+        const entry = myOutdoor.bookings.find(row=>row.booking.id === booking && ['Published','Completed','Cancelled'].includes(row.activityStatus));
         if (entry) openSheet(entry.activityId,null,false,true,entry.booking.id);
         else showUnavailableSource('my-bookings');
       }

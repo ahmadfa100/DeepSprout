@@ -62,9 +62,9 @@ export async function load(route, profile) {
     const revision = route.query.get('revision');
     const record = await request('/'+encodeURIComponent(route.id)+(revision ? '?revision='+encodeURIComponent(revision) : ''));
     if (record.initiative.institutionId !== profile.id) throw new Error('This Initiative belongs to a different Institution.');
-    return {profile,record};
+    return {profile,record,outdoor:route.tail === 'edit' ? await outdoor.load(route,profile) : null};
   }
-  if (route.page === 'initiatives' && route.id === 'new') return {profile};
+  if (route.page === 'initiatives' && route.id === 'new') return {profile,outdoor:await outdoor.load(route,profile)};
   const initiatives = (await request(selection(profile.id))).map(entry);
   if (route.page === 'create') return {profile,initiatives,outdoor:await outdoor.load(route,profile)};
   if (['attendance','excuses'].includes(route.page)) {
@@ -167,14 +167,15 @@ export function render(ctx) {
   if (!r.id) return renderInitiativeList(scoped,data.initiatives);
   if (r.id === 'new') return initiativeBuilder(scoped);
   const item = entry(data.record.initiative);
-  if (r.tail === 'edit' && !r.query.has('revision') && ['Draft','Published'].includes(item.status))
+  if (r.tail === 'edit' && !r.query.has('revision') && ['Draft','Published','RegistrationClosed'].includes(item.status))
     return initiativeBuilder(scoped,{...item,title:data.record.initiative.draft?.title || ''});
   return renderInitiativeDetail(scoped,item);
 }
 
 async function save(ctx, path, draft, publish) {
   const record = ctx.institutionData.record?.initiative;
-  if (record?.status === 'Published' && !publish) {
+  const revising = ['Published','RegistrationClosed'].includes(record?.status);
+  if (revising && !publish) {
     await ctx.render();
     return;
   }
@@ -184,7 +185,6 @@ async function save(ctx, path, draft, publish) {
   const details = {...draft,minAge:draft.minAge === '' ? null : draft.minAge,
     maxAge:draft.maxAge === '' ? null : draft.maxAge};
   if (publish) {
-    const revising = record?.status === 'Published';
     const published = await request('/'+id+(revising ? '/revise' : '/publish'),'POST',
       revising ? {draft:details,version,reason:draft.revisionReason} : {version});
     delete ctx.localUI.initiativeBuilder;
@@ -197,6 +197,7 @@ async function save(ctx, path, draft, publish) {
     {draft:details,stage:draft.step,version});
   draft.serverVersion = saved.version;
   draft.savedAt = saved.savedAt;
+  if (saved.draft?.components) draft.components = saved.draft.components;
   if (!record) ctx.go(path('organization/initiatives/'+id+'/edit'));
   else await ctx.render();
 }

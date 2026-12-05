@@ -95,7 +95,7 @@ function postWebhook(payload, signature) {
 }
 
 function startHost() {
-  const child = spawn('dotnet', ['bin/Debug/net10.0/DeepSprout.Web.dll', '--urls', origin], {
+  const child = spawn('dotnet', [process.env.DEEPSPROUT_TEST_WEB_DLL || 'bin/Debug/net10.0/DeepSprout.Web.dll', '--urls', origin], {
     cwd: web, windowsHide: true, env: {
       ...process.env, ASPNETCORE_ENVIRONMENT: 'Development', DOTNET_ENVIRONMENT: 'Development',
       ConnectionStrings__DeepSprout: connection, DataProtection__KeyDirectory: keys,

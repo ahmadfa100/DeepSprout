@@ -6,7 +6,12 @@ import {review as loadReview,reviewCard} from './coach-work.js';
 const base = (role,id) => '/api/initiative-reports/'+role+'/'+encodeURIComponent(id);
 const labels = {assignments:'Assignments',assignedTasks:'Assigned tasks',submittedTasks:'Submitted tasks',
   approvedTasks:'Approved tasks',pendingReviews:'Pending reviews',needsRevision:'Needs revision',rejected:'Rejected',
-  overdue:'Overdue work',cancelled:'Cancelled'};
+  overdue:'Overdue work',cancelled:'Cancelled',physicalReceipts:'Physical receipts',awaitingReceipt:'Awaiting physical receipt'};
+const participationLabels = {confirmedSessionRegistrations:'Confirmed session registrations',present:'Present',late:'Late',
+  absent:'Absent',acceptedExcuses:'Accepted absence excuses',outdoorBookings:'Confirmed Outdoor bookings',
+  outdoorAttendees:'Outdoor bookings with verified attendance',outdoorCompletions:'Outdoor completions'};
+const participation = values => values ? card('Session and Outdoor Activity participation',
+  stats(Object.entries(values).map(([key,value])=>stat(value,participationLabels[key])))) : '';
 const date = value => value ? new Date(value).toLocaleString() : '—';
 export function load(role,id,query) {
   const filters = new URLSearchParams();
@@ -26,7 +31,8 @@ export function render(ctx, role, id, data, picker) {
   const staff = role !== 'Representative';
   const open = role === 'Representative' ? data.reports.filter(row=>row.kind === 'InitiativeSupervisor') : data.reports;
   const records = data.records?.length ? u.table(['Assignment','Group','Student','Status','Attempts',''],data.records.map(row=>({cells:[
-    esc(row.title),esc(row.groupName),esc(row.student),pill(row.status),esc(row.attempts),
+    esc(row.title),esc(row.groupName),esc(row.student),
+    pill(row.status,row.awaitingReceipt ? 'Awaiting receipt confirmation' : row.status),esc(row.attempts),
     row.attempts ? u.button('View source','live-report-source',{assignment:row.assignmentId,student:row.recipientId},'button quiet small') : ''
   ]}))) : '';
   const list = open.length ? u.table(['Report','Author','Period','Status','Actions'],open.map(row=>({cells:[
@@ -47,6 +53,7 @@ export function render(ctx, role, id, data, picker) {
       actions:canWrite ? u.button(role === 'Coach' ? 'Prepare Coach report' : 'Prepare summary','live-report-create',{},'button primary') : ''})+
     card('Reporting period',filters+'<p>Counts cover work assigned during this period, using current SQL statuses.</p>')+
     stats(Object.entries(data.metrics).map(([key,value])=>stat(value,labels[key] || key)))+
+    participation(data.participation)+
     (records ? card('Assignment and review records',records) : '')+
     card(role === 'Representative' ? 'Received Supervisor summaries' : 'Reports',list)+'</div>';
 }
@@ -86,7 +93,7 @@ export async function action(action,target,ctx,role,id,data) {
       <p>Snapshot ${esc(date(item.snapshot.asOfUtc))}${item.snapshot.assignmentIds ?
         ' · '+esc(item.snapshot.assignmentIds.length)+' source assignment(s)' : ''}</p>` : '';
     u.modal(row.kind === 'Coach' ? 'Original Coach report' : 'Supervisor summary',`<p>${esc(row.author)} · ${esc(row.from)} – ${esc(row.to)}</p>`+
-      narratives(row)+snapshot(row)+
+      narratives(row)+snapshot(row)+participation(row.snapshot?.participation)+
       (children.length ? `<h3>Included Coach reports</h3>${children.map(item=>`<details class="iw-more">
         <summary>${esc(item.groupName || 'Coach report')} · ${esc(item.author)}</summary>
         ${narratives(item)}${snapshot(item)}</details>`).join('')}` : ''),null,'Close',{readonly:true,wide:true});

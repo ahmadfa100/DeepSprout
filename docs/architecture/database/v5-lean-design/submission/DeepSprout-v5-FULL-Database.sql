@@ -686,11 +686,13 @@ CREATE TABLE [task].[Assignment] (
     [DueAtUtc] datetime2(3) NULL,
     [AllowLate] bit NOT NULL CONSTRAINT [DF_Assignment_AllowLate] DEFAULT (0),
     [RevisionNo] int NOT NULL CONSTRAINT [DF_Assignment_RevisionNo] DEFAULT (1),
+    [SubmissionOptionsJson] nvarchar(max) NULL,
     [HistoryJson] nvarchar(max) NULL,
     CONSTRAINT [PK_Assignment] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_Assignment_PublicId] UNIQUE ([PublicId]),
     CONSTRAINT [CK_Assignment_Status] CHECK (Status IN ('Draft','Published','Cancelled','Closed')),
     CONSTRAINT [CK_Assignment_ReviewMode] CHECK (ReviewMode IN ('SystemRule','CoachReview')),
+    CONSTRAINT [CK_Assignment_SubmissionOptionsJson_IsJson] CHECK ([SubmissionOptionsJson] IS NULL OR ISJSON([SubmissionOptionsJson]) = 1),
     CONSTRAINT [CK_Assignment_HistoryJson_IsJson] CHECK ([HistoryJson] IS NULL OR ISJSON([HistoryJson]) = 1)
 );
 GO
@@ -719,8 +721,14 @@ CREATE TABLE [task].[SubmissionAttempt] (
     [PracticeAttemptId] bigint NULL,
     [SubmittedAtUtc] datetime2(3) NOT NULL,
     [CreatedAtUtc] datetime2(3) NOT NULL CONSTRAINT [DF_SubmissionAttempt_CreatedAtUtc] DEFAULT (SYSUTCDATETIME()),
+    [SubmissionMethod] nvarchar(16) NULL,
+    [AttachmentsJson] nvarchar(max) NULL,
+    [ReceivedByPersonId] bigint NULL,
+    [ReceivedAtUtc] datetime2(0) NULL,
+    [ReceiptNotes] nvarchar(800) NULL,
     CONSTRAINT [PK_SubmissionAttempt] PRIMARY KEY CLUSTERED ([Id]),
-    CONSTRAINT [UQ_SubmissionAttempt_RecipientId_AttemptNo] UNIQUE ([RecipientId], [AttemptNo])
+    CONSTRAINT [UQ_SubmissionAttempt_RecipientId_AttemptNo] UNIQUE ([RecipientId], [AttemptNo]),
+    CONSTRAINT [CK_SubmissionAttempt_AttachmentsJson_IsJson] CHECK ([AttachmentsJson] IS NULL OR ISJSON([AttachmentsJson]) = 1)
 );
 GO
 -- (32/61) task.ReviewDecision — A coach's decision on a submission (Approved / NeedsRevision / Rejected) with feedback and an internal note. A correction is a new row that supersedes the old one.
@@ -792,17 +800,23 @@ CREATE TABLE [session].[Session] (
     [CreatedAtUtc] datetime2(3) NOT NULL CONSTRAINT [DF_Session_CreatedAtUtc] DEFAULT (SYSUTCDATETIME()),
     [RowVersion] rowversion NOT NULL,
     [Venue] nvarchar(300) NULL,
-    [ProtectedLinkRef] nvarchar(300) NULL,
     [CheckInBeforeMinutes] smallint NOT NULL,
     [CheckInAfterMinutes] smallint NOT NULL,
     [CompletionRuleRef] nvarchar(120) NULL,
+    [Description] nvarchar(2000) NULL,
+    [ProtectedLinkRef] nvarchar(2000) NULL,
+    [LocationJson] nvarchar(max) NULL,
+    [DraftScheduleJson] nvarchar(max) NULL,
+    [PublishWithInitiative] bit NOT NULL CONSTRAINT [DF_Session_PublishWithInitiative] DEFAULT (0),
     CONSTRAINT [PK_Session] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_Session_PublicId] UNIQUE ([PublicId]),
     CONSTRAINT [CK_Session_Owner] CHECK ((InitiativeId IS NOT NULL AND ExperienceId IS NULL) OR (InitiativeId IS NULL AND ExperienceId IS NOT NULL)),
     CONSTRAINT [CK_Session_Purpose] CHECK (Purpose IN ('Session','Meeting')),
     CONSTRAINT [CK_Session_Mode] CHECK (Mode IN ('Online','InPerson','Hybrid')),
     CONSTRAINT [CK_Session_Status] CHECK (Status IN ('Draft','Published','Cancelled','Completed')),
-    CONSTRAINT [CK_Session_Capacity] CHECK ((OnlineCapacity IS NULL OR OnlineCapacity > 0) AND (InPersonCapacity IS NULL OR InPersonCapacity > 0))
+    CONSTRAINT [CK_Session_Capacity] CHECK ((OnlineCapacity IS NULL OR OnlineCapacity > 0) AND (InPersonCapacity IS NULL OR InPersonCapacity > 0)),
+    CONSTRAINT [CK_Session_LocationJson_IsJson] CHECK ([LocationJson] IS NULL OR ISJSON([LocationJson]) = 1),
+    CONSTRAINT [CK_Session_DraftScheduleJson_IsJson] CHECK ([DraftScheduleJson] IS NULL OR ISJSON([DraftScheduleJson]) = 1)
 );
 GO
 -- (35/61) session.SessionDuty — Which supervisors are responsible for a session.
@@ -921,6 +935,7 @@ CREATE TABLE [provider].[Experience] (
     [CancellationReason] nvarchar(800) NULL,
     [CreatedAtUtc] datetime2(3) NOT NULL CONSTRAINT [DF_Experience_CreatedAtUtc] DEFAULT (SYSUTCDATETIME()),
     [RowVersion] rowversion NOT NULL,
+    [InitiativeId] bigint NULL,
     CONSTRAINT [PK_Experience] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_Experience_PublicId] UNIQUE ([PublicId]),
     CONSTRAINT [CK_Experience_Kind] CHECK (Kind IN ('Experience','Camp')),
@@ -1438,6 +1453,7 @@ ALTER TABLE [task].[AssignmentRecipient] ADD CONSTRAINT [FK_AssignmentRecipient_
 ALTER TABLE [task].[SubmissionAttempt] ADD CONSTRAINT [FK_SubmissionAttempt_RecipientId] FOREIGN KEY ([RecipientId]) REFERENCES [task].[AssignmentRecipient] ([Id]);
 ALTER TABLE [task].[SubmissionAttempt] ADD CONSTRAINT [FK_SubmissionAttempt_PracticeAttemptId] FOREIGN KEY ([PracticeAttemptId]) REFERENCES [activity].[PracticeAttempt] ([Id]);
 ALTER TABLE [task].[SubmissionAttempt] ADD CONSTRAINT [FK_SubmissionAttempt_FileId] FOREIGN KEY ([FileId]) REFERENCES [files].[SecureFile] ([Id]);
+ALTER TABLE [task].[SubmissionAttempt] ADD CONSTRAINT [FK_SubmissionAttempt_ReceivedByPersonId] FOREIGN KEY ([ReceivedByPersonId]) REFERENCES [iam].[Person] ([Id]);
 ALTER TABLE [task].[ReviewDecision] ADD CONSTRAINT [FK_ReviewDecision_AttemptId] FOREIGN KEY ([AttemptId]) REFERENCES [task].[SubmissionAttempt] ([Id]);
 ALTER TABLE [task].[ReviewDecision] ADD CONSTRAINT [FK_ReviewDecision_SupersedesId] FOREIGN KEY ([SupersedesId]) REFERENCES [task].[ReviewDecision] ([Id]);
 ALTER TABLE [task].[ReviewDecision] ADD CONSTRAINT [FK_ReviewDecision_ReviewerPersonId] FOREIGN KEY ([ReviewerPersonId]) REFERENCES [iam].[Person] ([Id]);
@@ -1473,6 +1489,7 @@ ALTER TABLE [session].[Completion] ADD CONSTRAINT [FK_Completion_BookingId] FORE
 ALTER TABLE [session].[Completion] ADD CONSTRAINT [FK_Completion_EvaluatorPersonId] FOREIGN KEY ([EvaluatorPersonId]) REFERENCES [iam].[Person] ([Id]);
 ALTER TABLE [provider].[Experience] ADD CONSTRAINT [FK_Experience_OrganizationId] FOREIGN KEY ([OrganizationId]) REFERENCES [org].[Organization] ([Id]);
 ALTER TABLE [provider].[Experience] ADD CONSTRAINT [FK_Experience_CurrentRevisionId] FOREIGN KEY ([CurrentRevisionId]) REFERENCES [provider].[ExperienceRevision] ([Id]);
+ALTER TABLE [provider].[Experience] ADD CONSTRAINT [FK_Experience_InitiativeId] FOREIGN KEY ([InitiativeId]) REFERENCES [institution].[Initiative] ([Id]);
 ALTER TABLE [provider].[ExperienceRevision] ADD CONSTRAINT [FK_ExperienceRevision_ExperienceId] FOREIGN KEY ([ExperienceId]) REFERENCES [provider].[Experience] ([Id]);
 ALTER TABLE [provider].[ExperienceRevision] ADD CONSTRAINT [FK_ExperienceRevision_ParticipantFormVersionId] FOREIGN KEY ([ParticipantFormVersionId]) REFERENCES [forms].[FormVersion] ([Id]);
 ALTER TABLE [provider].[ExperienceRevision] ADD CONSTRAINT [FK_ExperienceRevision_PublishedByPersonId] FOREIGN KEY ([PublishedByPersonId]) REFERENCES [iam].[Person] ([Id]);
@@ -1593,6 +1610,7 @@ CREATE NONCLUSTERED INDEX [IX_Assignment_AuthorPersonId] ON [task].[Assignment] 
 CREATE NONCLUSTERED INDEX [IX_AssignmentRecipient_PersonId_Status] ON [task].[AssignmentRecipient] ([PersonId], [Status]);
 CREATE UNIQUE NONCLUSTERED INDEX [UX_SubmissionAttempt_PracticeAttemptId_1] ON [task].[SubmissionAttempt] ([PracticeAttemptId]) WHERE PracticeAttemptId IS NOT NULL;
 CREATE NONCLUSTERED INDEX [IX_SubmissionAttempt_FileId] ON [task].[SubmissionAttempt] ([FileId]);
+CREATE NONCLUSTERED INDEX [IX_SubmissionAttempt_ReceivedByPersonId] ON [task].[SubmissionAttempt] ([ReceivedByPersonId]);
 CREATE UNIQUE NONCLUSTERED INDEX [UX_ReviewDecision_SupersedesId_1] ON [task].[ReviewDecision] ([SupersedesId]) WHERE SupersedesId IS NOT NULL;
 CREATE UNIQUE NONCLUSTERED INDEX [UX_ReviewDecision_AttemptId_2] ON [task].[ReviewDecision] ([AttemptId]) WHERE SupersedesId IS NULL;
 CREATE NONCLUSTERED INDEX [IX_ReviewDecision_ReviewerPersonId] ON [task].[ReviewDecision] ([ReviewerPersonId]);
@@ -1628,6 +1646,7 @@ CREATE NONCLUSTERED INDEX [IX_Completion_PersonId_Kind] ON [session].[Completion
 CREATE NONCLUSTERED INDEX [IX_Completion_EvaluatorPersonId] ON [session].[Completion] ([EvaluatorPersonId]);
 CREATE NONCLUSTERED INDEX [IX_Experience_OrganizationId] ON [provider].[Experience] ([OrganizationId]);
 CREATE NONCLUSTERED INDEX [IX_Experience_CurrentRevisionId] ON [provider].[Experience] ([CurrentRevisionId]);
+CREATE NONCLUSTERED INDEX [IX_Experience_InitiativeId] ON [provider].[Experience] ([InitiativeId]);
 CREATE NONCLUSTERED INDEX [IX_ExperienceRevision_ParticipantFormVersionId] ON [provider].[ExperienceRevision] ([ParticipantFormVersionId]);
 CREATE NONCLUSTERED INDEX [IX_ExperienceRevision_PublishedByPersonId] ON [provider].[ExperienceRevision] ([PublishedByPersonId]);
 CREATE UNIQUE NONCLUSTERED INDEX [UX_ExperienceBooking_ExperienceId_PersonId_1] ON [provider].[ExperienceBooking] ([ExperienceId], [PersonId]) WHERE Status IN ('Pending','Queued','Offered','Confirmed');
@@ -1718,6 +1737,7 @@ DENY UPDATE, DELETE ON [provider].[ExperienceRevision] TO [ds_app];
 DENY UPDATE, DELETE ON [institution].[InitiativeRevision] TO [ds_app];
 DENY UPDATE, DELETE ON [shield].[BrowserUsagePeriod] TO [ds_app];
 DENY UPDATE, DELETE ON [task].[SubmissionAttempt] TO [ds_app];
+GRANT UPDATE ON [task].[SubmissionAttempt] ([ReceivedAtUtc], [ReceivedByPersonId], [ReceiptNotes]) TO [ds_app];
 DENY INSERT, UPDATE, DELETE ON [coach].[CoachProgram] TO [ds_app];
 DENY INSERT, UPDATE, DELETE ON [partnership].[PartnershipLink] TO [ds_app];
 IF DATABASE_PRINCIPAL_ID(N'ds_app_demo') IS NULL CREATE USER [ds_app_demo] WITHOUT LOGIN;

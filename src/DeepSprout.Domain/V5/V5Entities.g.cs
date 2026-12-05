@@ -537,6 +537,7 @@ public sealed class Assignment
     public DateTime? DueAtUtc { get; set; }
     public bool AllowLate { get; set; }
     public int RevisionNo { get; set; }
+    public string? SubmissionOptionsJson { get; set; }
     public string? HistoryJson { get; set; }
 }
 
@@ -564,6 +565,11 @@ public sealed class SubmissionAttempt
     public long? PracticeAttemptId { get; set; }
     public DateTime SubmittedAtUtc { get; set; }
     public DateTime CreatedAtUtc { get; set; }
+    public string? SubmissionMethod { get; set; }
+    public string? AttachmentsJson { get; set; }
+    public long? ReceivedByPersonId { get; set; }
+    public DateTime? ReceivedAtUtc { get; set; }
+    public string? ReceiptNotes { get; set; }
 }
 
 /// <summary>task.ReviewDecision: A coach's decision on a submission (Approved / NeedsRevision / Rejected) with feedback and an internal note. A correction is a new row that supersedes the old one.</summary>
@@ -628,10 +634,14 @@ public sealed class Session
     public DateTime CreatedAtUtc { get; set; }
     public byte[] RowVersion { get; set; } = null!;
     public string? Venue { get; set; }
-    public string? ProtectedLinkRef { get; set; }
     public short CheckInBeforeMinutes { get; set; }
     public short CheckInAfterMinutes { get; set; }
     public string? CompletionRuleRef { get; set; }
+    public string? Description { get; set; }
+    public string? ProtectedLinkRef { get; set; }
+    public string? LocationJson { get; set; }
+    public string? DraftScheduleJson { get; set; }
+    public bool PublishWithInitiative { get; set; }
 }
 
 /// <summary>session.SessionDuty: Which supervisors are responsible for a session.</summary>
@@ -736,6 +746,7 @@ public sealed class Experience
     public string? CancellationReason { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public byte[] RowVersion { get; set; } = null!;
+    public long? InitiativeId { get; set; }
 }
 
 /// <summary>provider.ExperienceRevision: Immutable published terms of an experience (place, time, price, capacity, eligibility, forms). An edit creates a new row; a booking records the revision it was made on.</summary>

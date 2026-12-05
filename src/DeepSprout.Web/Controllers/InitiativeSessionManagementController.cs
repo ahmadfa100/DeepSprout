@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
+using System.Text.Json;
 using DeepSprout.Domain.V5;
 using DeepSprout.Infrastructure.V5;
 using DeepSprout.Web.Services;
@@ -18,10 +19,12 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
 {
     public sealed record SessionInput([Required, MaxLength(200)] string Title, [Required] string Mode,
         [Required, MaxLength(80)] string TimeZoneId, DateTime? StartsAt, DateTime? EndsAt,
-        [MaxLength(300)] string? Venue, [MaxLength(300)] string? MeetingLink,
+        [MaxLength(300)] string? Venue, [MaxLength(2000)] string? MeetingLink,
         [Range(1, 1000)] int? OnlineCapacity, [Range(1, 1000)] int? InPersonCapacity, bool AttendanceRequired,
         bool Publish, [MaxLength(30)] string? Version, [MaxLength(800)] string? Reason,
-        [Range(0, 240)] short? CheckInBeforeMinutes, [Range(0, 720)] short? CheckInAfterMinutes);
+        [Range(0, 240)] short? CheckInBeforeMinutes, [Range(0, 720)] short? CheckInAfterMinutes,
+        [MaxLength(2000)] string? Description, [MaxLength(120)] string? City, [MaxLength(500)] string? Address,
+        [MaxLength(120)] string? Room, double? Latitude, double? Longitude, [MaxLength(1000)] string? Arrival);
 
     public sealed record TransitionInput([Required, MaxLength(30)] string Version, [MaxLength(800)] string? Reason);
 
@@ -61,7 +64,8 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
                              select new { entry.Action, entry.Reason, entry.AtUtc, actor = person.DisplayName }).ToListAsync(ct);
         await transaction.CommitAsync(ct);
         return Ok(new { session = View(record, operational, now), session.AttendanceRequired, session.CheckInBeforeMinutes, session.CheckInAfterMinutes,
-            meetingLink = MeetingLink(session.ProtectedLinkRef), roster, history,
+            meetingLink = role == "Representative" ? MeetingLink(session.ProtectedLinkRef) : null,
+            draftSchedule = InitiativeWork.Read<InitiativeBuilderSessions.DraftSchedule>(session.DraftScheduleJson), roster, history,
             canEdit = role == "Representative" && operational && (session.Status == "Draft" ||
                 session.Status == "Published" && session.StartsAtUtc > now),
             canClose = role == "Representative" && session.Status == "Published" &&
@@ -83,12 +87,25 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
         var venue = Clean(input.Venue);
         var meeting = Clean(input.MeetingLink);
         var zone = input.TimeZoneId.Trim();
+        var location = new Location(Clean(input.City), Clean(input.Address), Clean(input.Room),
+            input.Latitude, input.Longitude, Clean(input.Arrival));
+        if (!ValidLocation(location)) return BadRequest("Enter a valid session location.");
         if (sessionId == Guid.Empty || title.Length == 0 || input.Mode is not ("Online" or "InPerson" or "Hybrid") ||
             (zone != "UTC" && !TimeZoneInfo.TryConvertIanaIdToWindowsId(zone, out _)) ||
-            !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out var timeZone) ||
-            LocalTime(input.StartsAt, timeZone) is not DateTime start || LocalTime(input.EndsAt, timeZone) is not DateTime end ||
-            end <= start) return BadRequest("Enter a title, delivery mode, time zone and valid, unambiguous local start and end times.");
-        if (meeting != null && MeetingLink(meeting) is null)
+            !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out var timeZone))
+            return BadRequest("Enter a title, delivery mode and time zone.");
+        if (!FitsInitiative(terms.ParticipationMode, input.Mode))
+            return BadRequest("This session format is incompatible with the Initiative Delivery Mode.");
+        var start = LocalTime(input.StartsAt, timeZone);
+        var end = LocalTime(input.EndsAt, timeZone);
+        if (input.StartsAt != null && start == null || input.EndsAt != null && end == null || start >= end)
+            return BadRequest("Enter valid, unambiguous local times and an end after the start.");
+        var complete = start != null && end != null;
+        var partial = complete ? null : JsonSerializer.Serialize(new InitiativeBuilderSessions.DraftSchedule(
+            input.StartsAt?.ToString("yyyy-MM-dd"), input.StartsAt?.ToString("HH:mm"), input.EndsAt?.ToString("HH:mm"),
+            input.EndsAt?.ToString("yyyy-MM-dd")), InitiativeWork.Json);
+        var locationJson = Allows(input.Mode, "InPerson") ? JsonSerializer.Serialize(location, InitiativeWork.Json) : null;
+        if (meeting != null && (meeting = MeetingLink(meeting)) is null)
             return BadRequest("Enter a valid HTTPS Google Meet, Zoom or Microsoft Teams link.");
         if (!Allows(input.Mode, "Online") && (input.OnlineCapacity != null || meeting != null) ||
             !Allows(input.Mode, "InPerson") && (input.InPersonCapacity != null || venue != null))
@@ -109,8 +126,11 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
         var checkInBefore = input.CheckInBeforeMinutes ?? current.CheckInBeforeMinutes;
         var checkInAfter = input.CheckInAfterMinutes ?? current.CheckInAfterMinutes;
         // Identical retries return the current record, including when the first draft save created it.
+        var storedStart = complete ? start!.Value : DateTime.UnixEpoch;
+        var storedEnd = complete ? end!.Value : DateTime.UnixEpoch.AddMinutes(1);
         var same = !created && current.Title == title && current.Mode == input.Mode && current.TimeZoneId == zone &&
-            current.StartsAtUtc == start && current.EndsAtUtc == end && current.Venue == venue && current.ProtectedLinkRef == meeting &&
+            current.StartsAtUtc == storedStart && current.EndsAtUtc == storedEnd && current.Venue == venue && current.ProtectedLinkRef == meeting &&
+            current.Description == Clean(input.Description) && current.LocationJson == locationJson && current.DraftScheduleJson == partial &&
             current.OnlineCapacity == input.OnlineCapacity && current.InPersonCapacity == input.InPersonCapacity &&
             current.AttendanceRequired == input.AttendanceRequired && current.CheckInBeforeMinutes == checkInBefore &&
             current.CheckInAfterMinutes == checkInAfter;
@@ -119,25 +139,32 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
         if (!created && input.Version != InitiativeWork.Version(current.RowVersion)) return Conflict("This session changed. Reopen it before saving.");
         if (current.Status != "Draft" && (current.Status != "Published" || current.StartsAtUtc <= now))
             return Conflict("Only drafts and upcoming published sessions can be edited.");
-        if (start < terms.StartsAtUtc || end > terms.EndsAtUtc || start <= now)
+        if ((input.Publish || current.Status == "Published") && !complete)
+            return BadRequest("Complete the session date and times before publishing.");
+        if (complete && (start < terms.StartsAtUtc || end > terms.EndsAtUtc || start <= now))
             return BadRequest("Schedule this session in the future and within its Initiative dates.");
 
         var before = current.Status;
         var previous = created ? null : Snapshot(current);
         var active = created ? [] : await Active(db).Where(row => row.SessionId == current.Id).ToListAsync(ct);
         if (active.Any(row => !Allows(input.Mode, row.Mode)) ||
-            active.Count(row => row.Mode == "Online") > input.OnlineCapacity ||
-            active.Count(row => row.Mode == "InPerson") > input.InPersonCapacity)
+            input.OnlineCapacity is int onlineSeats && active.Count(row => row.Mode == "Online") > onlineSeats ||
+            input.InPersonCapacity is int physicalSeats && active.Count(row => row.Mode == "InPerson") > physicalSeats)
             return Conflict("Keep the delivery modes and seats needed by existing registrations.");
-        var rescheduled = before == "Published" && (current.StartsAtUtc != start || current.EndsAtUtc != end ||
-            current.Mode != input.Mode || current.Venue != venue || current.ProtectedLinkRef != meeting ||
+        var scheduleChanged = current.StartsAtUtc != start || current.EndsAtUtc != end || current.TimeZoneId != zone;
+        var rescheduled = before == "Published" && (scheduleChanged ||
+            current.Mode != input.Mode || current.TimeZoneId != zone || current.Venue != venue ||
+            current.LocationJson != locationJson || current.ProtectedLinkRef != meeting ||
             current.AttendanceRequired != input.AttendanceRequired || current.CheckInBeforeMinutes != checkInBefore ||
             current.CheckInAfterMinutes != checkInAfter);
         current.Title = title;
         current.Mode = input.Mode;
         current.TimeZoneId = zone;
-        current.StartsAtUtc = start;
-        current.EndsAtUtc = end;
+        current.StartsAtUtc = storedStart;
+        current.EndsAtUtc = storedEnd;
+        current.DraftScheduleJson = partial;
+        current.Description = Clean(input.Description);
+        current.LocationJson = locationJson;
         current.Venue = venue;
         current.ProtectedLinkRef = meeting;
         current.OnlineCapacity = input.OnlineCapacity;
@@ -156,7 +183,13 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
         await db.SaveChangesAsync(ct);
         Audit(current, actor, created ? null : before, before == "Draft" && current.Status == "Published" ? "SessionPublished" :
             created ? "SessionDraftCreated" : rescheduled ? "SessionRescheduled" : "SessionEdited", Clean(input.Reason), now, previous);
-        if (rescheduled) Notices(active, current, "SessionRescheduled", now);
+        if (rescheduled) Notices(active, current, scheduleChanged ? "SessionRescheduled" : "SessionDetailsChanged", now);
+        if (rescheduled && scheduleChanged)
+        {
+            await OperationalNotifications.ObsoleteSessionSchedule(db, current.Id, ct);
+            foreach (var registration in active.Where(row => row.Status == "Confirmed"))
+                OperationalNotifications.ScheduleSession(db, current, terms, registration, now, confirmation: false);
+        }
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Ok(Saved(current));
@@ -183,6 +216,8 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
             if (before != "Draft" || await CurrentTerms(initiative, now, ct) is not { } terms ||
                 session.StartsAtUtc <= now || session.StartsAtUtc < terms.StartsAtUtc || session.EndsAtUtc > terms.EndsAtUtc)
                 return Conflict("Only a future draft within an available Initiative can be published.");
+            if (!FitsInitiative(terms.ParticipationMode, session.Mode))
+                return Conflict("This session format is incompatible with the Initiative Delivery Mode.");
             if (PublicationError(session) is string error) return BadRequest(error);
         }
         else if (decision == "cancel")
@@ -202,6 +237,7 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
                 registration.CredentialHash = null;
             }
             Notices(active, session, "SessionCancelled", now);
+            await OperationalNotifications.ObsoleteSessionSchedule(db, session.Id, ct);
         }
         else if (before != "Published" || (session.AttendanceRequired ? AttendanceQrService.WindowEnd(session) : session.EndsAtUtc) > now)
             return Conflict("A published session can close after its scheduled end and check-in window.");
@@ -222,19 +258,7 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
          where row.Id == initiative.Id && terms.InitiativeId == row.Id
          select terms).SingleOrDefaultAsync(ct);
 
-    private static string? PublicationError(Session session)
-    {
-        if (Allows(session.Mode, "Online") && (MeetingLink(session.ProtectedLinkRef) is null || session.OnlineCapacity == null))
-            return "Set a valid meeting link and online seat capacity before publishing.";
-        if (Allows(session.Mode, "InPerson") && string.IsNullOrWhiteSpace(session.Venue))
-            return "Set the on-site venue before publishing.";
-        return null;
-    }
-
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-    private static DateTime? LocalTime(DateTime? value, TimeZoneInfo timeZone) =>
-        value is DateTime { Kind: DateTimeKind.Unspecified } time && !timeZone.IsInvalidTime(time) && !timeZone.IsAmbiguousTime(time)
-            ? TimeZoneInfo.ConvertTimeToUtc(time, timeZone) : null;
     private static object Saved(Session row) => new { id = row.PublicId, row.Status, version = InitiativeWork.Version(row.RowVersion) };
     private static object Snapshot(Session row) => new { row.Title, row.Mode, row.TimeZoneId, row.StartsAtUtc, row.EndsAtUtc,
         row.Venue, row.OnlineCapacity, row.InPersonCapacity, row.AttendanceRequired, row.CheckInBeforeMinutes, row.CheckInAfterMinutes };
@@ -246,7 +270,7 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
     private void Notices(IEnumerable<SessionRegistration> registrations, Session session, string template, DateTime now)
     {
         var eventId = Guid.NewGuid();
-        foreach (var person in registrations.Select(row => row.PersonId).Distinct())
-            InAppNotifications.Add(db, person, SessionResource, session.Id, template, now, eventId);
+        foreach (var registration in registrations)
+            OperationalNotifications.Publish(db, registration.PersonId, SessionResource, session.Id, template, now, eventId, registration.Id);
     }
 }

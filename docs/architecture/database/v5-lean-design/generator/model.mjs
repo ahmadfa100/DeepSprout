@@ -366,6 +366,7 @@ export const TABLES = [
     }],
     add: [
       ['RevisionNo', 'int', false, '1', 'Incremented when the coach edits or reschedules.'],
+      ['SubmissionOptionsJson', 'nvarchar(max)', true, null, 'Accepted methods, resources and physical delivery instructions. Null preserves written response.'],
       ['HistoryJson', 'nvarchar(max)', true, null, 'Earlier versions: title, instructions, due date, reason, time. Recipients keep the version they were assigned.'],
     ],
     json: { HistoryJson: j('[{"revisionNo":1,"title":"…","instructions":"…","dueAtUtc":"…","reason":"…","changedAtUtc":"…"}]') },
@@ -384,6 +385,14 @@ export const TABLES = [
   },
   {
     n: 'task.SubmissionAttempt', base: 'task.SubmissionAttempt', rv: false, drop: ['AssignmentId', 'PersonId', 'AssignmentRevisionId'],
+    add: [
+      ['SubmissionMethod', 'nvarchar(16)', true, null, 'Method selected by the student. Null preserves historical attempts.'],
+      ['AttachmentsJson', 'nvarchar(max)', true, null, 'Additional SecureFile IDs and original display names for this attempt.'],
+      ['ReceivedByPersonId', 'bigint', true, null, 'Coach who confirmed physical receipt.'],
+      ['ReceivedAtUtc', 'datetime2(0)', true, null, 'When the Coach confirmed physical receipt.'],
+      ['ReceiptNotes', 'nvarchar(800)', true, null, 'Optional physical receipt notes.'],
+    ],
+    fk: [['ReceivedByPersonId', 'iam.Person']],
     uqMode: 'own', uq: [[['RecipientId', 'AttemptNo'], null], [['PracticeAttemptId'], 'PracticeAttemptId IS NOT NULL']],
     purpose: 'Each submission and resubmission by a student (text, file or linked practice).',
     ar: 'كل تسليم أو إعادة تسليم من الطالب.',
@@ -417,7 +426,14 @@ export const TABLES = [
   // ───────────────────────────── session ─────────────────────────────
   {
     n: 'session.Session', base: 'session.Session', rv: true, drop: ['CurrentRevisionId'],
-    take: [{ from: 'session.SessionRevision', cols: ['Venue', 'ProtectedLinkRef', 'CheckInBeforeMinutes', 'CheckInAfterMinutes', 'CompletionRuleRef'] }],
+    take: [{ from: 'session.SessionRevision', cols: ['Venue', 'CheckInBeforeMinutes', 'CheckInAfterMinutes', 'CompletionRuleRef'] }],
+    add: [
+      ['Description', 'nvarchar(2000)', true, null, 'Session description shown to participants.'],
+      ['ProtectedLinkRef', 'nvarchar(2000)', true, null, 'Organizer-supplied private meeting link.'],
+      ['LocationJson', 'nvarchar(max)', true, null, 'Explicit city, address, room, coordinates and arrival instructions for this session.'],
+      ['DraftScheduleJson', 'nvarchar(max)', true, null, 'Unfinished local date and time inputs. The UTC schedule is authoritative when this is null.'],
+      ['PublishWithInitiative', 'bit', false, '0', 'Organizer explicitly marked this builder draft ready for publication.'],
+    ],
     ck: [['CK_Session_Capacity', '(OnlineCapacity IS NULL OR OnlineCapacity > 0) AND (InPersonCapacity IS NULL OR InPersonCapacity > 0)']],
     purpose: 'A session (or meeting) of an initiative or an experience, with time, mode, capacity per mode, venue and check-in window.',
     ar: 'جلسة أو اجتماع تابع لمبادرة أو تجربة.',
@@ -475,6 +491,8 @@ export const TABLES = [
     ck: [['CK_Experience_Published', "Status IN ('Draft','Archived','Cancelled') OR CurrentRevisionId IS NOT NULL"]],
     drop: ['ProviderKind', 'CancelledByPersonId'],
     rename: { ProviderId: 'OrganizationId' },
+    add: [['InitiativeId', 'bigint', true, null, 'Optional owning Institution initiative. The activity retains its own bookings and completion.']],
+    fk: [['InitiativeId', 'institution.Initiative']],
     json: { DraftJson: 'Outdoor Activity Builder draft.' },
     purpose: 'An Institution-owned outdoor activity, trip or camp: owning Institution, kind, lifecycle status, current revision pointer, Builder draft and cancellation.',
     ar: 'تجربة أو مخيم المزوّد: المالك والحالة والنسخة الحالية والمسودة.',

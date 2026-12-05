@@ -16,13 +16,15 @@ namespace DeepSprout.Web.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/initiative-work")]
-public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvider clock) : ControllerBase
+public sealed partial class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvider clock, AssignmentFiles files) : ControllerBase
 {
     public sealed record AssignmentInput(Guid GroupId, [Required, MaxLength(200)] string Title,
         [Required, MaxLength(8000)] string Instructions, DateTimeOffset? StartsAtUtc, DateTimeOffset? DueAtUtc,
-        bool IsRequired, bool AllowLate, Guid[]? StudentApplicationIds, string? Version, [MaxLength(800)] string? Reason);
+        bool IsRequired, bool AllowLate, Guid[]? StudentApplicationIds, string? Version, [MaxLength(800)] string? Reason,
+        SubmissionOptions? Submission);
     public sealed record CancelInput(string? Version, [Required, MaxLength(800)] string Reason);
-    public sealed record WorkInput(int ExpectedAttemptNo, int RevisionNo, [MaxLength(12000)] string? Body);
+    public sealed record WorkInput(int ExpectedAttemptNo, int RevisionNo, [MaxLength(12000)] string? Body,
+        [MaxLength(16)] string? Method = null);
     public sealed record ReviewInput(int AttemptNo, [Required] string Decision, [MaxLength(2000)] string? Feedback,
         [MaxLength(4000)] string? PrivateNote);
 
@@ -52,7 +54,10 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
                                 where current.Any(item => item.GroupId == team.Id && item.PersonId == target.PersonId) &&
                                       (task.Status != "Draft" || task.AuthorPersonId == actor)
                                 select new { target.AssignmentId, recipientId = target.Id, student = person.DisplayName, target.Status,
-                                    target.LastAttemptNo }).ToListAsync(ct);
+                                    target.LastAttemptNo, awaitingReceipt = target.Status == "Submitted" &&
+                                        db.Set<SubmissionAttempt>().Any(attempt => attempt.RecipientId == target.Id &&
+                                            attempt.AttemptNo == target.LastAttemptNo && attempt.SubmissionMethod == "Physical" &&
+                                            attempt.ReceivedAtUtc == null) }).ToListAsync(ct);
         var byAssignment = recipients.ToLookup(item => item.AssignmentId);
         return Ok(new
         {
@@ -77,6 +82,7 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
         if (id == Guid.Empty || title.Length == 0 || instructions.Length == 0)
             return BadRequest("Enter a title and instructions.");
         if (input.StudentApplicationIds?.Length > 135) return BadRequest("Choose up to 135 accepted students.");
+        if (input.Submission?.Error() is { } submissionError) return BadRequest(submissionError);
         if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var initiative = await Lock(db, initiativeId, ct);
@@ -137,15 +143,23 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
         task.DueAtUtc = due;
         task.IsRequired = input.IsRequired;
         task.AllowLate = input.AllowLate;
+        if (created || input.Submission is not null)
+            task.SubmissionOptionsJson = input.Submission is null ? null : JsonSerializer.Serialize(input.Submission, Json);
         try
         {
             await db.SaveChangesAsync(ct);
             if (created)
                 foreach (var person in people)
-                    db.Add(new AssignmentRecipient { AssignmentId = task.Id, PersonId = person, Status = "Assigned",
-                        AssignedRevisionNo = task.RevisionNo, AssignedAtUtc = now, CreatedAtUtc = now });
+                {
+                    var target = new AssignmentRecipient { AssignmentId = task.Id, PersonId = person, Status = "Assigned",
+                        AssignedRevisionNo = task.RevisionNo, AssignedAtUtc = now, CreatedAtUtc = now };
+                    recipients.Add(target);
+                    db.Add(target);
+                }
             Audit(db, AssignmentResource, task.Id, actor, "Coach", created ? "AssignmentPublished" : "AssignmentRevised",
                 created ? null : task.Status, task.Status, input.Reason?.Trim(), now, new { task.RevisionNo });
+            await db.SaveChangesAsync(ct);
+            foreach (var target in recipients) OperationalNotifications.Assignment(db, target, task, now, created);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }
@@ -223,6 +237,7 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
             var active = row.Team.Status != "Archived" && activeGroups.Contains(row.Team.Id);
             response.Add(new { id = task.PublicId, initiativeId = row.Initiative.PublicId, groupName = row.Team.Name, row.Author,
                 r.Status, r.LastAttemptNo, terms, attempts = attempts[r.Id], task.CancelReason, assignmentStatus = task.Status,
+                uploadLimits = new { maxCount = files.CountLimit, maxBytes = files.ByteLimit },
                 canWork = active && CanRespond(task, r, now), overdue = active && task.Status == "Published" && task.DueAtUtc < now &&
                     r.Status is "Assigned" or "InProgress" or "NeedsRevision" });
         }
@@ -231,11 +246,14 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
 
     [HttpPost("mine/{initiativeId:guid}/{id:guid}/{step}")]
     [RequestSizeLimit(65536)]
-    public async Task<IActionResult> Work(Guid initiativeId, Guid id, string step, WorkInput input, CancellationToken ct)
+    public Task<IActionResult> Work(Guid initiativeId, Guid id, string step, WorkInput input, CancellationToken ct) =>
+        SaveWork(initiativeId, id, step, input, [], ct);
+
+    private async Task<IActionResult> SaveWork(Guid initiativeId, Guid id, string step, WorkInput input,
+        IReadOnlyList<IFormFile> uploads, CancellationToken ct)
     {
         if (step is not ("start" or "submit")) return NotFound();
         var body = input.Body?.Trim();
-        if (step == "submit" && string.IsNullOrEmpty(body)) return BadRequest("Write a response before submitting.");
         if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var initiative = await Lock(db, initiativeId, ct);
@@ -246,14 +264,39 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
             item.Team.Status != "Archived" && item.Task.Status != "Draft", ct);
         if (row is null || !await CurrentStudent(row.Team.Id, initiative.Id, actor, ct)) return NotFound();
         var task = row.Task;
+        var method = input.Method ?? "Written";
+        List<AssignmentFiles.Upload> validated = [];
+        if (step == "submit")
+        {
+            if (!Options(task).Methods.Contains(method)) return BadRequest("Choose an allowed submission method.");
+            if (method == "Written" && string.IsNullOrEmpty(body)) return BadRequest("Write a response before submitting.");
+            if (method == "Link" && (body = SubmissionOptions.SafeLink(body)) is null)
+                return BadRequest("Enter a valid HTTPS link to your work.");
+            if (method is "File" or "Image")
+            {
+                if (uploads.Count < 1 || uploads.Count > files.CountLimit)
+                    return BadRequest($"Choose between 1 and {files.CountLimit} files.");
+                try
+                {
+                    foreach (var upload in uploads) validated.Add(await files.Validate(upload, method == "Image", ct));
+                }
+                catch (InvalidDataException error) { return BadRequest(error.Message); }
+            }
+            else if (uploads.Count > 0) return BadRequest("Attachments require an allowed file or image submission method.");
+        }
         var recipient = await db.Set<AssignmentRecipient>().SingleOrDefaultAsync(item => item.AssignmentId == task.Id && item.PersonId == actor, ct);
         if (recipient is null) return NotFound();
         if (input.RevisionNo != recipient.AssignedRevisionNo || input.ExpectedAttemptNo < 0)
             return Conflict("Reload this assignment before continuing.");
-        if (step == "submit" && recipient.LastAttemptNo > 0 && recipient.LastAttemptNo - 1 == input.ExpectedAttemptNo &&
-            await db.Set<SubmissionAttempt>().AnyAsync(item => item.RecipientId == recipient.Id &&
-                item.AttemptNo == recipient.LastAttemptNo && item.Body == body, ct))
-            return Ok(new { recipient.Status, recipient.LastAttemptNo });
+        if (step == "submit" && recipient.LastAttemptNo > 0 && recipient.LastAttemptNo - 1 == input.ExpectedAttemptNo)
+        {
+            var last = await db.Set<SubmissionAttempt>().AsNoTracking().SingleOrDefaultAsync(item =>
+                item.RecipientId == recipient.Id && item.AttemptNo == recipient.LastAttemptNo, ct);
+            if (last != null && last.Body == body && (last.SubmissionMethod ?? "Written") == method &&
+                (Read<Attachment[]>(last.AttachmentsJson) ?? []).Select(file => (file.Name, file.Hash))
+                    .SequenceEqual(validated.Select(file => (file.Name, (string?)file.Hash))))
+                return Ok(new { recipient.Status, recipient.LastAttemptNo });
+        }
         if (input.ExpectedAttemptNo != recipient.LastAttemptNo || !CanRespond(task, recipient, now))
             return Conflict("The assignment is unavailable for this action. Check its status and deadline.");
         var before = recipient.Status;
@@ -264,10 +307,7 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
         }
         else
         {
-            recipient.LastAttemptNo++;
-            db.Add(new SubmissionAttempt { RecipientId = recipient.Id, AttemptNo = recipient.LastAttemptNo, Body = body,
-                SubmittedAtUtc = now, CreatedAtUtc = now });
-            recipient.Status = "Submitted";
+            return await SubmitAttempt(recipient, actor, before, method, body, validated, now, transaction, ct);
         }
         Audit(db, RecipientResource, recipient.Id, actor, "Student", step == "start" ? "WorkStarted" : "WorkSubmitted",
             before, recipient.Status, null, now, new { recipient.LastAttemptNo, recipient.AssignedRevisionNo });
@@ -294,9 +334,12 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
         if (!supervisor && !currentStudent) return NotFound();
         var student = await db.Set<Person>().Where(item => item.Id == recipient.PersonId).Select(item => item.DisplayName).SingleAsync(ct);
         var attempts = await Attempts([recipientId], supervisor, assigned, actor, ct);
+        var canDecide = assigned && currentStudent && row.Task.Status == "Published" && recipient.Status == "Submitted" &&
+            recipient.PersonId != actor;
+        var awaitingReceipt = recipient.Status == "Submitted" && !await ReadyForReview(recipient, ct);
         return Ok(new { id, recipientId, student, groupName = row.Team.Name, terms = Snapshot(row.Task), recipient.Status,
-            recipient.LastAttemptNo, canReview = assigned && currentStudent && row.Task.Status == "Published" &&
-                recipient.Status == "Submitted" && recipient.PersonId != actor,
+            recipient.LastAttemptNo, canReview = canDecide && !awaitingReceipt, canConfirmReceipt = canDecide && awaitingReceipt,
+            awaitingReceipt,
             attempts = attempts[recipientId] });
     }
 
@@ -326,6 +369,8 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
             row.RecipientId == recipient.Id && row.AttemptNo == input.AttemptNo, ct);
         if (attempt is null || await db.Set<ReviewDecision>().AnyAsync(row => row.AttemptId == attempt.Id, ct))
             return Conflict("A decision already exists or the attempt is unavailable.");
+        if (attempt.SubmissionMethod == "Physical" && attempt.ReceivedAtUtc is null)
+            return Conflict("Confirm physical receipt before reviewing this attempt.");
         if (input.Decision == "Approved" && task.PracticeVersionId is long practice &&
             !await db.Set<PracticeAttempt>().AnyAsync(row => row.Id == attempt.PracticeAttemptId && row.PersonId == recipient.PersonId &&
                 row.PracticeVersionId == practice && row.Source == "Assignment" && row.Status == "Completed" &&
@@ -335,7 +380,8 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
             Feedback = feedback, PrivateNote = input.PrivateNote?.Trim(), DecidedAtUtc = now, CreatedAtUtc = now });
         Audit(db, RecipientResource, recipient.Id, actor, "Coach", "WorkReviewed", recipient.Status, input.Decision, null, now,
             new { attemptId = attempt.Id, attempt.AttemptNo });
-        InAppNotifications.Add(db, recipient.PersonId, RecipientResource, recipient.Id, "AssignmentReviewed", now);
+        OperationalNotifications.Publish(db, recipient.PersonId, RecipientResource, recipient.Id,
+            input.Decision == "NeedsRevision" ? "AssignmentRevisionRequested" : "AssignmentReviewed", now);
         recipient.Status = input.Decision;
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -348,7 +394,7 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
     private async Task<ILookup<long, object>> Attempts(long[] recipients, bool supervisor, bool coach, long actor, CancellationToken ct)
     {
         var attempts = await db.Set<SubmissionAttempt>().AsNoTracking().Where(item => recipients.Contains(item.RecipientId))
-            .OrderBy(item => item.AttemptNo).Select(item => new { item.Id, item.RecipientId, item.AttemptNo, item.Body, item.SubmittedAtUtc }).ToListAsync(ct);
+            .OrderBy(item => item.AttemptNo).ToListAsync(ct);
         var ids = attempts.Select(item => item.Id).ToArray();
         var decisions = await (from review in db.Set<ReviewDecision>().AsNoTracking()
                                join person in db.Set<Person>() on review.ReviewerPersonId equals person.Id
@@ -358,7 +404,14 @@ public sealed class InitiativeWorkController(DeepSproutV5DbContext db, TimeProvi
                                    reviewer = person.DisplayName, privateNote = supervisor || coach && review.ReviewerPersonId == actor
                                        ? review.PrivateNote : null }).ToListAsync(ct);
         var byAttempt = decisions.ToLookup(item => item.AttemptId);
+        var receivers = attempts.Where(item => item.ReceivedByPersonId.HasValue).Select(item => item.ReceivedByPersonId!.Value).Distinct().ToArray();
+        var names = await db.Set<Person>().Where(person => receivers.Contains(person.Id))
+            .ToDictionaryAsync(person => person.Id, person => person.DisplayName, ct);
         return attempts.ToLookup(item => item.RecipientId, item => (object)new { item.AttemptNo, item.Body, submittedAtUtc = Utc(item.SubmittedAtUtc),
+            method = item.SubmissionMethod ?? "Written", receivedAtUtc = Utc(item.ReceivedAtUtc), item.ReceiptNotes,
+            receivedBy = item.ReceivedByPersonId is long receiver ? names.GetValueOrDefault(receiver) : null,
+            files = (Read<Attachment[]>(item.AttachmentsJson) ?? []).Select(file => new { file.Id, file.Name,
+                url = $"/api/initiative-work/files/{item.Id}/{file.Id}" }),
             reviews = byAttempt[item.Id].Select(review => supervisor || coach ?
                 (object)new { review.Decision, review.Feedback, review.reviewer, decidedAtUtc = Utc(review.DecidedAtUtc), review.privateNote } :
                 new { review.Decision, review.Feedback, review.reviewer, decidedAtUtc = Utc(review.DecidedAtUtc) }) });

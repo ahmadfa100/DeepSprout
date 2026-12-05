@@ -33,10 +33,14 @@ internal static class InitiativeWork
         select new AssignmentRow { Task = task, Team = team, Initiative = initiative, Author = person.DisplayName };
 
     internal sealed record Terms(int RevisionNo, string Title, string Instructions, DateTime? StartsAtUtc, DateTime? DueAtUtc,
-        bool IsRequired, bool AllowLate, string? Reason, DateTime? ChangedAtUtc);
+        bool IsRequired, bool AllowLate, string? Reason, DateTime? ChangedAtUtc, SubmissionOptions? Submission = null);
+
+    internal sealed record Attachment(Guid Id, string Name, string? Hash = null);
+    internal static SubmissionOptions Options(Assignment row) =>
+        Read<SubmissionOptions>(row.SubmissionOptionsJson) ?? new(["Written"]);
 
     internal static Terms Snapshot(Assignment row, string? reason = null, DateTime? now = null) =>
-        new(row.RevisionNo, row.Title, row.Instructions, Utc(row.StartsAtUtc), Utc(row.DueAtUtc), row.IsRequired, row.AllowLate, reason, Utc(now));
+        new(row.RevisionNo, row.Title, row.Instructions, Utc(row.StartsAtUtc), Utc(row.DueAtUtc), row.IsRequired, row.AllowLate, reason, Utc(now), Options(row));
 
     internal static List<Terms> History(Assignment row) => Read<List<Terms>>(row.HistoryJson) ?? [];
 

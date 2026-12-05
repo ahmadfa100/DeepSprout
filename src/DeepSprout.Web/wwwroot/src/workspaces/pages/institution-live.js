@@ -2,6 +2,13 @@ import * as u from '../ui.js';
 import {DECLARATION} from '../institution-application.js';
 import * as verification from '../institution-verification-form.js';
 import * as initiatives from './initiative-live.js';
+import {mountMeetingField} from '../meeting-setup.js';
+import {mountSessionMap} from '../session-location.js';
+
+export function mount() {
+  document.querySelectorAll('[data-form=builder] [data-ms-field]').forEach(mountMeetingField);
+  document.querySelectorAll('[data-form=builder] [data-live-session-location]').forEach(mountSessionMap);
+}
 
 const e = u.esc;
 const applicationPath = 'auth/application/organization';

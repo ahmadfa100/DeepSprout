@@ -1,7 +1,8 @@
 import * as u from '../../ui.js';
 import {card,emptyState,esc,head,pill,tabs,withInitiative} from './common.js';
 import {monthCalendar} from './operations.js';
-import {mapUrl} from '../../session-access.js';
+import {meetingField,mountMeetingField} from '../../meeting-setup.js';
+import {locationFields,mountSessionMap,venueMarkup} from '../../session-location.js';
 import {sessionRequest,sessionMode,sessionModes,sessionLocal,sessionWhen} from '../../session-api.js';
 
 const base = (role,initiative) => '/manage/'+role+'/'+encodeURIComponent(initiative);
@@ -28,7 +29,8 @@ export function render(ctx,data,initiative,picker) {
       head({eyebrow:session.initiative+' · '+session.organizer,title:session.title,meta:pill(session.status),actions})+
       `<div class="iw-split">${card('Details',`<dl class="iw-facts">
         <div><dt>When</dt><dd>${esc(sessionWhen(session))}</dd></div><div><dt>Mode</dt><dd>${esc(sessionMode(session.mode))}</dd></div>
-        ${session.venue ? `<div><dt>Venue</dt><dd>${esc(session.venue)}<br><a class="text-link" href="${esc(mapUrl(session.venue))}" target="_blank" rel="noopener noreferrer">Open map ↗</a></dd></div>` : ''}
+        ${session.venue ? `<div><dt>Venue</dt><dd>${venueMarkup(session)}</dd></div>` : ''}
+        ${session.description ? `<div><dt>Description</dt><dd>${esc(session.description)}</dd></div>` : ''}
         ${data.meetingLink ? `<div><dt>Online access</dt><dd><a class="text-link" href="${esc(data.meetingLink)}" target="_blank" rel="noopener noreferrer">Open meeting link ↗</a></dd></div>` : ''}
         <div><dt>Seats</dt><dd>${esc(seats(session))}</dd></div>
         <div><dt>Registration</dt><dd>${esc(session.registrationState)} · from publication until the session starts</dd></div></dl>
@@ -62,19 +64,27 @@ function editForm(session,initiative) {
   const row = session || {};
   const zone = row.timeZoneId || initiative.timezone || 'Asia/Amman';
   const local = value => value ? sessionLocal(value,zone) : '';
-  return `<div class="iw-session-intro"><p class="eyebrow">SESSION DETAILS</p><p>Registration opens on publication and closes when the session starts.</p></div>
+  const draft = row.draftSchedule;
+  const partial = (date,time) => date && time ? date+'T'+time : '';
+  const allowed = row.initiativeMode || ({'In-person':'InPerson','Face-to-Face':'InPerson'}[initiative.deliveryMode] || initiative.deliveryMode);
+  const modes = [['Online','Online'],['InPerson','Face-to-Face'],['Hybrid','Hybrid']]
+    .filter(([mode])=>!allowed || allowed === 'Hybrid' || allowed === mode);
+  const selected = modes.some(([mode])=>mode === row.mode) ? row.mode : modes[0][0];
+  const requiredToPublish = {requiredToPublish:true};
+  return `<div class="iw-session-intro"><p class="eyebrow">SESSION DETAILS</p><p>Registration opens on publication and closes when the session starts.</p>${row.status === 'Published' ? '' : '<p>You can save a draft with the meeting link, remote seats, or venue still blank. Complete the marked fields before publishing.</p>'}</div>
     ${u.field('title','Session title',row.title,'text',true,'maxlength="200"')}
-    <div class="form-grid">${u.field('startsAt','Start',local(row.startsAtUtc),'datetime-local',true)}
-      ${u.field('endsAt','End',local(row.endsAtUtc),'datetime-local',true)}</div>
+    ${u.area('description','Description (optional)',row.description,false,'maxlength="2000"')}
+    <div class="form-grid">${u.field('startsAt','Start',local(row.startsAtUtc) || partial(draft?.date,draft?.time),'datetime-local')}
+      ${u.field('endsAt','End',local(row.endsAtUtc) || partial(draft?.endDate || draft?.date,draft?.endTime),'datetime-local')}</div>
     ${u.field('timeZoneId','Time zone',zone,'text',true,'maxlength="80"')}
-    <fieldset class="iw-session-mode"><legend>Where will this session happen?</legend><div class="iw-session-options">
-    ${[['Online','Remote'],['InPerson','On-site'],['Hybrid','Hybrid']].map(([mode,label])=>`<label><input type="radio" name="mode" value="${mode}"
-      ${(row.mode || 'Online') === mode ? 'checked' : ''}><span><strong>${label}</strong></span></label>`).join('')}</div></fieldset>
+    <fieldset class="iw-session-mode"><legend>Where will this session happen? <span class="required">*</span></legend><div class="iw-session-options">
+    ${modes.map(([mode,label])=>`<label><input type="radio" name="mode" value="${mode}"
+      ${selected === mode ? 'checked' : ''}><span><strong>${label}</strong></span></label>`).join('')}</div></fieldset>
     <section class="iw-session-access" data-session-panel="Online">
-      ${u.field('meetingLink','Meeting link',row.meetingLink,'url',false,'maxlength="300"')}
-      ${u.field('onlineCapacity','Remote seats',row.onlineCapacity ?? 30,'number',false,'min="1" max="1000"')}</section>
+      ${meetingField({url:row.meetingLink,name:'meetingLink'})}
+      ${u.field('onlineCapacity','Remote seats',row.onlineCapacity ?? 30,'number',false,'min="1" max="1000"',requiredToPublish)}</section>
     <section class="iw-session-access" data-session-panel="InPerson">
-      ${u.field('venue','Venue or street address',row.venue,'text',false,'maxlength="300"')}
+      ${locationFields(row.venue,row.location)}
       ${u.field('inPersonCapacity','On-site seats (optional)',row.inPersonCapacity ?? '','number',false,'min="1" max="1000"')}</section>
     ${u.checkbox('attendanceRequired','Attendance is required for this session',row.attendanceRequired === true)}
     <div class="form-grid">${u.field('checkInBeforeMinutes','Check-in opens · minutes before start',row.checkInBeforeMinutes ?? 0,'number',true,'min="0" max="240"')}
@@ -88,14 +98,16 @@ export async function action(action,ctx,data,initiative) {
   if (action === 'live-session-create' || action === 'live-session-edit') {
     const id = session?.id || crypto.randomUUID();
     const record = session ? {...session,meetingLink:data.meetingLink,attendanceRequired:data.attendanceRequired,
-      checkInBeforeMinutes:data.checkInBeforeMinutes,checkInAfterMinutes:data.checkInAfterMinutes} : null;
+      checkInBeforeMinutes:data.checkInBeforeMinutes,checkInAfterMinutes:data.checkInAfterMinutes,draftSchedule:data.draftSchedule} : null;
     let publish = false;
     u.modal(session?.status === 'Published' ? 'Edit or reschedule session' : session ? 'Edit draft' : 'Create a session',
       editForm(record,initiative),async (values,form)=>{
         const mode = form.elements.mode.value;
         const online = mode !== 'InPerson', inPerson = mode !== 'Online';
         await sessionRequest(endpoint+'/'+id,{title:values.title,mode,timeZoneId:values.timeZoneId,
-          startsAt:values.startsAt,endsAt:values.endsAt,meetingLink:online ? values.meetingLink || null : null,
+          startsAt:values.startsAt || null,endsAt:values.endsAt || null,meetingLink:online ? values.meetingLink || null : null,
+          description:values.description,city:values.city,address:values.address,room:values.room,
+          latitude:values.latitude ? Number(values.latitude) : null,longitude:values.longitude ? Number(values.longitude) : null,arrival:values.arrival,
           onlineCapacity:online && values.onlineCapacity ? Number(values.onlineCapacity) : null,venue:inPerson ? values.venue || null : null,
           inPersonCapacity:inPerson && values.inPersonCapacity ? Number(values.inPersonCapacity) : null,
           attendanceRequired:form.elements.attendanceRequired.checked,checkInBeforeMinutes:Number(values.checkInBeforeMinutes),
@@ -106,9 +118,11 @@ export async function action(action,ctx,data,initiative) {
       },session?.status === 'Published' ? 'Save changes' : 'Save draft',{wide:true});
     const dialog = document.getElementById('workspace-dialog');
     const form = document.getElementById('dialog-form');
+    mountMeetingField(form.querySelector('[data-ms-field]'));
+    mountSessionMap(form.querySelector('[data-live-session-location]'));
     const sync = () => form.querySelectorAll('[data-session-panel]').forEach(panel=>{
       panel.hidden = form.elements.mode.value !== 'Hybrid' && panel.dataset.sessionPanel !== form.elements.mode.value;
-      panel.querySelectorAll('input').forEach(input=>input.disabled=panel.hidden);
+      panel.querySelectorAll('input,select,textarea').forEach(input=>input.disabled=panel.hidden);
     });
     form.addEventListener('change',sync);
     sync();

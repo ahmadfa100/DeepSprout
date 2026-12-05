@@ -91,6 +91,35 @@ public sealed partial class AttendanceQrService(DeepSproutV5DbContext db, IDataP
         return result;
     }
 
+    internal sealed record ReportRow(Guid RegistrationId, string Status, string? Version);
+
+    internal async Task ImportOnlineReport(Guid sessionId, long actor, IReadOnlyList<ReportRow> rows,
+        string evidence, CancellationToken ct)
+    {
+        var parent = await Parent(sessionId, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var session = await LockSession(sessionId, parent, ct);
+        var now = PersonalRecords.Now(clock);
+        await RequireDuty(session, actor, now, ct);
+        if (!session.AttendanceRequired || session.Status is not ("Published" or "Completed") || now < session.StartsAtUtc ||
+            !InitiativeSessions.Allows(session.Mode, "Online"))
+            throw new AttendanceQrException("Online reports are available for attendance-bearing sessions that have started.");
+        var ids = rows.Select(row => row.RegistrationId).ToArray();
+        var registrations = await db.SessionRegistration.Where(row => row.SessionId == session.Id &&
+            row.Status == "Confirmed" && row.Mode == "Online" && ids.Contains(row.PublicId))
+            .ToDictionaryAsync(row => row.PublicId, ct);
+        if (registrations.Count != rows.Count) throw new AttendanceQrException("Reload the confirmed online roster.");
+        foreach (var row in rows)
+        {
+            var registration = registrations[row.RegistrationId];
+            await RequireParticipant(session, registration, actor, ct);
+            var existing = await Existing(session, registration, ct);
+            ValidateRecording(session, registration.Mode, existing, row.Status, "Manual", evidence, row.Version, now);
+            await Save(session, registration, existing, actor, row.Status, "OnlineRoster", evidence, now, ct);
+        }
+        await transaction.CommitAsync(ct);
+    }
+
     internal async Task<Guid> Parent(Guid sessionId, CancellationToken ct)
     {
         var parent = await (from row in InitiativeSessions.Rows(db).AsNoTracking()

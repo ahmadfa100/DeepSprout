@@ -1,5 +1,6 @@
 import * as kit from '../../shared/task-kit.js';
 import {workspaceRequest} from '../workspace-api.js';
+import {attemptDetails,changeMethod,fields,instructions} from './submission-fields.js';
 
 const api = '/api/initiative-work/mine';
 const statusLabel = value => ({InProgress:'In Progress',NeedsRevision:'Needs Revision'}[value] || value);
@@ -16,7 +17,8 @@ function card(task) {
     const review = row.reviews.at(-1);
     return {id:task.id+':'+row.attemptNo, text:row.body, attempt:row.attemptNo, submitted:row.submittedAtUtc,
       created:row.submittedAtUtc, status:statusLabel(review?.decision || 'Submitted'),
-      feedback:review?.feedback, reviewedAt:review?.decidedAtUtc};
+      feedback:review?.feedback, reviewedAt:review?.decidedAtUtc, liveMarkup:attemptDetails(row),
+      waiting:row.method === 'Physical' && !row.receivedAtUtc ? 'Awaiting receipt confirmation.' : ''};
   });
   const submission = attempts.at(-1);
   if (submission) submission.history = attempts.slice(0,-1);
@@ -28,6 +30,7 @@ function card(task) {
     required:terms.isRequired, status:statusLabel(task.status), groupName:task.groupName, coach:task.author,
     activity:'Initiative assignment', audience:'you', actionable:task.canWork,
     canStart:task.canWork && task.status === 'Assigned', overdue:task.overdue, submission, textOnly:true, schedule,
+    liveFields:fields(terms.submission,task.uploadLimits),resourceMarkup:instructions(terms.submission),
     locked:!task.canWork, lockedReason:['Assigned','InProgress','NeedsRevision','Cancelled','Expired'].includes(task.status) ?
       task.cancelReason || 'This assignment is read-only until its schedule and group access allow work.' : ''};
 }
@@ -38,10 +41,22 @@ export function render(tasks, key = 'live-student-work', detail = false) {
     formAttrs:'data-form="live-work-submit"',emptyText:'No Initiative assignments are available for this account.'});
 }
 
-export function save(task, step, body) {
-  return workspaceRequest(`${api}/${task.initiativeId}/${task.id}/${step}`,
-    {expectedAttemptNo:task.lastAttemptNo,revisionNo:task.terms.revisionNo,body});
+export function save(task, step, form) {
+  const path = `${api}/${task.initiativeId}/${task.id}`;
+  const method = form?.elements.method?.value;
+  const payload = {expectedAttemptNo:task.lastAttemptNo,revisionNo:task.terms.revisionNo,method,
+    body:form?.elements[{Written:'text',Link:'link',Physical:'physicalNote'}[method]]?.value};
+  if (method !== 'File' && method !== 'Image') return workspaceRequest(path+'/'+step,payload);
+  const chosen = [...form.elements['upload-'+method].files];
+  if (!chosen.length || chosen.length > task.uploadLimits.maxCount || chosen.some(file=>file.size > task.uploadLimits.maxBytes))
+    throw new Error('Choose files within the displayed limits.');
+  const data = new FormData();
+  for (const [key,value] of Object.entries(payload)) if (value !== undefined) data.append(key,value);
+  for (const file of chosen) data.append('attachments',file);
+  return workspaceRequest(path+'/attachments',data);
 }
+
+export const mountMethods = host => host?.addEventListener('change',event=>changeMethod(event.target));
 
 export function mountActivities(host) {
   const section = document.getElementById('assigned');
@@ -81,8 +96,9 @@ export function mountActivities(host) {
     const form = event.target.closest('[data-tk-submit]');
     if (!form) return;
     event.preventDefault();
-    change(form.querySelector('[type=submit]'),form.dataset.tkSubmit,'submit',form.elements.text.value);
+    change(form.querySelector('[type=submit]'),form.dataset.tkSubmit,'submit',form);
   });
+  mountMethods(host);
   host.addEventListener('click',event=>{
     const start = event.target.closest('[data-action=live-task-start]');
     if (start) change(start,start.dataset.id,'start');

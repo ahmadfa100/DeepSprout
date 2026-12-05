@@ -49,10 +49,16 @@ public sealed class InitiativeSessionRegistrationController(DeepSproutV5DbContex
         var registration = actor is long signedIn ? await db.SessionRegistration.AsNoTracking()
             .Where(item => item.SessionId == session.Id && item.PersonId == signedIn)
             .OrderByDescending(item => item.Status != "Cancelled").ThenByDescending(item => item.Id).FirstOrDefaultAsync(ct) : null;
-        var meeting = operational && eligible && registration is { Status: "Confirmed", Mode: "Online" } &&
-            session.Status == "Published" && session.StartsAtUtc <= now && session.EndsAtUtc > now
+        var meeting = operational && eligible && registration != null && CanJoin(session, row.Terms, registration, now)
             ? MeetingLink(session.ProtectedLinkRef) : null;
-        return Ok(new { session = View(row, operational, now), eligible, consent = Notice, meetingLink = meeting,
+        var releaseAt = operational && eligible && registration is { Status: "Confirmed", Mode: "Online" } &&
+            session.Status == "Published" && session.EndsAtUtc > now
+            ? InitiativeWork.Utc(ReleaseAt(session, row.Terms, registration.RegisteredAtUtc)) : null;
+        var sessionState = session.Status == "Cancelled" ? "Cancelled" :
+            session.Status == "Completed" || session.EndsAtUtc <= now ? "Ended" :
+            session.StartsAtUtc <= now ? "InProgress" :
+            session.StartsAtUtc <= now.AddMinutes(15) ? "StartsSoon" : "Upcoming";
+        return Ok(new { session = View(row, operational, now), eligible, consent = Notice, meetingLink = meeting, releaseAt, sessionState,
             registration = registration is null ? null : Registration(registration, CanCancel(session, registration, now)) });
     }
 
@@ -70,6 +76,26 @@ public sealed class InitiativeSessionRegistrationController(DeepSproutV5DbContex
             .ToListAsync(ct);
         return Ok(records.Select(row => new { session = View(row.session, row.operational, now),
             registration = Registration(row.registration, CanCancel(row.session.Session, row.registration, now)) }));
+    }
+
+    [HttpGet("{sessionId:guid}/join")]
+    public async Task<IActionResult> Join(Guid sessionId, CancellationToken ct)
+    {
+        if (await PersonalRecords.PersonId(db, User, ct) is not long actor) return Unauthorized();
+        var now = PersonalRecords.Now(clock);
+        var active = InitiativeStaffAccess.EligibleInitiatives(db, now);
+        var admitted = Admitted(db, actor);
+        var row = await (from session in Read(db)
+                         join registration in db.SessionRegistration.AsNoTracking() on session.Session.Id equals registration.SessionId
+                         where session.Session.PublicId == sessionId && registration.PersonId == actor &&
+                             registration.Status == "Confirmed" && registration.Mode == "Online" &&
+                             active.Any(parent => parent.Id == session.Initiative.Id) &&
+                             admitted.Any(application => application.InitiativeId == session.Initiative.Id)
+                         select new { session.Session, session.Terms, registration }).SingleOrDefaultAsync(ct);
+        if (row is null || !CanJoin(row.Session, row.Terms, row.registration, now) ||
+            MeetingLink(row.Session.ProtectedLinkRef) is not string link) return NotFound();
+        Response.Headers["Referrer-Policy"] = "no-referrer";
+        return Redirect(link);
     }
 
     [HttpGet("student/{initiativeId:guid}")]
@@ -106,6 +132,9 @@ public sealed class InitiativeSessionRegistrationController(DeepSproutV5DbContex
         if (!await Admitted(db, actor).AnyAsync(row => row.InitiativeId == initiative.Id, ct))
             return StatusCode(StatusCodes.Status403Forbidden, "Only accepted participants of this Initiative can register.");
         if (!Allows(session.Mode, input.Mode)) return BadRequest("Choose a participation mode offered by this session.");
+        var terms = await db.Set<InitiativeRevision>().SingleAsync(row => row.Id == initiative.CurrentRevisionId, ct);
+        if (!FitsInitiative(terms.ParticipationMode, session.Mode))
+            return Conflict("This session's delivery mode needs to be corrected by the organizer.");
         var retry = await db.SessionRegistration.FromSqlInterpolated(
             $@"SELECT * FROM [session].[SessionRegistration] WITH (UPDLOCK, HOLDLOCK) WHERE [PublicId] = {input.RequestId}")
             .AsNoTracking().SingleOrDefaultAsync(ct);
@@ -127,6 +156,7 @@ public sealed class InitiativeSessionRegistrationController(DeepSproutV5DbContex
         InitiativeWork.Audit(db, RegistrationResource, saved.Id, actor, "Participant", "SessionRegistered", null, saved.Status, null, now,
             new { sessionId, mode = saved.Mode, noticeVersion = NoticeVersion, sessionVersion = input.Version,
                 session.Title, session.StartsAtUtc, session.EndsAtUtc, session.Venue });
+        OperationalNotifications.ScheduleSession(db, session, terms, saved, now, confirmation: true);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Ok(Registration(saved, true));
