@@ -12,6 +12,12 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
+if (args is [InstitutionPdfInspection.WorkerArgument])
+{
+    Environment.ExitCode = (int)InstitutionPdfInspection.Inspect(Console.OpenStandardInput());
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
@@ -41,6 +47,9 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<VerificationEmail>();
 builder.Services.AddSingleton<InstitutionEvidence>();
+builder.Services.AddSingleton<InstitutionDocumentDrafts>();
+builder.Services.AddSingleton<InstitutionEvidenceRecovery>();
+builder.Services.AddHostedService(services => services.GetRequiredService<InstitutionEvidenceRecovery>());
 builder.Services.AddSingleton<ShieldExtensionPackage>();
 // Stripe Sandbox subscriptions (Phase 9). Refuses live keys; missing keys show an honest "unavailable" state.
 builder.Services.AddSingleton<StripeBilling>();

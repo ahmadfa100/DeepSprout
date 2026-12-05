@@ -7,6 +7,7 @@ const e = u.esc;
 const applicationPath = 'auth/application/organization';
 const statusPath = 'auth/application-status';
 const adminPath = 'admin/organizations';
+const documentUploads = new WeakMap();
 
 async function request(path, method='GET', body) {
   const headers = {Accept:'application/json'};
@@ -22,8 +23,13 @@ async function request(path, method='GET', body) {
     const type = result.headers.get('content-type') || '';
     const message = {401:'Sign in again to continue.',403:'Platform Admin access is required.',
       404:'This record is not available to your account.',413:'Choose a document of up to 5 MB.'}[result.status];
-    throw new Error(message || (result.status < 500 && type.includes('text/plain') ? await result.text() :
-      'Institution data could not be saved or loaded. Try again.'));
+    if (message) throw new Error(message);
+    if (result.status < 500 || result.status === 503) {
+      const detail = type.includes('text/plain') ? await result.text() :
+        type.includes('application/json') ? await result.json().catch(() => null) : null;
+      if (typeof detail === 'string' && detail) throw Object.assign(new Error(detail), {status: result.status});
+    }
+    throw new Error('Institution data could not be saved or loaded. Try again.');
   }
   return result.json();
 }
@@ -105,7 +111,7 @@ function renderReview(data,route) {
       href="#/${adminPath}?tab=${value}" ${active?'aria-current="page"':''}>${label}</a>`;
     const page = pageNumber(route), link = adminPath+'?tab='+(decided?'decided':'waiting')+'&page=';
     return `<div class="phase8-admin-queue">
-      ${u.header('','Institution requests','Review official evidence and decide which applicants may represent an Institution.')}
+      ${u.header('','Institution requests','Review verification documents and decide which applicants may represent an Institution.')}
       <nav class="actions phase8-review-tabs" aria-label="Verification queue">${tabLink('Awaiting review','waiting',!decided)}${tabLink('Decided','decided',decided)}</nav>
       ${data.items.length ? `<ul class="phase8-request-list">${data.items.map(row=>`<li class="panel ad-request">
         <div><h2><a href="#/${adminPath}/${row.id}">${e(row.name)}</a></h2>
@@ -119,12 +125,11 @@ function renderReview(data,route) {
   const entry = data.entry;
   const applicant = entry.applicant;
   const open = ['Submitted','Needs More Info'].includes(entry.status);
-  const button = (label,status,style) => u.button(label,'application-decide',{id:entry.id,status},style);
   const decisions = open ? u.section('Review decision',
-    `<p>${e(data.approvalBlocked || 'Check the official evidence and verify the applicant’s authority before approving.')}</p>
-    <div class="actions">${!data.approvalBlocked ? button('Approve','Approved','button primary') : ''}
-      ${entry.status === 'Submitted' ? button('Ask for more information','Needs More Info','button quiet') : ''}
-      ${button('Reject','Rejected','button danger')}</div>`) : '';
+    `<p id="institution-approval-note">${e(data.approvalBlocked || 'Review the verification document and confirm the applicant’s authority before approving.')}</p>
+    <div class="actions"><button type="button" class="button primary" data-action="application-decide" data-status="Approved"
+      aria-describedby="institution-approval-note" ${data.approvalBlocked ? 'disabled' : ''}>Approve Institution</button>
+      ${u.button('Reject Application','application-decide',{status:'Rejected'},'button danger')}</div>`) : '';
   return `<article class="phase8-admin-review">
     <p class="breadcrumbs">${u.link('Institution requests',adminPath,'text-link')}</p>
     ${u.header('',entry.name,entry.status === 'Submitted' ? 'Pending verification' : entry.status)}
@@ -132,7 +137,7 @@ function renderReview(data,route) {
       ${u.section('Submission',verification.reviewMarkup(entry.details))}
       ${u.section('Application history',history(entry.history))}
     </div><aside>
-      ${u.section('Official evidence',verification.documentMarkup(entry.document))}
+      ${u.section(verification.documentTitle,verification.documentMarkup(entry.document))}
       ${u.section('Applicant account',`<dl class="preview-facts">
         <div><dt>Name</dt><dd>${e(applicant.name)}</dd></div><div><dt>Account email</dt><dd>${e(applicant.email)}</dd></div>
         <div><dt>Email confirmation</dt><dd>${applicant.verified?'Confirmed':'Awaiting confirmation'}</dd></div>
@@ -165,12 +170,14 @@ export function render(ctx) {
       'Confirm your email before you register an Institution.') +
       '<a class="button primary" href="/account/verify-email?partner=true">Continue to email verification</a>';
     return `<div class="auth-intro"><h1>${detail ? 'Update your Institution application' : 'Register your Institution'}</h1>
-      <p>The review team checks the Institution’s official evidence and your authority to represent it.</p></div>
+      <p>The review team checks the Institution’s verification document and your authority to represent it.</p></div>
       <form class="panel phase8-application" data-form="live-institution" data-id="${e(detail?.summary.id || '')}">
       ${detail?.summary.decisionReason ? u.note(detail.summary.decisionReason) : ''}
       ${verification.formMarkup(detail,data.requirements,ctx.person.name)}
-      <p class="form-error" role="alert"></p><div class="actions">
-      <button class="button primary">Review application</button>${u.link('Return to application status',statusPath)}
+      <p role="status" data-document-validation hidden></p><p class="form-error" role="alert"></p><div class="actions">
+      <button class="button primary" data-review-application disabled>Review application</button>
+      <button type="button" class="button quiet" data-action="application-validate-document" ${detail?.document?.status === 'Available' ? '' : 'hidden'}>Validate document</button>
+      ${u.link('Return to application status',statusPath)}
       </div></form>`;
   }
   const detail = data.detail;
@@ -182,7 +189,7 @@ export function render(ctx) {
       Approved:'Verified',Rejected:'Application declined',Suspended:'Access suspended'}[detail.summary.status] || view.status;
     return u.header('',view.name,status,u.link('All applications',statusPath)+edit)+
       (workspaceLinks ? u.section('Open your Institution workspace',workspaceLinks) : '')+
-      u.section('Official evidence',verification.documentMarkup(detail.document))+
+      u.section(verification.documentTitle,verification.documentMarkup(detail.document))+
       u.section('Application history',history(detail.history))+
       (detail.claim ? u.section('Submitted application',verification.reviewMarkup(view.details)) : '');
   }
@@ -196,27 +203,74 @@ export function submit(form,ctx) {
   if (ctx.route.area === 'organization' && ctx.route.page === 'reports') return initiatives.submit(form,ctx);
   if (form.dataset.form !== 'live-institution') return;
   const fields = verification.readFields(form);
-  const file = form.elements.document.files[0];
-  if (file && (!/[.](pdf|docx)$/i.test(file.name) || !file.size || file.size > ctx.institutionData.requirements.maxBytes))
-    throw new Error('Choose a PDF or Word (.docx) file of up to 5 MB.');
+  const upload = documentUploads.get(form);
+  if (!upload?.documentToken || Date.parse(upload.expiresAt) <= Date.now()) {
+    documentFeedback(form,'Document validation expired. Validate the document again.',true);
+    return;
+  }
   const id = form.dataset.id;
   const key = form.dataset.requestId ||= crypto.randomUUID();
   u.modal('Review your application',verification.reviewMarkup(fields)+
-    `<p>Official evidence: ${e(file?.name || 'Keep the attached document')}</p>
+    `<p>${verification.documentTitle} · ${e(form.elements.document.files[0]?.name || 'Keep the attached document')}</p>
     <label class="phase8-check"><input name="declare" type="checkbox" required> ${e(DECLARATION)}</label>`,
     async (values,dialogForm)=>{
       if (!values.declare) throw new Error('Confirm the declaration before submitting.');
-      const body = new FormData();
-      body.set('application',JSON.stringify({requestId:key,fields,declaration:true,
-        expectedVersion:ctx.institutionData.detail?.summary.version}));
-      if (file) body.set('document',file);
-      const saved = await sendReview(dialogForm,'Submitting application...',()=>
-        request('applications'+(id?'/'+id:''),id?'PUT':'POST',body));
-      ctx.go(statusPath+'/'+saved.id);
+      try {
+        const saved = await sendReview(dialogForm,'Submitting application...',()=>
+          request('applications'+(id?'/'+id:''),id?'PUT':'POST',{
+            requestId:key,fields,declaration:true,expectedVersion:ctx.institutionData.detail?.summary.version,
+            documentToken:upload.documentToken
+          }));
+        ctx.go(statusPath+'/'+saved.id);
+      } catch (error) {
+        if (error.status !== 422) throw error;
+        dialogForm.closest('dialog').close();
+        documentFeedback(form,error.message,true);
+      }
     },'Submit application',{wide:true});
 }
 
+function documentFeedback(form,message,retry,accepted = false) {
+  const status = form.querySelector('[data-document-validation]');
+  status.textContent = message;
+  status.hidden = !message;
+  form.querySelector('[data-action="application-validate-document"]').hidden = !retry;
+  form.querySelector('[data-review-application]').disabled = !accepted;
+}
+
+function validateDocument(form, ctx) {
+  const previous = documentUploads.get(form);
+  const upload = {};
+  documentUploads.set(form, upload);
+  const file = form.elements.document.files[0];
+  if (file?.size > ctx.institutionData.requirements.maxBytes) {
+    documentFeedback(form,'The selected document exceeds the 5 MB limit.',false);
+    return;
+  }
+  documentFeedback(form,'Validating your document…',false);
+  const body = new FormData();
+  body.set('requestId',form.dataset.requestId ||= crypto.randomUUID());
+  if (form.dataset.id) body.set('applicationId',form.dataset.id);
+  if (file) body.set('document',file);
+  upload.pending = Promise.resolve(previous?.pending).then(async () => {
+    if (documentUploads.get(form) !== upload) return;
+    try {
+      const result = await request('application-document','POST',body);
+      if (documentUploads.get(form) !== upload) return;
+      Object.assign(upload,result);
+      documentFeedback(form,result.status === 'Quarantined'
+        ? 'Document received. You can continue to review.'
+        : 'Document validated.',false,true);
+    } catch (error) {
+      if (documentUploads.get(form) === upload) documentFeedback(form,error.message,true);
+    }
+  });
+  return upload.pending;
+}
+
 export function change(target,ctx) {
+  if (target.name === 'document' && target.form?.dataset.form === 'live-institution')
+    return validateDocument(target.form,ctx);
   if (target.name === 'institutionType' && target.form?.dataset.form === 'live-institution') {
     target.form.querySelector('[data-evidence-policy]').textContent =
       ctx.institutionData.requirements.types[target.value] || 'Select an Institution type to see which document to provide.';
@@ -232,18 +286,21 @@ export function drop(detail,ctx) {
 export function action(action,target,ctx) {
   if (ctx.route.area === 'organization' && ctx.institutionData?.profile && ctx.route.page !== 'settings')
     return initiatives.action(action,target,ctx);
+  if (action === 'application-validate-document') return validateDocument(target.form,ctx);
   if (action !== 'application-decide') return;
   const entry = ctx.institutionData.entry;
-  const decision = target.dataset.status === 'Needs More Info' ? 'MoreInfo' : target.dataset.status;
+  const decision = target.dataset.status;
   const approve = decision === 'Approved';
   const checks = approve ? '<label class="phase8-check"><input type="checkbox" name="institutionConfirmed" required> I verified that the Institution exists.</label>' +
     '<label class="phase8-check"><input type="checkbox" name="authorityConfirmed" required> I verified the applicant’s authority to represent it.</label>' : '';
-  u.modal(approve ? 'Approve Institution' : decision === 'MoreInfo' ? 'Request more information' : 'Reject application',
-    checks+u.area('reason',approve ? 'Verification basis' : 'Decision reason','',true),
+  const body = approve ? '<p>Approval activates the applicant’s Institution Representative workspace.</p>'+checks
+    : '<p>The applicant will receive your reason.</p>'+u.area('reason','Rejection reason','',true);
+  u.modal(approve ? 'Approve Institution' : 'Reject Application',body,
     async (values,dialogForm)=>{
+      if (!approve && !values.reason?.trim()) throw new Error('Enter a rejection reason.');
       await sendReview(dialogForm,'Saving decision...',()=>
         request('verification/'+entry.id,'POST',{decision,reason:values.reason,version:entry.version,
           institutionConfirmed:Boolean(values.institutionConfirmed),authorityConfirmed:Boolean(values.authorityConfirmed)}));
       await ctx.render();
-    },'Save decision');
+    },approve ? 'Confirm approval' : 'Confirm rejection');
 }

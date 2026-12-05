@@ -1,6 +1,7 @@
 import * as u from './ui.js';
 
 const e = u.esc;
+export const documentTitle = 'Institution verification document';
 const sections = [
   ['Institution', [
     ['entityName', 'Official Institution name', 'text', 120],
@@ -39,7 +40,7 @@ export function formMarkup(detail, requirements, applicantName) {
   const available = detail?.document?.status === 'Available';
   return sections.map(([title, fields]) => `<section class="phase8-section"><h2>${e(title)}</h2>
     <div class="form-grid">${fields.map(item => field(item, details, requirements)).join('')}</div></section>`).join('')
-    + `<section class="phase8-section"><h2>Official evidence</h2><p data-evidence-policy>
+    + `<section class="phase8-section"><h2>${documentTitle}</h2><p data-evidence-policy>
       ${e(requirements.types[details.institutionType] || 'Select an Institution type to see which document to provide.')}</p>
       <div class="phase8-upload">${u.field('document', available ? 'Replace supporting document (optional)' : 'Upload supporting document', '', 'file', !available,
         'accept=".pdf,.docx" aria-describedby="phase8-upload-limits"')}
@@ -63,10 +64,20 @@ export function reviewMarkup(details) {
 }
 
 export function documentMarkup(document) {
-  if (!document) return '<p>No official document is attached.</p>';
-  if (document.status === 'Quarantined') return '<p>Document received. Security screening is unavailable, so the file is quarantined.</p>';
-  if (document.status !== 'Available') return '<p>The document is unavailable. A replacement is needed.</p>';
-  return document.downloadUrl
-    ? `<a class="button quiet" href="${e(document.downloadUrl)}" download>Download ${e(document.name)}</a>`
-    : `<p>Document attached · ${e(document.name)}</p>`;
+  if (!document) return '<p>No verification document is attached.</p>';
+  const size = document.bytes < 1048576
+    ? `${Math.max(1, Math.round(document.bytes / 1024))} KB`
+    : `${(document.bytes / 1048576).toFixed(1)} MB`;
+  const status = {Available:'Available',Quarantined:'Preparing for review'}[document.status] || 'Unavailable';
+  const attachment = `<dl class="preview-facts">
+    <div><dt>Document name</dt><dd>${e(document.name)}</dd></div>
+    <div><dt>File size</dt><dd>${e(size)}</dd></div>
+    <div><dt>Uploaded</dt><dd>${e(u.date(document.createdAtUtc))}</dd></div>
+    <div><dt>Status</dt><dd>${e(status)}</dd></div></dl>`;
+  if (document.status !== 'Available') return attachment;
+  const preview = document.previewUrl
+    ? `<a class="button quiet" href="${e(document.previewUrl)}" target="_blank" rel="noopener noreferrer" aria-label="View Document (opens in a new tab)">View Document</a>` : '';
+  const download = document.downloadUrl
+    ? `<a class="button quiet" href="${e(document.downloadUrl)}" download>Download Document</a>` : '';
+  return download ? attachment + `<div class="actions">${preview}${download}</div>` : attachment;
 }

@@ -58,6 +58,15 @@
       <form id="partner-form" data-view="form" novalidate hidden>
         @Html.AntiForgeryToken()
 
+        <fieldset data-panel="2" hidden>
+          <legend><span class="partner-step-kicker">Step 2 of 5</span>Email verified</legend>
+          <p class="partner-hint">You verified <strong class="partner-verified-email">@email</strong>. You can continue with the same account.</p>
+          <div class="partner-actions">
+            <a class="partner-secondary" href="/account/profile">Back to account</a>
+            <button type="button" class="partner-primary" data-next="3">Continue to Institution details</button>
+          </div>
+        </fieldset>
+
         <fieldset data-panel="3">
           <legend><span class="partner-step-kicker">Step 3 of 5</span>Institution details</legend>
           <p class="partner-hint">Use the official name and contact details that appear on your registration documents.</p>
@@ -86,6 +95,7 @@
               <input name="position" maxlength="200" autocomplete="organization-title" required></label>
           </div>
           <div class="partner-actions">
+            <button type="button" class="partner-secondary" data-next="2">Back</button>
             <button type="button" class="partner-primary" data-next="4">Continue to verification</button>
           </div>
         </fieldset>
@@ -101,12 +111,14 @@
             </div>
           </div>
           <label class="partner-drop" data-drop>
-            <input type="file" name="document" aria-label="Upload institution document" aria-describedby="partner-document-format" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+            <input type="file" name="document" aria-label="Upload institution document" aria-describedby="partner-document-format partner-document-status" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
             <span class="partner-drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></span>
             <span class="partner-drop-title" data-file-name>Upload institution document</span>
             <span class="partner-drop-meta" id="partner-document-format">PDF or Word (.docx) · Maximum 5 MB</span>
             <span class="partner-drop-meta">Do not upload passports or national ID cards.</span>
           </label>
+          <p class="partner-hint" id="partner-document-status" role="status" hidden></p>
+          <button type="button" class="partner-secondary" data-retry-document hidden>Validate document again</button>
           <p class="partner-hint">A DeepSprout Admin will review your document before approving your institution.</p>
           <p class="partner-hint" data-keep-document hidden>Your current document stays attached unless you choose a replacement.</p>
           <label class="partner-field" data-response hidden><span>Response to the reviewer <em>Optional</em></span>
@@ -117,7 +129,7 @@
           </label>
           <div class="partner-actions">
             <button type="button" class="partner-secondary" data-next="3">Back</button>
-            <button type="button" class="partner-primary" data-next="5">Review application</button>
+            <button type="button" class="partner-primary" data-next="5" disabled>Review application</button>
           </div>
         </fieldset>
 

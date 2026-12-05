@@ -17,17 +17,18 @@ internal static class InAppNotifications
     private const string Workspaces = "/workspaces.html?partner=live#/";
 
     internal static void Add(DeepSproutV5DbContext db, long person, string resource, long id, string template, DateTime now,
-        Guid? eventId = null, string? status = null) => db.Add(new Notification
+        Guid? eventId = null, string? status = null, string? reason = null) => db.Add(new Notification
     {
         RecipientPersonId = person, EventPublicId = eventId ?? Guid.NewGuid(), TemplateCode = template,
         ResourceKind = resource, ResourceId = id, Status = "Ready", CreatedAtUtc = now,
-        ParamsJson = status == null ? null : JsonSerializer.Serialize(new { status })
+        ParamsJson = reason is not null ? JsonSerializer.Serialize(new { status, reason }) :
+            status is null ? null : JsonSerializer.Serialize(new { status })
     });
 
     internal sealed record Message(string Title, string Text, string Context);
     internal static Message Describe(Notification row) => (row.ResourceKind, row.TemplateCode) switch
     {
-        (InstitutionVerification, "institution.verification.decision") => new("Institution application decision", "A decision is available in your Institution application history.", "Institution"),
+        (InstitutionVerification, "institution.verification.decision") => new("Institution application decision", InstitutionDecisionText(row.ParamsJson), "Institution"),
         (Application, "initiative.application.decision") => new("Initiative application decision", ApplicationText(row.ParamsJson), "Initiative"),
         (Application, "initiative.publication.suspended") => new("Initiative suspended", "The Initiative associated with your application was suspended.", "Initiative"),
         (Application, "initiative.publication.restored") => new("Initiative restored", "Publication was restored for the Initiative associated with your application.", "Initiative"),
@@ -52,6 +53,23 @@ internal static class InAppNotifications
         (AttendanceRecord, "AttendanceCorrected") => new("Attendance updated", "A Supervisor updated your session attendance.", "Attendance"),
         _ => new("DeepSprout update", "This update has no available details.", "DeepSprout")
     };
+
+    private static string InstitutionDecisionText(string? parameters)
+    {
+        if (parameters is null) return "A decision is available in your Institution application history.";
+        using var json = JsonDocument.Parse(parameters);
+        var value = json.RootElement;
+        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("status", out var status) &&
+            status.ValueKind == JsonValueKind.String)
+        {
+            if (status.GetString() == "Approved") return "Your Institution was approved. The Representative workspace is ready.";
+            if (status.GetString() == "Rejected")
+                return value.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String
+                    ? $"Your Institution application was declined. {reason.GetString()}"
+                    : "Your Institution application was declined.";
+        }
+        return "A decision is available in your Institution application history.";
+    }
 
     private static string ApplicationText(string? parameters)
     {

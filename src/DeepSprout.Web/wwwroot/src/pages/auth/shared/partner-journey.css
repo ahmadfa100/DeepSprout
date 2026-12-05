@@ -72,6 +72,7 @@
 .partner-panel legend { display:block; margin:0 0 6px; padding:0; font-size:24px; font-weight:800; letter-spacing:-.01em; scroll-margin-top:24px; }
 .partner-step-kicker { display:block; margin-bottom:6px; color:var(--reg-accent); font-size:12px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; }
 .partner-hint { margin:0 0 22px; color:var(--reg-muted); font-size:14.5px; line-height:1.55; }
+.partner-verified-email { overflow-wrap:anywhere; }
 .partner-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 18px; }
 .partner-field { display:grid; gap:7px; min-width:0; }
 .partner-field.span-2 { grid-column:1/-1; }

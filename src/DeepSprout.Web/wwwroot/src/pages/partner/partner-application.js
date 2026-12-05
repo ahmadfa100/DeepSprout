@@ -7,6 +7,11 @@ const token = form.querySelector('input[name=__RequestVerificationToken]').value
 const steps = document.querySelectorAll('[data-partner-steps] .partner-step');
 const fileTitle = form.querySelector('[data-file-name]');
 const uploadPrompt = fileTitle.textContent;
+const documentInput = form.elements.document;
+const documentStatus = form.querySelector('#partner-document-status');
+const reviewButton = form.querySelector('[data-next="5"]');
+const retryDocument = form.querySelector('[data-retry-document]');
+const drop = form.querySelector('[data-drop]');
 
 const LABELS = {
   entityName: 'Institution', institutionType: 'Type', sector: 'Sector', country: 'Country', city: 'City',
@@ -22,6 +27,7 @@ const STATUS = {
 };
 
 let requirements, current = null, requestId = crypto.randomUUID();
+let acceptedDocument, validationVersion = 0, validationQueue = Promise.resolve(), expiryTimer;
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date = value => value ? new Date(value).toLocaleDateString(undefined, {day:'numeric', month:'long', year:'numeric'}) : '';
@@ -46,14 +52,19 @@ function markStep(number) {
 async function api(path, options = {}) {
   const response = await fetch('/api/institutions/' + path, {
     cache: 'no-store', ...options,
-    headers: {Accept: 'application/json', ...(options.method && options.method !== 'GET' ? {RequestVerificationToken: token} : {})}
+    headers: {Accept: 'application/json', ...(options.method && options.method !== 'GET' ? {RequestVerificationToken: token} : {}),
+      ...options.headers}
   });
   if (response.status === 401) { location.href = '/src/pages/auth/login/login.html?returnUrl=%2Fpartner%2Fapplication'; throw new Error('Sign in again.'); }
   if (!response.ok) {
     const type = response.headers.get('content-type') || '';
     const text = type.includes('text/plain') || type.includes('application/json') ? await response.text() : '';
-    throw new Error(response.status === 413 ? 'Choose a document of up to 5 MB.'
-      : response.status < 500 && text && !text.startsWith('{') ? text : 'The application could not be saved. Try again.');
+    const error = new Error(response.status === 413 ? 'The selected document exceeds the 5 MB limit.'
+      : (response.status < 500 || response.status === 503) && text && !text.startsWith('{') ? text
+      : path === 'application-document' ? 'We could not validate the document. Please try again or choose another file.'
+      : 'The application could not be saved. Try again.');
+    error.status = response.status;
+    throw error;
   }
   return response.json();
 }
@@ -102,14 +113,7 @@ function validate(panel) {
     if (message && !first) first = input;
   }
   if (panel.dataset.panel === '4') {
-    const file = form.elements.document.files[0];
-    const keep = current?.document?.status === 'Available';
-    let message = '';
-    if (!file && !keep) message = 'Upload one official institution document.';
-    else if (file && (!/\.(pdf|docx)$/i.test(file.name) || !file.size || file.size > requirements.maxBytes))
-      message = 'Choose a PDF or Word (.docx) file of up to 5 MB.';
-    document.querySelector('[data-drop]').classList.toggle('has-error', Boolean(message));
-    if (message) { fail(message); return false; }
+    if (!acceptedDocument) { fail('Validate your document before continuing.'); return false; }
     if (!form.elements.declaration.checked) { fail('Confirm the declaration to continue.'); return false; }
   }
   if (first) { first.focus(); fail('Complete the highlighted fields.'); return false; }
@@ -119,23 +123,32 @@ function validate(panel) {
 
 function renderReview() {
   const values = fields();
-  const file = form.elements.document.files[0];
   const country = requirements.countries[values.country] || values.country;
   document.querySelector('[data-review]').innerHTML = `<dl>${Object.entries(values).map(([key, value]) =>
     `<div><dt>${esc(LABELS[key])}</dt><dd>${esc(key === 'country' ? country : value)}</dd></div>`).join('')}
-    <div><dt>Official document</dt><dd>${esc(file ? file.name : current?.document?.name || 'Current document')}</dd></div></dl>`;
+    <div><dt>Official document</dt><dd>${esc(acceptedDocument.name)}</dd></div></dl>`;
 }
 
 function goTo(step) {
   form.querySelectorAll('[data-panel]').forEach(panel => { panel.hidden = panel.dataset.panel !== String(step); });
   if (step === 5) renderReview();
+  if (step === 4 && !acceptedDocument && !documentInput.files.length && current?.document?.status === 'Available')
+    validateDocument();
   markStep(step);
-  form.querySelector(`[data-panel="${step}"] legend`)?.scrollIntoView({block: 'start', behavior: 'smooth'});
+  const heading = form.querySelector(`[data-panel="${step}"] legend`);
+  heading.tabIndex = -1;
+  heading.focus({preventScroll:true});
+  heading.scrollIntoView({block:'start', behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
 }
 
 function openForm(detail) {
   current = detail;
   form.reset();
+  validationVersion++;
+  clearTimeout(expiryTimer);
+  setDocumentState('');
+  fileTitle.textContent = uploadPrompt;
+  drop.classList.remove('has-file');
   if (detail?.claim?.fields) for (const [key, value] of Object.entries(detail.claim.fields))
     if (form.elements[key]) form.elements[key].value = value;
   document.querySelector('[data-keep-document]').hidden = detail?.document?.status !== 'Available';
@@ -196,34 +209,81 @@ form.addEventListener('click', event => {
   goTo(next);
 });
 form.elements.institutionType.addEventListener('change', updateEvidenceGuide);
-form.elements.document.addEventListener('change', () => {
-  const file = form.elements.document.files[0];
+function setDocumentState(message, {accepted, retry = false, invalid = false} = {}) {
+  acceptedDocument = accepted;
+  reviewButton.disabled = !accepted;
+  retryDocument.hidden = !retry;
+  drop.classList.toggle('has-error', invalid);
+  documentInput.setAttribute('aria-invalid', String(invalid));
+  documentStatus.textContent = message;
+  documentStatus.hidden = !message;
+}
+
+function validateDocument() {
+  const file = documentInput.files[0];
+  const version = ++validationVersion;
+  clearTimeout(expiryTimer);
   fileTitle.textContent = file ? `${file.name} · ${file.size < 1048576 ? Math.max(1, Math.round(file.size / 1024)) + ' KB' : (file.size / 1048576).toFixed(1) + ' MB'}` : uploadPrompt;
-  document.querySelector('[data-drop]').classList.toggle('has-file', Boolean(file));
-  document.querySelector('[data-drop]').classList.remove('has-error');
+  drop.classList.toggle('has-file', Boolean(file));
   fail('');
-});
+  if (!file && current?.document?.status !== 'Available') { setDocumentState(''); return; }
+  if (file?.size > requirements.maxBytes) {
+    setDocumentState('The selected document exceeds the 5 MB limit.', {invalid: true});
+    return;
+  }
+  setDocumentState('Validating your document…');
+  const body = new FormData();
+  body.set('requestId', requestId);
+  if (current) body.set('applicationId', current.summary.id);
+  if (file) body.set('document', file);
+  validationQueue = validationQueue.then(async () => {
+    if (version !== validationVersion) return;
+    try {
+      const result = await api('application-document', {method: 'POST', body});
+      if (version !== validationVersion) return;
+      const accepted = {...result, name: file?.name || current.document.name};
+      setDocumentState(result.status === 'Quarantined'
+        ? 'Document received. You can continue to review.'
+        : 'Document validated.', {accepted});
+      expiryTimer = setTimeout(() => {
+        if (version !== validationVersion) return;
+        if (!form.querySelector('[data-panel="5"]').hidden && form.querySelector('[data-submit]').disabled) return;
+        documentExpired();
+      }, Math.max(0, Date.parse(result.expiresAt) - Date.now()));
+    } catch (error) {
+      if (version === validationVersion) setDocumentState(error.message, {retry: true, invalid: true});
+    }
+  });
+}
+
+function documentExpired(message = 'Document validation expired. Validate the document again before submitting.') {
+  if (!form.querySelector('[data-panel="5"]').hidden) goTo(4);
+  setDocumentState(message, {retry: true, invalid: true});
+}
+
+documentInput.addEventListener('change', validateDocument);
+retryDocument.addEventListener('click', validateDocument);
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
   const button = form.querySelector('[data-submit]');
-  if (button.disabled) return;
+  if (button.disabled || !acceptedDocument || button.closest('fieldset').hidden) return;
   button.disabled = true;
   button.textContent = 'Submitting…';
   fail('');
   try {
-    const body = new FormData();
     const updating = current?.summary?.status === 'MoreInfo';
-    body.set('application', JSON.stringify({requestId, fields: fields(), declaration: form.elements.declaration.checked,
-      expectedVersion: updating ? current.summary.version : null}));
-    const file = form.elements.document.files[0];
-    if (file) body.set('document', file);
-    await api('applications' + (updating ? '/' + current.summary.id : ''), {method: updating ? 'PUT' : 'POST', body});
+    const body = JSON.stringify({requestId, fields: fields(), declaration: form.elements.declaration.checked,
+      expectedVersion: updating ? current.summary.version : null, documentToken: acceptedDocument.documentToken});
+    await api('applications' + (updating ? '/' + current.summary.id : ''), {
+      method: updating ? 'PUT' : 'POST', body, headers: {'Content-Type': 'application/json'}});
+    clearTimeout(expiryTimer);
     const [applications, institutions] = await Promise.all([api('applications'), api('mine')]);
     statusView(applications[0], institutions);
     window.scrollTo({top: 0, behavior: 'smooth'});
   } catch (error) {
-    fail(error.message);
+    if (error.status === 422) documentExpired(error.message);
+    else fail(error.message);
   } finally {
     button.disabled = false;
     button.textContent = 'Submit application';

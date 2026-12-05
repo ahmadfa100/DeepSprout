@@ -161,6 +161,21 @@ body:has(.phase8-auth) > .skip-link:not(:focus) {
 .phase8-admin-review :is(h1, dd) {
   overflow-wrap: anywhere;
 }
+.phase8-admin-review .preview-facts dt {
+  color: #456057;
+  font-size: .9375rem;
+  line-height: 1.4;
+}
+.phase8-admin-review .preview-facts dd {
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+.phase8-admin-review .phase8-section h3 {
+  font-size: 1.1875rem;
+}
+.phase8-document-name {
+  overflow-wrap: anywhere;
+}
 @media (max-width: 720px) {
   .phase8-review-grid,
   .phase8-request-list .ad-request {

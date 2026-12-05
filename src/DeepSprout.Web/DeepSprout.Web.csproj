@@ -11,6 +11,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Facebook" Version="10.0.14" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.14" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
     <PackageReference Include="Stripe.net" Version="53.2.0" />
     <ProjectReference Include="../DeepSprout.Application/DeepSprout.Application.csproj" />
     <ProjectReference Include="../DeepSprout.Infrastructure/DeepSprout.Infrastructure.csproj" />

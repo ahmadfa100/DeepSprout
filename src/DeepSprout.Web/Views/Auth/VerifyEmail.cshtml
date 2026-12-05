@@ -83,6 +83,10 @@
           </button>
         </form>
         <p class="verify-footnote">The email also contains a confirmation link that works on any device.</p>
+        @if (partner)
+        {
+          <p class="verify-footnote"><a class="partner-secondary" href="/account/profile">Back to account</a></p>
+        }
       }
       else if (state == "confirm")
       {

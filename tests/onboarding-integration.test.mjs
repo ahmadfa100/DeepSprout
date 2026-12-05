@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
-import { mkdtemp, readFile, readdir, rm, rmdir, unlink } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
@@ -16,6 +16,7 @@ import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 import { verifyGoogleOAuth } from './google-oauth-verification.mjs';
 import { verifyFacebookOAuth } from './facebook-oauth-verification.mjs';
+import { attachmentPdf, linkedPdf } from './institution-pdf-fixtures.mjs';
 
 const run = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -236,9 +237,9 @@ const institutionClaim = (name, number) => ({
     representative:'Applicant Name',position:'Director'}
 });
 
-function samplePdf() {
+function samplePdf(openAction = '') {
   const parts = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Catalog /Pages 2 0 R ${openAction} >>`,
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>'
   ];
@@ -271,12 +272,24 @@ async function sampleWord(macro = false) {
   return Buffer.concat(chunks);
 }
 
-function submitInstitution(account,csrf,input,{id,filename='evidence.pdf',bytes=samplePdf()} = {}) {
+function validateInstitutionDocument(account,csrf,requestId,{id,filename='evidence.pdf',bytes=samplePdf()} = {}) {
   const body = new FormData();
-  body.set('application',JSON.stringify(input));
+  body.set('requestId',requestId);
+  if (id) body.set('applicationId',id);
   if (bytes) body.set('document',new Blob([bytes]),filename);
-  return account.request(institutionApi+'/applications'+(id?'/'+id:''),{
-    method:id?'PUT':'POST',headers:csrf ? {RequestVerificationToken:csrf} : {},body});
+  return account.request(institutionApi+'/application-document',{
+    method:'POST',headers:csrf ? {RequestVerificationToken:csrf} : {},body});
+}
+
+function saveInstitution(account,csrf,input,documentToken,id) {
+  return command(account,csrf,institutionApi+'/applications'+(id?'/'+id:''),{...input,documentToken},id?'PUT':'POST');
+}
+
+async function submitInstitution(account,csrf,input,options = {}) {
+  const validation = await validateInstitutionDocument(account,csrf,input.requestId,options);
+  if (!validation.ok) return validation;
+  const {documentToken} = await validation.json();
+  return saveInstitution(account,csrf,input,documentToken,options.id);
 }
 
 const confirmInstitutionFixture = email => sql(`UPDATE dbo.AspNetUsers SET EmailConfirmed=1 WHERE NormalizedEmail=UPPER('${email}@example.test')`);
@@ -300,9 +313,15 @@ test('Institution applications use private evidence, owner checks and audited Ad
   assert.equal((await submitInstitution(applicant,token,input,{filename:'evidence.docx',bytes:await sampleWord(true)})).status,400);
   assert.equal((await submitInstitution(applicant,token,input,{filename:'evidence.docx',bytes:Buffer.from('invalid')})).status,400);
   assert.equal((await submitInstitution(applicant,token,input,{bytes:Buffer.from('%PDF-1.4 incomplete')})).status,400);
+  const actionPdf = samplePdf('/OpenAction << /S /Named /N /Print >>');
+  const unsupported = await submitInstitution(applicant,token,input,{bytes:actionPdf});
+  assert.equal(unsupported.status,400);
+  assert.match(await unsupported.text(),/unsupported interactive content/i);
   assert.ok([400,413].includes((await submitInstitution(applicant,token,input,{bytes:Buffer.alloc(5242881)})).status));
 
-  const duplicates=await Promise.all([1,2].map(()=>submitInstitution(applicant,token,input).then(saved)));
+  const viewingPreference = samplePdf('/OpenAction [3 0 R /XYZ null null 0]');
+  const {documentToken} = await saved(await validateInstitutionDocument(applicant,token,input.requestId,{bytes:viewingPreference}));
+  const duplicates=await Promise.all([1,2].map(()=>saveInstitution(applicant,token,input,documentToken).then(saved)));
   assert.equal(duplicates[0].id,duplicates[1].id);
   const first=duplicates[0], detail=institutionApi+'/applications/'+first.id;
   assert.equal(first.status,'Submitted');
@@ -314,9 +333,18 @@ test('Institution applications use private evidence, owner checks and audited Ad
   assert.equal((await applicant.request(institutionApi+'/verification')).status,403);
   assert.deepEqual(await saved(await applicant.request(institutionApi+'/mine')),[]);
   const review = institutionApi+'/verification/'+first.id, download=review+'/evidence';
+  const rescan = download+'/rescan';
   const decide=(decision,version,extra={})=>command(admin,adminToken,review,{decision,version,
     reason:'Checked the official source and the director’s authorization.',institutionConfirmed:true,authorityConfirmed:true,...extra});
   assert.equal((await admin.request(download)).status,404,'Quarantine blocks document downloads');
+  const pendingDocument = (await saved(await admin.request(review))).application.document;
+  assert.equal(pendingDocument.status,'Quarantined');
+  assert.ok(pendingDocument.name && pendingDocument.bytes > 0);
+  assert.equal(pendingDocument.downloadUrl,null);
+  assert.equal((await admin.request(rescan,{method:'POST'})).status,400,'Rescreening requires an antiforgery token');
+  assert.equal((await command(applicant,token,rescan,{})).status,403,'Only a Platform Admin can retry screening');
+  assert.equal((await command(admin,adminToken,rescan,{})).status,503,'An unavailable scanner cannot clear quarantine');
+  assert.equal((await admin.request(download)).status,404);
   assert.equal((await decide('Approved',first.version)).status,409,'Quarantine blocks approval');
   const asked=await saved(await decide('MoreInfo',first.version));
   const fresh=session();
@@ -333,6 +361,7 @@ test('Institution applications use private evidence, owner checks and audited Ad
   assert.equal((await fresh.request('/'+stored)).status,404);
   // Test fixture only: exercise review after a successful external scan.
   await sql(`UPDATE files.SecureFile SET Status='Available' WHERE ObjectKey='${stored}'`);
+  assert.equal((await saved(await command(admin,adminToken,rescan,{}))).status,'Available');
   const doc = await admin.request(download);
   assert.equal(doc.status,200);
   assert.match(doc.headers.get('content-disposition'),/attachment;.*docx/i);
@@ -358,7 +387,83 @@ test('Institution applications use private evidence, owner checks and audited Ad
   assert.equal(rejected.status,'Rejected');
 });
 
+test('Institution document validation denies forged, replaced and expired receipts and preserves signed bytes', async () => {
+  const applicant=session(), other=session(), admin=session();
+  await applicant.signIn('document-proof-applicant');
+  await other.signIn('document-proof-other');
+  await admin.signIn('document-proof-admin');
+  await Promise.all(['document-proof-applicant','document-proof-other'].map(confirmInstitutionFixture));
+  await sqlAdmin('document-proof-admin');
+  const [token,otherToken] = await Promise.all([applicant,other].map(communityToken));
+  const input=institutionClaim('Synthetic Signed School');
+  const signed=await readFile(new URL('./fixtures/institution-evidence/signed-certificate.pdf',import.meta.url));
+  assert.equal((await saveInstitution(applicant,token,input,randomUUID())).status,422);
+  const old=await saved(await validateInstitutionDocument(applicant,token,input.requestId,{bytes:linkedPdf}));
+  assert.equal((await saveInstitution(other,otherToken,input,old.documentToken)).status,422);
+  assert.equal((await saveInstitution(applicant,token,{...input,requestId:randomUUID()},old.documentToken)).status,422);
+  assert.equal((await validateInstitutionDocument(applicant,null,input.requestId,{bytes:signed})).status,400);
+  assert.equal((await validateInstitutionDocument(applicant,token,input.requestId,{bytes:attachmentPdf})).status,400);
+  assert.equal((await saveInstitution(applicant,token,input,old.documentToken)).status,422);
+  const replaced=await saved(await validateInstitutionDocument(applicant,token,input.requestId,{bytes:linkedPdf}));
+  const next=await saved(await validateInstitutionDocument(applicant,token,input.requestId,{bytes:signed}));
+  assert.equal((await saveInstitution(applicant,token,input,replaced.documentToken)).status,422);
+  assert.equal((await saveInstitution(applicant,null,input,next.documentToken)).status,400);
+  const tampered = new FormData();
+  tampered.set('application',JSON.stringify({...input,documentToken:next.documentToken}));
+  tampered.set('document',new Blob([linkedPdf]),'replacement.pdf');
+  assert.equal((await applicant.request(institutionApi+'/applications',{
+    method:'POST',headers:{RequestVerificationToken:token},body:tampered})).status,415);
+  const submitted=await saved(await saveInstitution(applicant,token,input,next.documentToken));
+  const download=institutionApi+'/verification/'+submitted.id+'/evidence';
+  assert.equal((await admin.request(download)).status,404);
+  await sql(`UPDATE files.SecureFile SET Status='Available' WHERE Id=(SELECT EvidenceFileId
+    FROM org.VerificationCase WHERE PublicId='${submitted.id}')`);
+  assert.equal((await other.request(download)).status,403);
+  const response=await admin.request(download);
+  assert.equal(response.status,200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()),signed);
+
+  const asked=await saved(await command(admin,await communityToken(admin),institutionApi+'/verification/'+submitted.id,
+    {decision:'MoreInfo',version:submitted.version,reason:'Confirm representative details.'}));
+  const revision={...input,requestId:randomUUID(),expectedVersion:asked.version};
+  const keep=await saved(await validateInstitutionDocument(applicant,token,revision.requestId,{id:submitted.id,bytes:null}));
+  const objectKey=await sql(`SELECT ObjectKey FROM files.SecureFile WHERE Id=(SELECT EvidenceFileId
+    FROM org.VerificationCase WHERE PublicId='${submitted.id}')`);
+  assert.match(objectKey,/^[a-f0-9]{32}$/);
+  const storedPath=join(keys+'-institution-evidence',objectKey);
+  const altered=Buffer.from(signed);
+  altered[10] ^= 1;
+  await writeFile(storedPath,altered);
+  try {
+    assert.equal((await saveInstitution(applicant,token,revision,keep.documentToken,submitted.id)).status,422);
+  } finally { await writeFile(storedPath,signed); }
+  assert.equal((await saved(await saveInstitution(applicant,token,revision,keep.documentToken,submitted.id))).status,'Submitted');
+
+  const base=await testOrigin();
+  const expiryHost=startTestHost(base,false,false,{InstitutionEvidence__ValidationLifetimeSeconds:'3'});
+  try {
+    for (let attempts=0; attempts<80; attempts++) {
+      if ((await fetch(base+register).catch(()=>null))?.ok) break;
+      await delay(250);
+    }
+    const expiring=session(base);
+    await expiring.signIn('document-proof-applicant',false);
+    const csrf=await communityToken(expiring), draft=institutionClaim('Expired Upload School');
+    const staged=await saved(await validateInstitutionDocument(expiring,csrf,draft.requestId));
+    await delay(Math.max(0,Date.parse(staged.expiresAt)-Date.now())+100);
+    assert.equal((await saveInstitution(expiring,csrf,draft,staged.documentToken)).status,422);
+  } finally {
+    if (expiryHost.exitCode === null && expiryHost.signalCode === null) {
+      const exited=once(expiryHost,'exit');
+      expiryHost.kill();
+      await exited;
+    }
+  }
+});
+
 test('Partner registration verifies one Identity through a real SMTP exchange with a loopback test server', async () => {
+  const scannerOutput=await mkdtemp(join(tmpdir(),'DeepSproutEvidenceScanner-'));
+  const scanner=join(scannerOutput,'DeepSprout.EvidenceScannerFixture'+(process.platform==='win32'?'.exe':''));
   const messages=[];
   let rejectDelivery=false, smtpHost;
   const sockets=new Set();
@@ -394,11 +499,13 @@ test('Partner registration verifies one Identity through a real SMTP exchange wi
   const base=await testOrigin();
   let diagnostics='';
   try {
+    await run('dotnet',['build','tests/DeepSprout.EvidenceScannerFixture','--output',scannerOutput,'--nologo'],
+      {cwd:root,timeout:30_000});
     smtpHost=startTestHost(base,false,false,{Smtp__Host:'127.0.0.1',Smtp__Port:String(smtp.address().port),
       Smtp__Security:'Loopback',Smtp__SenderEmail:'verification@example.test',Smtp__PublicOrigin:base,
       // Blank any developer SMTP credentials from User Secrets; the loopback sink is unauthenticated.
       Smtp__Username:'',Smtp__Password:'',
-      EmailVerification__TokenLifetimeSeconds:'8'});
+      EmailVerification__TokenLifetimeSeconds:'8',InstitutionEvidence__ClamScanPath:scanner});
     for (const stream of [smtpHost.stdout,smtpHost.stderr]) stream.on('data',chunk=>{diagnostics+=chunk.toString();});
     for(let attempts=0; attempts<80; attempts++){
       if((await fetch(base+register).catch(()=>null))?.ok) break;
@@ -439,8 +546,54 @@ test('Partner registration verifies one Identity through a real SMTP exchange wi
         path:join(process.env.DEEPSPROUT_PHASE8_SCREENSHOTS,'email-confirmation-mobile.png')});
       await confirmation.getByRole('button',{name:'Confirm email',exact:true}).click();
       await confirmation.getByRole('heading',{name:'Email confirmed'}).waitFor();
+      assert.match(await postConfirmation(proof),/Email confirmed/);
+
+      const application = await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+      await application.context().addCookies([{name:'DeepSproutAuth',value:account.authCookie().slice('DeepSproutAuth='.length),url:base}]);
+      await application.goto(base+'/partner/application');
+      const institution = application.getByLabel('Official Institution name');
+      await institution.fill('Verified Email School');
+      await application.getByRole('button',{name:'Back',exact:true}).click();
+      await application.getByText('Email verified',{exact:false}).waitFor();
+      assert.equal(await application.getByRole('link',{name:'Back to account'}).getAttribute('href'),'/account/profile');
+      await application.getByRole('button',{name:'Continue to Institution details'}).click();
+      assert.equal(await institution.inputValue(),'Verified Email School');
+      const {fields}=institutionClaim('Verified Email School');
+      for (const [name,value] of Object.entries(fields)) {
+        const input=application.locator('#partner-form [name='+name+']');
+        if (['institutionType','sector','country'].includes(name)) await input.selectOption(value);
+        else await input.fill(value ?? '');
+      }
+      await application.getByRole('button',{name:'Continue to verification'}).click();
+      const choose=application.getByLabel('Upload institution document');
+      const reviewButton=application.getByRole('button',{name:'Review application'});
+      const validation=application.locator('#partner-document-status');
+      assert.equal(await reviewButton.isDisabled(),true);
+      await application.route('**/api/institutions/application-document',async route=>{
+        await delay(400);
+        await route.continue();
+      });
+      await choose.setInputFiles({name:'attachment.pdf',mimeType:'application/pdf',buffer:attachmentPdf});
+      await validation.getByText('Validating your document…').waitFor();
+      assert.equal(await application.locator('[data-step="4"]').getAttribute('aria-current'),'step');
+      assert.equal(await reviewButton.isDisabled(),true);
+      await validation.getByText(/unsupported embedded attachments/).waitFor();
+      assert.equal(await reviewButton.isDisabled(),true);
+      await choose.setInputFiles({name:'scanner-rejection.pdf',mimeType:'application/pdf',
+        buffer:samplePdf('% Fixture scanner rejection\n')});
+      await validation.getByText(/failed security screening/).waitFor();
+      assert.equal(await reviewButton.isDisabled(),true);
+      await choose.setInputFiles({name:'school.pdf',mimeType:'application/pdf',buffer:linkedPdf});
+      await validation.getByText('Document validated.',{exact:true}).waitFor();
+      assert.equal(await reviewButton.isEnabled(),true);
+      await application.locator('[name=declaration]').check();
+      await reviewButton.click();
+      assert.match(await application.locator('[data-step="4"]').getAttribute('class'),/is-done/);
+      await application.locator('[data-review]').getByText('Verified Email School',{exact:true}).waitFor();
+      await application.locator('[data-review]').getByText('school.pdf',{exact:true}).waitFor();
+      await application.getByRole('button',{name:'Submit application'}).click();
+      await application.getByText('Pending verification',{exact:true}).waitFor();
     } finally {await browser.close();}
-    assert.match(await postConfirmation(proof),/Email confirmed/);
     assert.equal((await saved(await account.request('/account/session'))).emailConfirmed,true);
     assert.equal((await account.request('/account/verify-email')).headers.get('location'),'/partner/application');
     const returning=session(base);
@@ -448,8 +601,7 @@ test('Partner registration verifies one Identity through a real SMTP exchange wi
     assert.equal(await sql("SELECT COUNT(*) FROM iam.Person WHERE NormalizedEmail='PHASE8-PARTNER@EXAMPLE.TEST' AND IndividualEnabledAtUtc IS NULL"),'1');
     assert.equal(await sql("SELECT COUNT(*) FROM personal.IndividualProfile WHERE PersonId=(SELECT Id FROM iam.Person WHERE NormalizedEmail='PHASE8-PARTNER@EXAMPLE.TEST')"),'0');
 
-    const submitted = await saved(await submitInstitution(account,await communityToken(account),
-      institutionClaim('Verified Email School')));
+    const [submitted] = await saved(await account.request(institutionApi+'/applications'));
     assert.equal(submitted.status,'Submitted');
     const reviewer=session(base);
     await reviewer.signIn('phase8-mail-admin');
@@ -457,9 +609,12 @@ test('Partner registration verifies one Identity through a real SMTP exchange wi
     const reviewPath=institutionApi+'/verification/'+submitted.id;
     const review=await saved(await reviewer.request(reviewPath));
     assert.equal(review.applicant.verified,true);
-    // The disposable fixture supplies the scanner result so the same SMTP-confirmed account can complete review.
-    await sql(`UPDATE files.SecureFile SET Status='Available' WHERE Id=(SELECT EvidenceFileId
-      FROM org.VerificationCase WHERE PublicId='${submitted.id}')`);
+    assert.equal(review.application.document.status,'Available');
+    assert.ok(!(await readdir(keys+'-institution-evidence')).some(name=>name.startsWith('scan-')));
+    const download=await reviewer.request(reviewPath+'/evidence');
+    assert.equal(download.status,200);
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()),linkedPdf);
+    assert.equal((await account.request(reviewPath+'/evidence')).status,403);
     await saved(await command(reviewer,await communityToken(reviewer),reviewPath,{
       decision:'Approved',version:submitted.version,institutionConfirmed:true,authorityConfirmed:true,
       reason:'Institution and Representative authority confirmed against official sources.'}));
@@ -522,6 +677,7 @@ test('Partner registration verifies one Identity through a real SMTP exchange wi
       smtpHost.kill();
       await exited;
     }
+    await rm(scannerOutput,{recursive:true,force:true});
   }
 });
 
@@ -611,10 +767,21 @@ test('Institution and Admin workspace screens save and reload live SQL applicati
     await review.setViewportSize({width:390,height:844});
     assert.equal(await review.evaluate(()=>document.documentElement.scrollWidth),390);
     await capture(review,'admin-review-mobile');
-    await review.getByRole('button',{name:'Ask for more information'}).click();
+    assert.equal(await review.getByRole('button',{name:'Approve Institution',exact:true}).isDisabled(),true);
+    assert.equal(await review.getByRole('button',{name:'Reject Application',exact:true}).count(),1);
+    assert.equal(await review.getByRole('button',{name:'Ask for more information'}).count(),0);
+    // Keep coverage for the established API and historical MoreInfo workflow.
+    const legacyCase = new URL(review.url()).hash.split('/').at(-1);
+    const legacyPath = institutionApi+'/verification/'+legacyCase;
+    const legacy = await (await review.request.get(origin+legacyPath)).json();
+    const {requestToken} = await (await review.request.get(origin+'/account/session')).json();
+    const moreInfo = await review.request.post(origin+legacyPath,{
+      headers:{RequestVerificationToken:requestToken},
+      data:{decision:'MoreInfo',version:legacy.application.summary.version,reason:'Explain who will operate the workspace.'}
+    });
+    assert.equal(moreInfo.status(),200);
     const decision=review.locator('#workspace-dialog');
-    await decision.locator('[name=reason]').fill('Explain who will operate the workspace.');
-    await decision.getByRole('button',{name:'Save decision'}).click();
+    await review.reload();
     await review.getByText('Explain who will operate the workspace.').waitFor();
     await page.reload();
     await page.getByText('Explain who will operate the workspace.').waitFor();
@@ -631,16 +798,20 @@ test('Institution and Admin workspace screens save and reload live SQL applicati
     const caseId=new URL(page.url()).hash.split('/').at(-1);
     await sql(`UPDATE files.SecureFile SET Status='Available' WHERE Id=(SELECT EvidenceFileId FROM org.VerificationCase WHERE PublicId='${caseId}')`);
     await review.reload();
-    const download=review.getByRole('link',{name:'Download institution-evidence.pdf'});
+    const download=review.getByRole('link',{name:'Download Document'});
     await download.waitFor();
     const downloadEvent=review.waitForEvent('download');
     await download.click();
     assert.equal((await downloadEvent).suggestedFilename(),'institution-evidence.pdf');
-    await review.getByRole('button',{name:'Approve',exact:true}).click();
+    const preview=await review.request.get(origin+institutionApi+'/verification/'+caseId+'/evidence/view');
+    assert.equal(preview.status(),200);
+    assert.equal(preview.headers()['content-type'],'application/pdf');
+    assert.deepEqual(await preview.body(),samplePdf());
+    assert.equal((await page.request.get(origin+institutionApi+'/verification/'+caseId+'/evidence/view')).status(),403);
+    await review.getByRole('button',{name:'Approve Institution',exact:true}).click();
     await decision.locator('[name=institutionConfirmed]').check();
     await decision.locator('[name=authorityConfirmed]').check();
-    await decision.locator('[name=reason]').fill('Compared the official record and confirmed the Representative’s authority.');
-    await decision.getByRole('button',{name:'Save decision'}).click();
+    await decision.getByRole('button',{name:'Confirm approval'}).click();
     await review.getByText('Approved',{exact:true}).first().waitFor();
     await page.reload();
     await page.getByRole('heading',{name:'Open your Institution workspace'}).waitFor();

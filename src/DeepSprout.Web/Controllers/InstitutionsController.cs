@@ -16,9 +16,12 @@ namespace DeepSprout.Web.Controllers;
 [Authorize]
 [Route("api/institutions")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvider clock, InstitutionEvidence evidence) : ControllerBase
+public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvider clock, InstitutionEvidence evidence,
+    InstitutionDocumentDrafts documents, InstitutionEvidenceRecovery recovery) : ControllerBase
 {
     private const int UploadRequestLimit = InstitutionEvidence.MaxBytes + 64 * 1024;
+    private const string ValidateAgain = "Document validation expired or the document changed. Validate the document again before submitting.";
+    private const string ValidationUnavailable = "We could not validate the document. Please try again or choose another file.";
     private const string NotVerified = "Confirm your account email before submitting an Institution application.";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] Required = ["entityName", "institutionType", "sector", "country", "city",
@@ -47,11 +50,13 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
 
     private IQueryable<VerificationCase> Cases => db.Set<VerificationCase>().Where(row => row.Kind == "Institution");
 
-    public sealed record ApplicationInput(Guid RequestId, Dictionary<string, string?>? Fields, bool Declaration, string? ExpectedVersion);
+    public sealed record ApplicationInput(Guid RequestId, Dictionary<string, string?>? Fields, bool Declaration,
+        string? ExpectedVersion, Guid DocumentToken);
     public sealed record DecisionInput(string? Decision, string? Reason, string? Version, bool InstitutionConfirmed, bool AuthorityConfirmed);
     public sealed class UploadInput
     {
-        public string? Application { get; set; }
+        public Guid RequestId { get; set; }
+        public Guid? ApplicationId { get; set; }
         public IFormFile? Document { get; set; }
     }
 
@@ -81,38 +86,61 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         return row is null ? NotFound() : Ok(await Detail(row, showAdminNames: false, ct));
     }
 
-    [HttpPost("applications")]
-    [HttpPut("applications/{id:guid}")]
+    [HttpPost("application-document")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(UploadRequestLimit)]
-    [RequestFormLimits(MultipartBodyLengthLimit = InstitutionEvidence.MaxBytes, ValueLengthLimit = 24576)]
-    public async Task<IActionResult> Save(Guid? id, [FromForm] UploadInput upload, CancellationToken ct)
+    [RequestFormLimits(MultipartBodyLengthLimit = UploadRequestLimit, ValueLengthLimit = 256)]
+    public async Task<IActionResult> ValidateDocument([FromForm] UploadInput upload, CancellationToken ct)
     {
         if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
         if (!await ConfirmedEmail(actor, ct)) return Conflict(NotVerified);
-        ApplicationInput? input;
-        try { input = JsonSerializer.Deserialize<ApplicationInput>(upload.Application ?? "", Json); }
-        catch (JsonException) { return BadRequest("Review the application fields and try again."); }
-        if (input is null) return BadRequest("Review the application fields and try again.");
+        if (upload.RequestId == Guid.Empty) return BadRequest("Reload the application and choose a document.");
+        VerificationCase? row = null;
+        if (upload.ApplicationId is { } id)
+        {
+            row = await Cases.AsNoTracking().SingleOrDefaultAsync(x => x.PublicId == id && x.ApplicantPersonId == actor, ct);
+            if (row is null) return NotFound();
+            if (row.Status != "MoreInfo") return Conflict("This application cannot receive document updates.");
+        }
+
+        var key = new InstitutionDocumentDrafts.Key(actor, upload.RequestId, upload.ApplicationId);
+        var pending = documents.Begin(key);
+        if (pending is null) return Conflict("The application is being submitted. Try again after submission finishes.");
+        if (Request.Form.Files.Count != (upload.Document is null ? 0 : 1))
+            return BadRequest("Attach one official PDF or Word document.");
+        if (!await documents.TryStartValidation(ct)) return StatusCode(503, ValidationUnavailable);
+        try
+        {
+            var validated = upload.Document is not null ? await evidence.Validate(upload.Document, ct) :
+                row is not null ? await evidence.ValidateExisting(await FindEvidence(row, ct), actor, ct) : null;
+            if (validated is null) return BadRequest("Choose an official PDF or Word document to validate.");
+            if (!documents.Accept(key, pending, validated)) return Conflict(ValidateAgain);
+            return Ok(new { documentToken = pending.Token, pending.ExpiresAt, status = validated.Status });
+        }
+        catch (InstitutionEvidence.RejectedDocument ex) { return BadRequest(ex.Message); }
+        catch (InvalidDataException) { return BadRequest(ValidationUnavailable); }
+        catch (IOException) { return StatusCode(503, ValidationUnavailable); }
+        catch (UnauthorizedAccessException) { return StatusCode(503, ValidationUnavailable); }
+        finally { documents.EndValidation(); }
+    }
+
+    [HttpPost("applications")]
+    [HttpPut("applications/{id:guid}")]
+    [Consumes("application/json")]
+    [RequestSizeLimit(32 * 1024)]
+    public async Task<IActionResult> Save(Guid? id, [FromBody] ApplicationInput input, CancellationToken ct)
+    {
+        if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
+        if (!await ConfirmedEmail(actor, ct)) return Conflict(NotVerified);
         var now = PersonalRecords.Now(clock);
         var error = Validate(input, now, out var claim);
         if (error is not null) return BadRequest(error);
-
-        if (id is Guid existingId && !await Cases.AnyAsync(row => row.PublicId == existingId && row.ApplicantPersonId == actor, ct))
-            return NotFound();
-        if (Request.Form.Files.Count > 1 || (upload.Document is null && (!id.HasValue ||
-            !await Cases.AnyAsync(row => row.PublicId == id && row.ApplicantPersonId == actor && row.EvidenceFileId != null, ct))))
-            return BadRequest("Attach one official PDF or Word document.");
-        InstitutionEvidence.StagedFile? staged;
-        try { staged = upload.Document is null ? null : await evidence.Stage(upload.Document, actor, now, ct); }
-        catch (InvalidDataException ex) { return BadRequest(ex.Message); }
+        try { return await SaveCase(id, actor, input, claim, now, ct); }
         catch (IOException) { return StatusCode(503, "Evidence storage is temporarily unavailable. Try again."); }
         catch (UnauthorizedAccessException) { return StatusCode(503, "Evidence storage is temporarily unavailable. Try again."); }
-        using (staged) return await SaveCase(id, actor, input, claim, staged, now, ct);
     }
 
-    private async Task<IActionResult> SaveCase(Guid? id, long actor, ApplicationInput input, Claim claim,
-        InstitutionEvidence.StagedFile? staged, DateTime now, CancellationToken ct)
+    private async Task<IActionResult> SaveCase(Guid? id, long actor, ApplicationInput input, Claim claim, DateTime now, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockApplications(ct);
@@ -123,6 +151,8 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
             ? await LockCase(existingId).SingleOrDefaultAsync(x => x.ApplicantPersonId == actor, ct)
             : null;
         var before = row?.Status;
+        var key = new InstitutionDocumentDrafts.Key(actor, input.RequestId, id);
+        var upload = documents.Find(key, input.DocumentToken);
         if (id.HasValue)
         {
             if (row is null) return NotFound();
@@ -134,9 +164,19 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
             // Serializing on the Person prevents two submissions from creating duplicate cases.
             var existing = await db.Set<VerificationCase>().AsNoTracking().SingleOrDefaultAsync(x => x.PublicId == input.RequestId, ct);
             if (existing is not null)
-                return existing.ApplicantPersonId == actor && existing.Kind == "Institution" && SameClaim(ReadClaim(existing), claim)
-                    ? Ok(Summary(existing)) : Conflict("This submission reference is already in use.");
+            {
+                if (existing.ApplicantPersonId != actor || existing.Kind != "Institution" || !SameClaim(ReadClaim(existing), claim))
+                    return Conflict("This submission reference is already in use.");
+                var matchingFile = upload?.SavedFileId is { } savedFile && savedFile == existing.EvidenceFileId;
+                if (!matchingFile && upload?.Document?.Bytes is { } bytes)
+                    matchingFile = await evidence.MatchesStoredUpload(bytes, await FindEvidence(existing, ct), actor, ct);
+                return matchingFile ? Ok(Summary(existing)) : UnprocessableEntity(ValidateAgain);
+            }
         }
+        if (upload?.Document is not { } validated) return UnprocessableEntity(ValidateAgain);
+        if (validated.Bytes is null &&
+            (row is null || !await evidence.MatchesExisting(validated, await FindEvidence(row, ct), actor, ct)))
+            return UnprocessableEntity(ValidateAgain);
         var rowId = row?.Id ?? 0;
         var country = claim.Fields["country"];
         var candidates = await (from candidate in Cases.AsNoTracking()
@@ -155,6 +195,9 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         var org = row is null ? new Organization { Kind = "Institution", Status = "Applied", CreatedAtUtc = now }
             : await db.Set<Organization>().SingleAsync(x => x.Id == row.OrganizationId, ct);
         if (org.Status != "Applied") return Conflict("This Institution cannot receive application updates.");
+        // Claim the receipt after the database and storage reads so replacement cannot race the save.
+        using var submission = documents.Claim(key, upload);
+        if (submission is null) return UnprocessableEntity(ValidateAgain);
         org.Name = claim.Fields["entityName"];
         org.CountryCode = claim.Fields["country"];
         org.HeadquartersCity = claim.Fields["city"];
@@ -171,6 +214,7 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         }
         var previousClaim = row.ClaimJson;
         SecureFile? previousFile = null;
+        using var staged = validated.Bytes is not null ? await evidence.Store(validated, actor, now, ct) : null;
         if (staged is not null)
         {
             previousFile = await FindEvidence(row, ct);
@@ -184,8 +228,6 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
             await db.SaveChangesAsync(ct);
             row.EvidenceFileId = staged.File.Id;
         }
-        else if (await FindEvidence(row, ct) is not { Status: "Available" })
-            return BadRequest("Attach a replacement document that can be screened.");
         row.Status = "Submitted";
         row.ClaimJson = JsonSerializer.Serialize(claim, Json);
         row.SubmittedAtUtc = now;
@@ -201,6 +243,7 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(CancellationToken.None);
         if (staged is not null) staged.Committed = true;
+        if (row.EvidenceFileId is { } fileId) documents.Finish(key, upload, fileId);
         if (previousFile is not null) evidence.RemoveReplacedFile(previousFile);
         return Ok(Summary(row));
     }
@@ -241,9 +284,11 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
     public async Task<IActionResult> Decide(Guid id, DecisionInput input, CancellationToken ct)
     {
         if (await PersonalRecords.PlatformAdminId(db, User, ct) is not { } actor) return Forbid();
-        if (input.Decision is not ("Approved" or "Rejected" or "MoreInfo") ||
-            string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 1000)
-            return BadRequest("Choose a decision and provide a reason of up to 1,000 characters.");
+        if (input.Decision is not ("Approved" or "Rejected" or "MoreInfo"))
+            return BadRequest("Choose a valid decision.");
+        var reason = input.Reason?.Trim();
+        if (reason?.Length > 1000 || (input.Decision != "Approved" && string.IsNullOrEmpty(reason)))
+            return BadRequest("Enter a decision reason of up to 1,000 characters.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockApplications(ct);
         if (await LockPerson(actor, ct) is not { PlatformRole: "Admin", Status: "Active" }) return Forbid();
@@ -275,7 +320,7 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         row.Status = input.Decision;
         row.DecidedByPersonId = actor;
         row.DecidedAtUtc = now;
-        row.DecisionReason = input.Reason.Trim();
+        row.DecisionReason = string.IsNullOrEmpty(reason) ? "Institution and applicant authority verified." : reason;
         if (row.Status == "Rejected") org.Status = "Closed";
         if (row.Status == "Approved")
         {
@@ -297,23 +342,55 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         var checks = row.Status == "Approved" ? JsonSerializer.Serialize(new { input.InstitutionConfirmed, input.AuthorityConfirmed }, Json) : null;
         AddAudit(row, actor, "Admin", before, "Decision", row.DecisionReason, checks, now);
         InAppNotifications.Add(db, row.ApplicantPersonId, InAppNotifications.InstitutionVerification, row.Id,
-            "institution.verification.decision", now, status: row.Status);
+            "institution.verification.decision", now, status: row.Status,
+            reason: row.Status == "Rejected" ? row.DecisionReason : null);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Ok(Summary(row));
     }
 
     [HttpGet("verification/{id:guid}/evidence")]
-    public async Task<IActionResult> DownloadEvidence(Guid id, CancellationToken ct)
+    public Task<IActionResult> DownloadEvidence(Guid id, CancellationToken ct) => ServeEvidence(id, preview: false, ct);
+
+    [HttpGet("verification/{id:guid}/evidence/view")]
+    public Task<IActionResult> ViewEvidence(Guid id, CancellationToken ct) => ServeEvidence(id, preview: true, ct);
+
+    private async Task<IActionResult> ServeEvidence(Guid id, bool preview, CancellationToken ct)
     {
         if (await PersonalRecords.PlatformAdminId(db, User, ct) is null) return Forbid();
         var row = await Cases.AsNoTracking().SingleOrDefaultAsync(item => item.PublicId == id, ct);
         if (row is null) return NotFound();
         var file = await FindEvidence(row, ct);
-        var stream = evidence.Open(file, row.ApplicantPersonId);
-        if (stream is null) return NotFound("This document is unavailable for review.");
+        if (file is null || (preview && !InstitutionEvidence.CanPreview(file)) ||
+            evidence.Open(file, row.ApplicantPersonId) is not { } stream)
+            return NotFound("This document is unavailable for review.");
         Response.Headers["X-Content-Type-Options"] = "nosniff";
-        return File(stream, "application/octet-stream", InstitutionEvidence.DownloadName(file!));
+        Response.Headers["Referrer-Policy"] = "no-referrer";
+        Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+        if (!preview) return File(stream, "application/octet-stream", InstitutionEvidence.DownloadName(file));
+        Response.Headers.ContentDisposition = "inline; filename=\"institution-evidence.pdf\"";
+        return File(stream, file.MimeType, enableRangeProcessing: true);
+    }
+
+    [HttpPost("verification/{id:guid}/evidence/rescan")]
+    public async Task<IActionResult> RescanEvidence(Guid id, CancellationToken ct)
+    {
+        if (await PersonalRecords.PlatformAdminId(db, User, ct) is null) return Forbid();
+        var row = await Cases.AsNoTracking().SingleOrDefaultAsync(item => item.PublicId == id, ct);
+        if (row is null) return NotFound();
+        var file = await FindEvidence(row, ct);
+        if (file is null) return Conflict("This application has no document to screen.");
+        using (var available = evidence.Open(file, row.ApplicantPersonId))
+            if (available is not null) return Ok(new { status = "Available" });
+        if (file.Status != "Quarantined") return Conflict("The submitted document is unavailable. Request a replacement.");
+
+        return (await recovery.Screen(db, row.Id, file, ct)) switch
+        {
+            InstitutionEvidence.Screening.Clean => Ok(new { status = "Available" }),
+            InstitutionEvidence.Screening.Rejected => Conflict("The document could not be cleared for review."),
+            InstitutionEvidence.Screening.Missing => Conflict("The submitted document is unavailable."),
+            _ => StatusCode(503, "The document is still being prepared for review.")
+        };
     }
 
     private Task<SecureFile?> FindEvidence(VerificationCase row, CancellationToken ct) =>
@@ -329,17 +406,14 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
 
     private static string? ApprovalBlock(VerificationCase row, Person? applicant, bool verified, bool documentAvailable)
     {
-        if (row.Status != "Submitted") return "Approval requires a submitted application.";
+        if (row.Status is not ("Submitted" or "MoreInfo")) return "Approval requires a submitted application.";
         if (applicant?.Status != "Active") return "The applicant account must be active.";
         if (!verified) return "The applicant must confirm their account email.";
-        if (!documentAvailable) return "Approval requires an available, security-screened document.";
+        if (!documentAvailable) return "Approval becomes available when the verification document is ready to review.";
         return ReadClaim(row) is { } claim && claim.DeclaredAtUtc != default ? null : "The applicant must confirm their authority.";
     }
 
-    private Task<int> LockApplications(CancellationToken ct) => db.Database.ExecuteSqlRawAsync(
-        "DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = N'DeepSprout.InstitutionVerification', " +
-        "@LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000; " +
-        "IF @result < 0 THROW 51000, 'Institution verification is busy.', 1;", ct);
+    private Task<int> LockApplications(CancellationToken ct) => InstitutionEvidenceRecovery.LockApplications(db, ct);
 
     [HttpGet("mine")]
     [HttpGet("mine/{id:guid}")]
@@ -395,7 +469,10 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         var file = await FindEvidence(row, ct);
         using var available = evidence.Open(file, row.ApplicantPersonId);
         var document = file is null ? null : new { name = InstitutionEvidence.DownloadName(file), file.Bytes,
+            createdAtUtc = DateTime.SpecifyKind(file.CreatedAtUtc, DateTimeKind.Utc),
             status = available is not null ? "Available" : file.Status == "Quarantined" ? "Quarantined" : "Unavailable",
+            previewUrl = showAdminNames && available is not null && InstitutionEvidence.CanPreview(file)
+                ? $"/api/institutions/verification/{row.PublicId}/evidence/view" : null,
             downloadUrl = showAdminNames && available is not null ? $"/api/institutions/verification/{row.PublicId}/evidence" : null };
         return new { summary = Summary(row), claim = ReadClaim(row), organizationStatus, history, document };
     }
