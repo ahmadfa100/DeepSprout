@@ -15,10 +15,10 @@ namespace DeepSprout.Web.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/initiative-applications")]
-public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, TimeProvider clock) : ControllerBase
+public sealed partial class InitiativeApplicationsController(DeepSproutV5DbContext db, TimeProvider clock) : Controller
 {
     private const string Resource = "institution.InitiativeApplication";
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions ApplicationJson = new(JsonSerializerDefaults.Web);
     private static readonly string[] Statuses = ["Pending", "Queued", "Offered", "Accepted", "Suspended",
         "Rejected", "Withdrawn", "OfferDeclined", "OfferExpired", "Removed", "Completed", "Cancelled", "Blocked", "BlockLifted"];
     private static readonly string[] CannotReapply = ["Pending", "Queued", "Offered", "Accepted", "Suspended", "Blocked", "Completed"];
@@ -107,7 +107,13 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
         var person = await db.Set<Person>().AsNoTracking().SingleOrDefaultAsync(item => item.Id == actor &&
             item.Status == "Active" && item.IndividualEnabledAtUtc != null, ct);
         if (person is null) return Forbid();
+        var result = await SubmitApplication(initiative, actor, input, "Individual", ct);
+        if (result is OkObjectResult) await transaction.CommitAsync(ct);
+        return result;
+    }
 
+    private async Task<IActionResult> SubmitApplication(Initiative initiative, long actor, ApplyInput input, string capacity, CancellationToken ct)
+    {
         var attempts = db.Set<InitiativeApplication>().Where(item => item.InitiativeId == initiative.Id && item.PersonId == actor);
         var retry = await attempts.AsNoTracking().SingleOrDefaultAsync(item => item.PublicId == input.RequestId, ct);
         if (retry is not null) return Ok(Result(retry));
@@ -139,10 +145,9 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
         {
             await db.SaveChangesAsync(ct);
             // Phase 3A has a fixed apply form. Keep its answers with the submission event pinned to these terms.
-            AddHistory(application, actor, "Individual", "Submitted", null, null, now,
+            AddHistory(application, actor, capacity, "Submitted", null, null, now,
                 new Answers(input.Age, input.Motivation?.Trim(), input.MeetsRequirements));
             await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
         {
@@ -171,16 +176,101 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
         End(application, "Withdrawn", now);
         await InitiativeGroupRecords.EndForAdmission(db, application, actor, "Individual", now, ct);
         AddHistory(application, actor, "Individual", "Withdrawn", before, "Withdrawn by the applicant.", now);
+        InAppNotifications.Add(db, actor, Resource, application.Id, "initiative.application.decision", now, status: "Withdrawn");
         await db.SaveChangesAsync(ct);
+        if (before is "Accepted" or "Suspended" or "Offered")
+        {
+            await InitiativeSeats.OfferNext(db, initiative, actor, "Individual", now, ct);
+            await db.SaveChangesAsync(ct);
+        }
         await transaction.CommitAsync(ct);
         return Ok(Result(application));
     }
 
+    [HttpPost("mine/{initiativeId:guid}/{id:guid}/offer/{response:regex(^(accept|decline)$)}")]
+    public async Task<IActionResult> RespondToOffer(Guid initiativeId, Guid id, string response, CancellationToken ct)
+    {
+        if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            var initiative = await InitiativeTerms.Lock(db, initiativeId).AsNoTracking().SingleOrDefaultAsync(ct);
+            if (initiative is null) return NotFound();
+            var application = await db.Set<InitiativeApplication>().SingleOrDefaultAsync(item =>
+                item.PublicId == id && item.InitiativeId == initiative.Id && item.PersonId == actor, ct);
+            if (application is null) return NotFound();
+            var now = PersonalRecords.Now(clock);
+            var expected = response == "accept" ? "Accepted" : "OfferDeclined";
+            if (application.Status == expected) return Ok(Result(application));
+            if (application.Status != "Offered" || application.OfferExpiresAtUtc <= now)
+                return Conflict("This seat offer is no longer available.");
+            var terms = await CurrentTerms(initiative, ct);
+            if (terms is null || !Operational(initiative, terms, now)) return Conflict("This Initiative is closed.");
+            if (response == "accept")
+            {
+                if (!await EligibleApplicant(actor, ct))
+                    return Forbid();
+                if (await UpdatedTerms(application, terms, ct))
+                    return Conflict("Review and acknowledge the updated participation terms before accepting.");
+                if (await db.Set<InitiativeApplication>().AnyAsync(item => item.PersonId == actor &&
+                        (item.Status == "Accepted" || item.Status == "Suspended"), ct))
+                    return Conflict("You already hold an Initiative seat.");
+                application.Status = "Accepted";
+                application.AcceptedAtUtc = now;
+            }
+            else End(application, "OfferDeclined", now);
+            application.OfferRespondedAtUtc = now;
+            AddHistory(application, actor, "Individual", response == "accept" ? "offer-accepted" : "offer-declined", "Offered",
+                response == "accept" ? "The applicant accepted the seat offer." : "The applicant declined the seat offer.", now);
+            await db.SaveChangesAsync(ct);
+            InAppNotifications.Add(db, actor, Resource, application.Id, "initiative.application.decision", now, status: application.Status);
+            if (response == "decline")
+            {
+                await InitiativeSeats.OfferNext(db, initiative, actor, "Individual", now, ct);
+            }
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return Ok(Result(application));
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 or 1205 })
+        {
+            return Conflict("The offer changed. Reload your applications.");
+        }
+        catch (SqlException ex) when (ex.Number == 1205)
+        {
+            return Conflict("The offer changed. Reload your applications.");
+        }
+    }
+
     [HttpPost("owned/{initiativeId:guid}/{id:guid}/{decision}")]
-    public async Task<IActionResult> Decide(Guid initiativeId, Guid id, string decision, DecisionInput input, CancellationToken ct)
+    public Task<IActionResult> Decide(Guid initiativeId, Guid id, string decision, DecisionInput input, CancellationToken ct) =>
+        DecideApplication(initiativeId, id, decision, input, false, ct);
+
+    [HttpGet("supervisor/{initiativeId:guid}")]
+    public async Task<IActionResult> SupervisorApplications(Guid initiativeId, CancellationToken ct)
+    {
+        if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
+        var scopes = InitiativeStaffAccess.Active(db, actor, "Supervisor", PersonalRecords.Now(clock));
+        if (!await db.Initiative.AnyAsync(item => item.PublicId == initiativeId && scopes.Any(grant => grant.InitiativeId == item.Id), ct))
+            return NotFound();
+        var rows = await Rows().Where(row => row.Initiative.PublicId == initiativeId && row.Application.PersonId != actor &&
+                (row.Application.Status == "Pending" || row.Application.Status == "Queued") &&
+                scopes.Any(grant => grant.InitiativeId == row.Initiative.Id))
+            .OrderBy(row => row.Application.SubmittedAtUtc).ThenBy(row => row.Application.Id)
+            .Select(row => new { row.Application.PublicId, row.Application.RowVersion, row.Application.Status, row.ApplicantName })
+            .ToListAsync(ct);
+        return Ok(rows.Select(row => new { id = row.PublicId, version = Convert.ToBase64String(row.RowVersion), row.Status, row.ApplicantName }));
+    }
+
+    [HttpPost("supervisor/{initiativeId:guid}/{id:guid}/approve")]
+    public Task<IActionResult> SupervisorApprove(Guid initiativeId, Guid id, DecisionInput input, CancellationToken ct) =>
+        DecideApplication(initiativeId, id, "approve", input, true, ct);
+
+    private async Task<IActionResult> DecideApplication(Guid initiativeId, Guid id, string decision, DecisionInput input,
+        bool supervisor, CancellationToken ct)
     {
         var action = decision;
-        if (action is not ("approve" or "reject" or "suspend" or "restore" or "remove" or "block"))
+        if (action is not ("approve" or "reject" or "suspend" or "restore" or "remove" or "block" or "lift"))
             return NotFound();
         var reason = string.IsNullOrWhiteSpace(input.Reason) ? null : input.Reason.Trim();
         if (action != "approve" && string.IsNullOrEmpty(reason)) return BadRequest("Give a reason for this decision.");
@@ -189,15 +279,19 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var initiative = await InitiativeTerms.Lock(db, initiativeId).AsNoTracking().SingleOrDefaultAsync(ct);
-            if (initiative is null || !await InstitutionAccess.VerifiedInstitutions(db, actor)
-                    .AnyAsync(org => org.Id == initiative.InstitutionId, ct)) return NotFound();
+            var now = PersonalRecords.Now(clock);
+            if (initiative is null) return NotFound();
+            var authorized = supervisor ? await InitiativeStaffAccess.Active(db, actor, "Supervisor", now)
+                    .AnyAsync(item => item.InitiativeId == initiative.Id, ct) : await InstitutionAccess.VerifiedInstitutions(db, actor)
+                    .AnyAsync(org => org.Id == initiative.InstitutionId, ct);
+            if (!authorized) return NotFound();
+            var capacity = supervisor ? "Supervisor" : "Representative";
             var application = await db.Set<InitiativeApplication>().SingleOrDefaultAsync(item =>
                 item.InitiativeId == initiative.Id && item.PublicId == id, ct);
             if (application is null) return NotFound();
             if (application.PersonId == actor) return Forbid();
             if (Version(application) != input.Version) return Conflict("This application changed. Reload it before deciding.");
             var terms = await CurrentTerms(initiative, ct);
-            var now = PersonalRecords.Now(clock);
             if (terms is null || !Operational(initiative, terms, now)) return Conflict("This Initiative is closed for admission decisions.");
 
             var before = application.Status;
@@ -209,6 +303,7 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
                 "restore" when before == "Suspended" => "Accepted",
                 "remove" when before is "Accepted" or "Suspended" => "Removed",
                 "block" when before is not ("Blocked" or "Completed" or "Cancelled" or "BlockLifted") => "Blocked",
+                "lift" when before == "Blocked" => "BlockLifted",
                 _ => null
             };
             if (after is null) return Conflict("This decision is unavailable for the current application status.");
@@ -221,13 +316,15 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
                 var applicant = await db.Set<Person>().FromSqlInterpolated(
                     $"SELECT * FROM [iam].[Person] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {application.PersonId}")
                     .AsNoTracking().SingleAsync(ct);
-                if (applicant.Status != "Active" || action == "approve" && applicant.IndividualEnabledAtUtc is null)
-                    return Conflict("The applicant’s Individual account is inactive.");
+                if (applicant.Status != "Active" || action == "approve" &&
+                    applicant.IndividualEnabledAtUtc is null && applicant.EmailVerifiedAtUtc is null)
+                    return Conflict("The applicant's account is inactive or its email is unverified.");
             }
             if (action == "approve")
             {
-                var appliedTerms = await AppliedTerms(application, ct);
-                var answers = await SubmittedAnswers(application.Id, ct);
+                if (await UpdatedTerms(application, terms, ct))
+                    return Conflict("The applicant must acknowledge the updated participation terms before admission.");
+                var (appliedTerms, answers) = await AcknowledgedTerms(application, ct);
                 if (appliedTerms is null || application.ConsentAtUtc == default ||
                     EligibilityError(appliedTerms, answers?.Age, application.ParticipationMode) is { } ||
                     answers?.MeetsRequirements == false)
@@ -237,12 +334,25 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
                     return Conflict("This applicant already holds an Initiative seat.");
 
                 // All admission writes take the Initiative lock first. The count and change commit together.
-                var used = await db.Set<InitiativeApplication>().CountAsync(item =>
-                    item.InitiativeId == initiative.Id && (item.Status == "Accepted" || item.Status == "Suspended"), ct);
-                if (used >= Math.Min(135, (int)terms.Capacity))
+                if (terms.WaitlistEnabled && terms.OfferHoldHours.HasValue)
+                {
+                    await InitiativeSeats.OfferNext(db, initiative, actor, capacity, now, ct);
+                    await db.SaveChangesAsync(ct);
+                    if (application.Status == "Offered")
+                    {
+                        await transaction.CommitAsync(ct);
+                        return Ok(Result(application));
+                    }
+                }
+                var used = await InitiativeSeats.Used(db, initiative.Id, now, ct);
+                if (used >= Math.Min(InitiativeSeats.MaxSeats, (int)terms.Capacity))
                 {
                     if (!terms.WaitlistEnabled) return Conflict("All student seats are taken. The application stays pending review.");
-                    if (before == "Queued") return Ok(Result(application));
+                    if (before == "Queued")
+                    {
+                        await transaction.CommitAsync(ct);
+                        return Ok(Result(application));
+                    }
                     after = "Queued";
                     application.QueuedAtUtc = now;
                     reason = "Eligible applicant. All student seats are taken.";
@@ -256,12 +366,17 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
             if (after is "Removed" or "Rejected" or "Blocked")
             {
                 End(application, after, now);
-                await InitiativeGroupRecords.EndForAdmission(db, application, actor, "Representative", now, ct);
+                await InitiativeGroupRecords.EndForAdmission(db, application, actor, capacity, now, ct);
             }
             else application.Status = after;
-            AddHistory(application, actor, "Representative", action, before, reason, now);
+            AddHistory(application, actor, capacity, action, before, reason, now);
             InAppNotifications.Add(db, application.PersonId, Resource, application.Id, "initiative.application.decision", now, status: after);
             await db.SaveChangesAsync(ct);
+            if (before is "Accepted" or "Suspended" or "Offered" && after is "Removed" or "Blocked")
+            {
+                await InitiativeSeats.OfferNext(db, initiative, actor, capacity, now, ct);
+                await db.SaveChangesAsync(ct);
+            }
             await transaction.CommitAsync(ct);
             return Ok(Result(application));
         }
@@ -279,6 +394,9 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
         }
     }
 
+    private Task<bool> EligibleApplicant(long actor, CancellationToken ct) => db.Set<Person>().AnyAsync(item =>
+        item.Id == actor && item.Status == "Active" && (item.IndividualEnabledAtUtc != null || item.EmailVerifiedAtUtc != null), ct);
+
     private Task<InitiativeRevision?> CurrentTerms(Initiative initiative, CancellationToken ct) =>
         db.Set<InitiativeRevision>().AsNoTracking().SingleOrDefaultAsync(item => item.InitiativeId == initiative.Id &&
             item.Id == initiative.CurrentRevisionId, ct);
@@ -292,9 +410,10 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
 
     private static DateTime Cutoff(InitiativeRevision terms) => terms.StartsAtUtc.AddDays(-5);
 
+    // Only admitted participants are subject to the cutoff.
     private static bool WithdrawalAllowed(InitiativeApplication application, Initiative initiative, InitiativeRevision terms, DateTime now) =>
-        Operational(initiative, terms, now) && CanWithdraw.Contains(application.Status) &&
-        now < (application.WithdrawalCutoffAtUtc ?? Cutoff(terms));
+        application.Status is "Pending" or "Queued" or "Offered" ||
+        Operational(initiative, terms, now) && CanWithdraw.Contains(application.Status) && now < (application.WithdrawalCutoffAtUtc ?? Cutoff(terms));
 
     private static string? EligibilityError(InitiativeRevision terms, int? age, string? mode)
     {
@@ -322,7 +441,7 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
         {
             ActorPersonId = actor, ActorCapacity = capacity, ResourceKind = Resource, ResourceId = application.Id,
             Action = action, BeforeStatus = before, AfterStatus = application.Status, Reason = reason,
-            DetailJson = answers is null ? null : JsonSerializer.Serialize(answers, Json), AtUtc = now, CreatedAtUtc = now
+            DetailJson = answers is null ? null : JsonSerializer.Serialize(answers, ApplicationJson), AtUtc = now, CreatedAtUtc = now
         });
 
     private IQueryable<AuditEvent> History(long id) => db.Set<AuditEvent>().AsNoTracking()
@@ -333,7 +452,7 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
         var json = await History(id).Where(item => item.Action == "Submitted").OrderBy(item => item.Id)
             .Select(item => item.DetailJson).FirstOrDefaultAsync(ct);
         if (json is null) return null;
-        try { return JsonSerializer.Deserialize<Answers>(json, Json); }
+        try { return JsonSerializer.Deserialize<Answers>(json, ApplicationJson); }
         catch (JsonException) { return null; }
     }
 
@@ -346,11 +465,13 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
                              select new { item.BeforeStatus, item.AfterStatus, item.Action, item.Reason, item.ActorCapacity,
                                  actor = representative && person != null ? person.DisplayName : null, item.AtUtc }).ToListAsync(ct);
         var draft = InitiativeTerms.Read(row.Terms.PublishedSnapshotJson);
+        var current = await CurrentTerms(row.Initiative, ct);
+        var needsAcknowledgment = current is not null && await UpdatedTerms(row.Application, current, ct);
         return new { application = Summary(row, PersonalRecords.Now(clock)), row.ApplicantName,
             answers = await SubmittedAnswers(row.Application.Id, ct),
             history = history.Select(item => new { item.BeforeStatus, item.AfterStatus, item.Action, item.Reason,
                 item.ActorCapacity, item.actor, atUtc = AsUtc(item.AtUtc) }), row.Terms.RevisionNo,
-            consent = draft?.Consent, consentAtUtc = AsUtc(row.Application.ConsentAtUtc) };
+            consent = draft?.Consent, consentAtUtc = AsUtc(row.Application.ConsentAtUtc), needsAcknowledgment };
     }
 
     private static string Version(InitiativeApplication application) => Convert.ToBase64String(application.RowVersion);
@@ -368,7 +489,10 @@ public sealed class InitiativeApplicationsController(DeepSproutV5DbContext db, T
             a.ParticipationMode, submittedAtUtc = AsUtc(a.SubmittedAtUtc),
             acceptedAtUtc = a.AcceptedAtUtc is { } accepted ? AsUtc(accepted) : (DateTime?)null,
             queuedAtUtc = a.QueuedAtUtc is { } queued ? AsUtc(queued) : (DateTime?)null,
+            offerExpiresAtUtc = a.Status == "Offered" && a.OfferExpiresAtUtc is { } expires ? AsUtc(expires) : (DateTime?)null,
             canDecide = representative.HasValue && representative.Value != a.PersonId,
+            canAcceptOffer = a.Status == "Offered" && a.OfferExpiresAtUtc > now && Operational(row.Initiative, row.Terms, now),
+            canDeclineOffer = a.Status == "Offered" && a.OfferExpiresAtUtc > now && Operational(row.Initiative, row.Terms, now),
             canWithdraw = WithdrawalAllowed(a, row.Initiative, row.Terms, now),
             withdrawalCutoffAtUtc = AsUtc(a.WithdrawalCutoffAtUtc ?? Cutoff(row.Terms)),
             operational = Operational(row.Initiative, row.Terms, now) };

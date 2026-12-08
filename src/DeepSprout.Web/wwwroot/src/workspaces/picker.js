@@ -27,7 +27,18 @@ function openPicker(root) {
   const panel = root.querySelector('.iw-picker-panel'); panel.hidden = false;
   // Open upwards when there is no room below (not for inline dialog panels).
   if (!root.classList.contains('is-inline')) { const r = root.getBoundingClientRect(); root.classList.toggle('opens-up', innerHeight - r.bottom < 300 && r.top > 320); }
+  fitRows(root);
   (root.querySelector('.iw-picker-search') || root.querySelector('[role=option][aria-selected=true]') || options(root)[0])?.focus();
+}
+
+// The shared dropdown rule (see shared/smart-select.js): the list never shows more than four full rows.
+function fitRows(root) {
+  const list = root.querySelector('.iw-picker-list'), rows = options(root).filter(o => !o.hidden);
+  if (!list) return;
+  if (rows.length <= 4) { list.style.maxHeight = ''; return; }
+  const top = rows[0].offsetTop, fourth = rows[3];
+  list.style.maxHeight = `${fourth.offsetTop + fourth.offsetHeight - top + parseFloat(getComputedStyle(list).paddingTop || 0) * 2}px`;
+  list.style.overflowY = 'auto';
 }
 
 /** Re-draw the trigger from the select's current value(s). */
@@ -60,6 +71,7 @@ function filter(root) {
   let shown = 0;
   options(root).forEach(o => { const ok = (!q || o.dataset.search.includes(q)) && (!tag || (o.dataset.tags || '').split('|').includes(tag)); o.hidden = !ok; if (ok) shown++; });
   const none = root.querySelector('.iw-picker-none'); if (none) none.hidden = shown > 0;
+  fitRows(root);
 }
 
 doc?.addEventListener('click', e => {

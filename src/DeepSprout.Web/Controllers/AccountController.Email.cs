@@ -31,9 +31,14 @@ public sealed partial class AccountController
         partner = partner || await IsPartnerApplicant(user, ct);
         if (user.EmailConfirmed)
         {
+            // A staff invitee returns to their pending invitation once the mailbox is proven.
+            if (await PendingInvitation(user, ct) is { } invitation)
+                return VerificationView("confirmed", user, partner, continuePath: StaffInvitationMail.Path + "/" + invitation);
             if (partner) return LocalRedirect(PartnerController.ApplicationPath);
             return VerificationView("confirmed", user, partner, continuePath: await IndividualDestination(user, ct));
         }
+        if (await NeedsStaffCredentialRecovery(user, ct))
+            return LocalRedirect(RecoveryEmailPath);
         return VerificationView("verify", user, partner, TempData["VerificationDelivery"] as string);
     }
 
@@ -44,7 +49,8 @@ public sealed partial class AccountController
     {
         var user = await CurrentIdentity();
         if (user is null) return Challenge();
-        if (!user.EmailConfirmed) TempData["VerificationDelivery"] = await DeliverVerification(user, ct);
+        if (!user.EmailConfirmed && !await NeedsStaffCredentialRecovery(user, ct))
+            TempData["VerificationDelivery"] = await DeliverVerification(user, ct);
         return LocalRedirect(EmailVerificationPath + (partner ? "?partner=true" : ""));
     }
 
@@ -58,6 +64,7 @@ public sealed partial class AccountController
         var user = await CurrentIdentity();
         if (user is null) return Challenge();
         if (user.EmailConfirmed) return LocalRedirect(EmailVerificationPath + (partner ? "?partner=true" : ""));
+        if (await NeedsStaffCredentialRecovery(user, ct)) return LocalRedirect(RecoveryEmailPath);
 
         code = new string((code ?? "").Where(char.IsDigit).ToArray());
         if (code.Length != 6 || !await users.VerifyUserTokenAsync(user, TokenOptions.DefaultEmailProvider, EmailCodePurpose, code))
@@ -95,6 +102,7 @@ public sealed partial class AccountController
         if (user is null || !await users.VerifyUserTokenAsync(user, users.Options.Tokens.EmailConfirmationTokenProvider,
                 UserManager<ApplicationUser>.ConfirmEmailTokenPurpose, decoded))
             return VerificationView("invalid");
+        if (!user.EmailConfirmed && await NeedsStaffCredentialRecovery(user, ct)) return LocalRedirect(RecoveryEmailPath);
         if (!user.EmailConfirmed && !await MarkEmailConfirmed(user, ct)) return VerificationView("invalid");
         return VerificationView("confirmed", continuePath: User.Identity?.IsAuthenticated == true ? EmailVerificationPath :
             LoginPath + "?returnUrl=" + Uri.EscapeDataString(EmailVerificationPath));
@@ -118,8 +126,21 @@ public sealed partial class AccountController
     private async Task<ApplicationUser?> CurrentIdentity() =>
         User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value is { } id ? await users.FindByIdAsync(id) : null;
 
+    // Earlier invitations could create a password before proving the email. The legacy confirmation link
+    // cannot activate that credential. Institution applications and existing individual signups keep their flow.
+    private async Task<bool> NeedsStaffCredentialRecovery(ApplicationUser user, CancellationToken ct) =>
+        !user.EmailConfirmed && await db.Person.AnyAsync(person => person.Id == user.PersonId && person.IndividualEnabledAtUtc == null, ct) &&
+        await db.StaffAppointment.AnyAsync(item => item.NormalizedEmail == user.NormalizedEmail, ct) &&
+        !await db.VerificationCase.AnyAsync(item => item.ApplicantPersonId == user.PersonId && item.Kind == "Institution", ct) &&
+        (await users.GetLoginsAsync(user)).Count == 0;
+
     // Returns "sent", "failed", "unavailable" or "cooldown". "sent" means the SMTP server accepted the message.
-    private async Task<string> DeliverVerification(ApplicationUser user, CancellationToken ct)
+    private Task<string> DeliverVerification(ApplicationUser user, CancellationToken ct) =>
+        SendVerification(users, verificationEmail, cache, user, ct);
+
+    // Shared with staff invitation acceptance: a new invitee proves the mailbox with this code or link.
+    internal static async Task<string> SendVerification(UserManager<ApplicationUser> users, VerificationEmail verificationEmail,
+        IMemoryCache cache, ApplicationUser user, CancellationToken ct)
     {
         if (!verificationEmail.IsConfigured) return "unavailable";
         var cooldownKey = "verification-sent:" + user.Id;
@@ -141,6 +162,15 @@ public sealed partial class AccountController
     private async Task<bool> IsPartnerApplicant(ApplicationUser user, CancellationToken ct) =>
         await db.Person.AnyAsync(person => person.Id == user.PersonId && person.IndividualEnabledAtUtc == null, ct) ||
         await db.VerificationCase.AnyAsync(row => row.Kind == "Institution" && row.ApplicantPersonId == user.PersonId, ct);
+
+    private async Task<Guid?> PendingInvitation(ApplicationUser user, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var id = await db.StaffAppointment.AsNoTracking()
+            .Where(row => row.Status == "Pending" && row.NormalizedEmail == user.NormalizedEmail && row.ExpiresAtUtc > now)
+            .OrderByDescending(row => row.Id).Select(row => (Guid?)row.PublicId).FirstOrDefaultAsync(ct);
+        return id;
+    }
 
     private async Task<string> IndividualDestination(ApplicationUser user, CancellationToken ct) =>
         await db.Set<IndividualProfile>().AnyAsync(profile => profile.PersonId == user.PersonId &&

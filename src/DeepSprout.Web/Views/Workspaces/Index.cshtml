@@ -15,7 +15,12 @@
 <body data-community-account="@(User.Identity?.IsAuthenticated == true ? "signed-in" : "guest")" data-community-admin="@(ViewData["CommunityAdmin"])" data-representative="@(ViewData["RepresentativeName"])" data-individual="@(User.HasClaim("deepsprout:individual-workspace", "true") ? "yes" : "no")">
   <a class="skip-link" href="#main">Skip to content</a>
   <div id="app"></div>
-  <div id="workspace-toast" class="toast" popover="manual" role="status" aria-live="polite"><span class="toast-icon" aria-hidden="true"></span><span class="toast-text"></span><button type="button" class="toast-close" aria-label="Dismiss message"></button></div>
+  <div id="workspace-toast" class="toast" popover="manual">
+    <span class="toast-icon" aria-hidden="true"></span><span class="toast-text" role="status"></span>
+    <button type="button" class="toast-undo" hidden>Undo</button>
+    <button type="button" class="toast-close" aria-label="Dismiss message"></button>
+    <span class="toast-progress" aria-hidden="true" hidden></span>
+  </div>
   <dialog id="workspace-dialog" aria-labelledby="dialog-title">
     <form id="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">DEEPSPROUT</p><h2 id="dialog-title"></h2></div><button type="button" class="icon-button" data-dialog-close aria-label="Close dialog">×</button></div><div id="dialog-body"></div><p id="dialog-error" class="error" role="alert"></p><div class="dialog-actions"><button type="button" class="button quiet" data-dialog-close>Cancel</button><button class="button primary" id="dialog-save">Save</button></div></form>
   </dialog>

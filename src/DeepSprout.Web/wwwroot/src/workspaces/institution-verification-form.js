@@ -11,8 +11,7 @@ const sections = [
     ['issuingAuthority', 'Issuing authority (if applicable)', 'text', 200, true]
   ]],
   ['Location and contact', [
-    ['country', 'Country'],
-    ['city', 'City', 'text', 120],
+    ['city', 'Governorate'],
     ['officialEmail', 'Official email', 'email', 254],
     ['phone', 'Official telephone', 'tel', 40]
   ]],
@@ -28,9 +27,11 @@ function field([key, label, type, length, optional], details, requirements) {
     const choices = key === 'institutionType' ? Object.keys(requirements.types) : requirements.sectors;
     return u.select(key, label, [['', 'Choose…'], ...choices.map(choice => [choice, choice])], value, true);
   }
-  if (key === 'country') {
-    const countries = Object.entries(requirements.countries).sort((a,b)=>a[1].localeCompare(b[1]));
-    return u.select(key, label, [['', 'Choose a country'], ...countries], value, true);
+  // Jordan-first: the Institution's governorate; the server assigns the country (JO).
+  if (key === 'city') {
+    const html = u.select(key, label, [['', 'Choose a governorate'], ...requirements.governorates.map(g => [g.name, g.name])], value, true);
+    return requirements.governorates.reduce((out, g) => out.replace(`<option value="${e(g.name)}" `,
+      `<option value="${e(g.name)}" data-sub="${e(g.arabicName)}" data-search="${e(g.arabicName)}" `), html);
   }
   return u.field(key, label, value, type, !optional, 'maxlength="' + length + '"');
 }

@@ -291,7 +291,7 @@ export async function verifyFacebookOAuth({base,connection,keys,root,web,signing
     await confirmFromMail(partner,partnerClaims.email);
     await partner.goto(base+'/account/verify-email');
     await partner.waitForURL(url=>url.pathname==='/partner/application');
-    await partner.getByText('Institution details').waitFor();
+    await partner.locator('legend',{hasText:'Institution details'}).waitFor();
 
     // Existing password account with the same email: never merged automatically.
     const createPasswordAccount = async (page,email) => {

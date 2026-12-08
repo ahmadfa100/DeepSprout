@@ -10,6 +10,7 @@ import {renderRepDashboard,renderInitiativeCards} from './rep-dashboard.js';
 import {deliveryLabel} from '../../commands/institution.js';
 import * as ds from '../../ds.js';
 import {builderChoice} from '../../builders/controls.js';
+import {sessionLocal,sessionMode} from '../../session-api.js';
 
 const cover = i => i.cover?.image ? `<img class="iw-cover" src="${esc(i.cover.image)}" alt="${esc(i.cover.alt || '')}">` : `<div class="iw-cover is-blank" aria-hidden="true">${u.icon('nodes')}</div>`;
 // One status pill (the state that matters now) plus a quiet line of detail — not three competing pills.
@@ -45,10 +46,15 @@ export function renderInitiativeDetail(ctx, i) {
       if (i.status === 'Draft') primary.push(u.link('Continue editing',path(detailPath+'/edit'),'button primary'));
       if (i.status === 'Published') primary.push(u.link('Update details',path(detailPath+'/edit'),'button primary'),
         u.button('Close applications','initiative-reg-close',{},'button quiet'));
+      if (i.status === 'Published') more.push(u.button('Create Student application link','student-link-issue',{},'iw-menu-item'));
+      if (['Published','RegistrationClosed'].includes(i.status))
+        more.push(u.button('Revoke Student application link','student-link-revoke',{},'iw-menu-item'));
       if (i.status === 'RegistrationClosed') primary.push(u.link('Update details',path(detailPath+'/edit'),'button primary'),
         u.button('Reopen applications','initiative-reg-open',{},'button quiet'));
       if (['Completed','Cancelled','Draft','Published'].includes(i.status))
         more.push(u.button('Archive','initiative-archive',{},'iw-menu-item'));
+      if (['Published','RegistrationClosed'].includes(i.status))
+        more.push(u.button('Mark completed…','initiative-complete',{},'iw-menu-item'));
       if (['Draft','Published','RegistrationClosed'].includes(i.status))
         more.push(u.button('Cancel initiative…','initiative-cancel',{},'iw-menu-item is-danger'));
     }
@@ -75,9 +81,7 @@ export function renderInitiativeDetail(ctx, i) {
   if (tab === 'history') return heroBlock + tabsBar + card('Version & decision history', `<ol class="iw-history">${(i.history || []).slice().reverse().map(h => `<li><time>${esc(fmtDate(h.at))}</time><span><strong>v${esc(h.version || i.version)}</strong> · ${esc(h.change)}${h.reason ? ` · ${esc(h.reason)}` : ''}${h.before ? `<small>${esc(Object.entries(h.before).map(([k, v]) => `${k}: ${v} → ${h.after[k]}`).join(' · '))}</small>` : ''}</span><small>${esc(h.actorId === 'system' ? 'System' : nameOf(s, h.actorId))}</small></li>`).join('')}</ol>`);
   const comp = (i.components || []).map(c => `<li><span class="iw-comp-type">${esc(c.type)}</span><strong>${esc(c.title || `New ${c.type}`)}</strong>${c.planned ? `<small>Planned · details can be added later</small>${!live && i.status === 'Published' ? u.button('Add details', 'initiative-component-edit', {id:i.id, component:c.id}, 'button quiet small') : ''}` : !live && c.resourceId ? componentHref(c) : '<small>Part of this initiative</small>'}</li>`).join('');
   if (live) return heroBlock + tabsBar + invitationCard(i,sum)
-    + (ctx.institutionData.record.sessions?.length ? card('Sessions & workshops',`<ul class="iw-components">${ctx.institutionData.record.sessions.map(row=>
-      `<li>${i.version ? u.link(row.title,path(withInitiative('organization/sessions/'+row.id,i)),'text-link') : esc(row.title)}
-        ${pill(row.status)}</li>`).join('')}</ul>`) : '')
+    + sessionsCard(ctx.institutionData.record.sessions || [], i, path)
     + (ctx.institutionData.record.activities?.length ? card('Linked Outdoor Activities',`<ul class="iw-components">${ctx.institutionData.record.activities.map(row=>
       `<li>${u.link(row.title,path('organization/activities/'+row.id),'text-link')}${pill(row.status)}</li>`).join('')}</ul>`) : '')
     + ((i.components || []).some(row=>!['Session','Outdoor Activity'].includes(row.type)) ?
@@ -90,6 +94,31 @@ export function renderInitiativeDetail(ctx, i) {
     + card('Components', `<ul class="iw-components">${comp || '<li>No components.</li>'}</ul><p class="iw-muted">Joining the initiative never books its sessions; each component keeps its own lifecycle.</p>`, {eyebrow:'WHAT IT CONTAINS'})
     + linkedResources(s, i)
     + rulesCard(i);
+}
+
+/** Sessions & workshops on the live Overview: a dated agenda, each row opening its session. */
+function sessionsCard(sessions, i, path) {
+  if (!sessions.length) return '';
+  const zone = i.timezone || sessions[0].timeZoneId || 'Asia/Amman';
+  const month = new Intl.DateTimeFormat('en-GB', {month:'short', timeZone:'UTC'});
+  const weekday = new Intl.DateTimeFormat('en-GB', {weekday:'short', timeZone:'UTC'});
+  const upcoming = sessions.filter(row => row.startsAtUtc && new Date(row.endsAtUtc) > new Date() && row.status !== 'Cancelled').length;
+  const rows = sessions.map(row => {
+    const start = row.startsAtUtc ? sessionLocal(row.startsAtUtc, row.timeZoneId || zone) : '';
+    const end = row.endsAtUtc ? sessionLocal(row.endsAtUtc, row.timeZoneId || zone) : '';
+    const day = start ? new Date(start.slice(0, 10) + 'T00:00:00Z') : null;
+    const when = start ? `${weekday.format(day)} · ${start.slice(11)}–${end.slice(11)}` : 'Schedule being planned';
+    const place = row.mode === 'Online' ? 'Online' : row.venue ? `${sessionMode(row.mode)} · ${row.venue}` : sessionMode(row.mode);
+    const title = i.version ? u.link(row.title, path(withInitiative('organization/sessions/' + row.id, i)), 'iw-agenda-title') : `<span class="iw-agenda-title">${esc(row.title)}</span>`;
+    const past = row.endsAtUtc && new Date(row.endsAtUtc) <= new Date();
+    return `<li class="iw-agenda-item${past ? ' is-past' : ''}${row.status === 'Cancelled' ? ' is-cancelled' : ''}">
+      <span class="iw-agenda-date" aria-hidden="true">${day ? `<b>${day.getUTCDate()}</b><small>${esc(month.format(day))}</small>` : `${u.icon('calendar')}`}</span>
+      <div class="iw-agenda-body">${title}<p class="iw-agenda-meta"><span>${esc(when)}</span><span>${esc(place)}</span></p></div>
+      <span class="iw-agenda-status">${pill(row.status)}</span></li>`;
+  }).join('');
+  const manage = i.version ? u.link('Manage sessions', path(withInitiative('organization/sessions', i)), 'button quiet small') : '';
+  return card('Sessions & workshops', `<p class="iw-agenda-summary">${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'} · ${upcoming} upcoming · times in ${esc(zone)}</p><ol class="iw-agenda">${rows}</ol>`,
+    {eyebrow:'AGENDA', extra:manage, cls:'iw-agenda-card'});
 }
 
 function invitationCard(i, sum) {

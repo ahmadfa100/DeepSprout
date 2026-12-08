@@ -17,6 +17,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/src/pages/auth/register/experience/experience.css">
   <link rel="stylesheet" href="/src/pages/auth/shared/partner-journey.css">
+  <script src="/src/shared/smart-select.js" defer></script>
   <script type="module" src="/src/pages/partner/partner-application.js"></script>
 </head>
 <body class="living-register partner-page">
@@ -77,10 +78,9 @@
               <select name="institutionType" required><option value="">Choose a type</option></select></label>
             <label class="partner-field"><span>Sector</span>
               <select name="sector" required><option value="">Choose a sector</option></select></label>
-            <label class="partner-field"><span>Country</span>
-              <select name="country" required><option value="">Choose a country</option></select></label>
-            <label class="partner-field"><span>City</span>
-              <input name="city" maxlength="120" autocomplete="address-level2" required></label>
+            <label class="partner-field"><span>Governorate</span>
+              <select name="city" required><option value="">Choose a governorate</option></select>
+              <small class="partner-field-note">DeepSprout is launching in Jordan first.</small></label>
             <label class="partner-field"><span>Official email</span>
               <input name="officialEmail" type="email" maxlength="254" inputmode="email" required></label>
             <label class="partner-field"><span>Official phone</span>
@@ -93,6 +93,28 @@
               <input name="representative" maxlength="200" autocomplete="name" value="@name" required></label>
             <label class="partner-field"><span>Your position at the Institution</span>
               <input name="position" maxlength="200" autocomplete="organization-title" required></label>
+            <label class="partner-field span-2"><span>Institution description <em>Optional</em></span>
+              <textarea name="description" rows="3" maxlength="200"></textarea></label>
+            <label class="partner-field span-2"><span>Official website <em>Optional</em></span>
+              <input name="website" type="url" maxlength="200" autocomplete="url"></label>
+          </div>
+          <div class="partner-cover" data-cover>
+            <p class="partner-cover-title" id="partner-cover-title">Cover image <em>Optional</em></p>
+            <label class="partner-cover-drop" data-cover-drop>
+              <input type="file" name="cover" accept="image/jpeg,image/png,image/webp" aria-labelledby="partner-cover-title" aria-describedby="partner-cover-meta partner-cover-status">
+              <img class="partner-cover-preview" data-cover-preview alt="Selected cover image" hidden>
+              <span class="partner-cover-empty" data-cover-empty>
+                <span class="partner-drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/></svg></span>
+                <strong>Add a cover image</strong>
+                <span class="partner-drop-meta" id="partner-cover-meta">JPG, PNG or WebP · up to 5 MB · 1600 × 900 works best</span>
+              </span>
+            </label>
+            <div class="partner-cover-actions" data-cover-actions hidden>
+              <span class="partner-cover-name" data-cover-name></span>
+              <button type="button" class="partner-cover-remove" data-cover-remove>Remove image</button>
+            </div>
+            <p class="partner-hint partner-cover-status" id="partner-cover-status" data-cover-status role="status" hidden></p>
+            <p class="partner-cover-help">Shown on your Institution profile after approval. It does not affect the review.</p>
           </div>
           <div class="partner-actions">
             <button type="button" class="partner-secondary" data-next="2">Back</button>

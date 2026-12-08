@@ -70,17 +70,17 @@ function overview(data) {
   return ds.pageHead({title:'Admin Overview',lead:'Account access, Institution review, publication and Community queues.',
     actions:u.link('Open reports','admin/reports')})+
     ds.kpis([
-      ds.kpi({label:'Active accounts',value:count(accounts,'Active'),href:'admin/users?status=Active'}),
-      ds.kpi({label:'Suspended accounts',value:count(accounts,'Suspended'),href:'admin/users?status=Suspended'}),
-      ds.kpi({label:'Institution requests to review',value:count(applications,'Submitted'),href:'admin/organizations'}),
-      ds.kpi({label:'Verified Institutions',value:count(institutions,'Verified'),href:'admin/institutions?status=Verified'}),
+      ds.kpi({label:'Active accounts',glyph:'people',value:count(accounts,'Active'),href:'admin/users?status=Active'}),
+      ds.kpi({label:'Suspended accounts',glyph:'user-minus',value:count(accounts,'Suspended'),href:'admin/users?status=Suspended'}),
+      ds.kpi({label:'Institution requests to review',glyph:'file',value:count(applications,'Submitted'),href:'admin/organizations'}),
+      ds.kpi({label:'Verified Institutions',glyph:'building-check',value:count(institutions,'Verified'),href:'admin/institutions?status=Verified'}),
       ds.kpi({label:'Published Initiatives',value:count(initiatives,'Published')+count(initiatives,'RegistrationClosed'),
-        hint:`${count(initiatives,'RegistrationClosed')} with registration closed`,href:'admin/initiatives'}),
-      ds.kpi({label:'Published Outdoor Activities',value:count(activities,'Published'),href:'admin/activities'}),
-      ds.kpi({label:'Community posts waiting',value:community.pendingPosts,href:'admin/moderation?tab=posts'}),
-      ds.kpi({label:'Open Community reports',value:community.openReports,href:'admin/moderation'})
+        glyph:'flag',hint:`${count(initiatives,'RegistrationClosed')} with registration closed`,href:'admin/initiatives'}),
+      ds.kpi({label:'Published Outdoor Activities',glyph:'mountain',value:count(activities,'Published'),href:'admin/activities'}),
+      ds.kpi({label:'Community posts waiting',glyph:'hourglass',value:community.pendingPosts,href:'admin/moderation?tab=posts'}),
+      ds.kpi({label:'Open Community reports',glyph:'alert',value:community.openReports,href:'admin/moderation'})
     ])+
-    '<div class="ds-grid is-2">'+
+    '<div class="ds-grid is-2 admin-overview-tables">'+
     ds.panel({title:'Institution review status',body:u.table(['Application status','Cases'],
       ['Submitted','MoreInfo','Approved','Rejected','Suspended'].map(status=>({cells:[esc(state(status)),count(applications,status)]})))+
       u.link('Review Institution requests','admin/organizations','button quiet small')})+

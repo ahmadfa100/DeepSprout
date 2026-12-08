@@ -87,6 +87,7 @@
         </form>
       }
       <p class="signup-line">New to DeepSprout? <a href="/src/pages/auth/register/register.html?partner=@(Model.ReturnUrl is "/account/verify-email" or "/partner/application" ? "true" : "false")&amp;returnUrl=@Uri.EscapeDataString(Model.ReturnUrl ?? "")">Create an account</a></p>
+      <p class="signup-line"><a href="/account/recover-email">Recover an unconfirmed account</a></p>
       @if (HostEnvironment.EnvironmentName == "Development")
       {
         <div class="admin-demo-entry"><button type="button" id="admin-demo-button">Preview the admin workspace <span aria-hidden="true">→</span></button><small>Local demo · no credentials needed</small></div>

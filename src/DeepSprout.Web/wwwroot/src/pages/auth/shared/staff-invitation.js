@@ -1,6 +1,9 @@
 const review = document.getElementById('invitation-review');
 const token = new URLSearchParams(location.hash.slice(1)).get('token');
-if (review && /^[A-Za-z0-9_-]{43}$/.test(token || '')) {
+const validToken = review?.dataset.tokenMax
+  ? token?.length <= Number(review.dataset.tokenMax) && /^[A-Za-z0-9_-]+$/.test(token)
+  : /^[A-Za-z0-9_-]{43}$/.test(token || '');
+if (review && validToken) {
   history.replaceState(null, '', location.pathname);
   document.getElementById('invitation-status').textContent = 'Opening your invitation…';
   review.elements.Token.value = token;

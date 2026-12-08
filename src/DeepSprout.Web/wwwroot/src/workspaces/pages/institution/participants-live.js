@@ -8,8 +8,8 @@ const groups = {
   suspended:['Suspended', ['Suspended']],
   ended:['Closed & history', ['Rejected','Removed','Blocked','Withdrawn','OfferDeclined','OfferExpired','Cancelled','Completed','BlockLifted']]
 };
-const labels = {Queued:'Waiting list',OfferDeclined:'Offer declined',OfferExpired:'Offer expired',BlockLifted:'Block lifted'};
-const decisions = {approve:'Approve',reject:'Reject',suspend:'Suspend',restore:'Restore',remove:'Remove',block:'Block'};
+const labels = {Queued:'Waiting list',Offered:'Seat offered',OfferDeclined:'Offer declined',OfferExpired:'Offer expired',BlockLifted:'Block lifted'};
+const decisions = {approve:'Approve',reject:'Reject',suspend:'Suspend',restore:'Restore',remove:'Remove',block:'Block',lift:'Lift block'};
 const code = id => 'APP-'+id.replaceAll('-','').slice(0,12).toUpperCase();
 export const queuePath = (id, status = '') => 'organization/participants?initiative='+id+(status ? '&status='+status : '');
 
@@ -37,6 +37,7 @@ export function render(ctx) {
       if (a.status === 'Suspended') add('restore');
       if (['Accepted','Suspended'].includes(a.status)) add('remove');
       if (!['Blocked','Completed','Cancelled','BlockLifted'].includes(a.status)) add('block');
+      if (a.status === 'Blocked') add('lift');
     }
     actions.push(u.button('Details','live-admission-detail',{id:a.id},'button quiet small'));
     return {search:applicantName+' '+code(a.id),status:a.status,cells:[

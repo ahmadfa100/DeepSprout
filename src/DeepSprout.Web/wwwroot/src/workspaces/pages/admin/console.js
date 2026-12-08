@@ -15,7 +15,7 @@ import * as u from '../../ui.js';
 import {nameOf} from '../../shared.js';
 import {clockDay} from '../../domain.js';
 import {head,stats,stat,card,pill,tabs} from '../institution/common.js';
-import {communityRecords,decideCommunity,decideServerCommunity} from '../../admin-community.js';
+import {communityRecords,decideCommunity,decideServerCommunity,demoRejectionRules,undoServerCommunity} from '../../admin-community.js';
 import {adminDashboard,activitiesGovernance,governanceAction,governanceChange} from './governance.js';
 import * as ds from '../../ds.js';
 import {kindLabel} from '../../activity-rules.js';
@@ -333,7 +333,7 @@ function quickSetup(ctx) {
   const questions = [
     ['What would you like to change?', 'Choose one', ['Spend less time on Reels and Shorts', 'Use my phone more intentionally', 'Make more time for real-life activities', 'Improve focus on things that matter to me']],
     ['Which apps pull you in the most?', 'Choose all that apply', ['Instagram', 'TikTok', 'YouTube / Shorts', 'Facebook', 'Other']],
-    ['Roughly how much time do you spend scrolling each day?', 'Choose one · self-reported estimate', ['Less than 1 hour', '1–2 hours', '2–4 hours', 'More than 4 hours', 'I’m not sure']],
+    ['Roughly how much time do you spend scrolling each day?', 'Choose one · self-reported estimate', ['1–2 hours', '2–4 hours', '4–6 hours', 'More than 6 hours', 'I’m not sure']],
     ['When does scrolling usually take over?', 'Choose one', ['Before bed', 'In the morning', 'During study or work', 'When I’m bored', 'It varies / I’m not sure']],
     ['What would you love to make more time for?', 'Choose all that apply', ['Walking / sports', 'Reading / learning', 'Drawing / creativity', 'Friends / family', 'Personal hobbies', 'Other']],
     ['How much time feels realistic for a small daily activity?', 'Choose one', ['5 minutes', '10 minutes', '15 minutes', '20 minutes']]
@@ -422,6 +422,8 @@ export function consoleAction(action, target, ctx) {
     const post = report?.post || comm.posts.find(x => x.id === d.post);
     const target = report?.commentId ? 'comment' : 'post';
     const title = post?.title || 'this post';
+    const approve = !report && post?.status === 'pending' && d.status === 'visible';
+    const reject = !report && post?.status === 'pending' && d.status === 'rejected';
     const copy = {
       visible:[post?.status === 'hidden' ? 'Restore this post?' : `Approve “${title}”?`, 'Members will see it in the community feed.', 'Reason', post?.status === 'hidden' ? 'Restore' : 'Approve', `“${title}” is published.`],
       rejected:[`Reject “${title}”?`, 'The decision is saved in your history.', 'Reason', 'Reject', 'Post rejected.'],
@@ -429,16 +431,30 @@ export function consoleAction(action, target, ctx) {
       hidden:[`Hide this ${target}?`, 'Members will stop seeing it in the feed.', 'Reason for hiding', `Hide ${target}`, 'Content hidden.'],
       dismissed:['Dismiss this report?', 'The report is closed and the visibility stays the same.', 'Reason for dismissing', ctx.community ? 'Dismiss report' : 'Keep post', 'Report closed.']
     }[d.status];
-    u.modal(copy[0], `<p class="cw-sub">${e(copy[1])}</p>${u.area('reason', copy[2], '', !!ctx.community || d.status !== 'visible')}`, async (v, form) => {
+    const fields = approve ? '' : reject
+      ? u.select('rejectionRule', 'Community rule', [['', 'Choose a rule'], ...(comm.rejectionRules || demoRejectionRules)], '', true)
+        + u.area('reason', 'Additional details (optional)')
+      : u.area('reason', copy[2], '', !!ctx.community || d.status !== 'visible');
+    u.modal(copy[0], `<p class="cw-sub">${e(copy[1])}</p>${fields}`, async (v, form) => {
       const save = form.querySelector('#dialog-save');
       save.disabled = true;
       try {
-        const reason = v.reason || 'Approved by the Admin.';
-        if (ctx.community) await decideServerCommunity({post,report,status:d.status,reason});
-        else decideCommunity({postId:d.post,reportId:d.report || null,status:d.status,reason});
-        u.toast(copy[4]);
+        const notes = v.reason?.trim();
+        const result = ctx.community
+          ? await decideServerCommunity({post, report, status:d.status, reason:notes,
+            rejectionRule:v.rejectionRule, offerUndo:approve})
+          : decideCommunity({postId:d.post, reportId:d.report || null, status:d.status,
+            reason:reject ? [v.rejectionRule, notes].filter(Boolean).join(': ') : notes || 'Approved for publication.'});
+        const undo = approve ? async () => {
+          if (ctx.community) await undoServerCommunity(post.id, result.approvalId);
+          else decideCommunity({postId:post.id, status:'pending', undoOf:result.created,
+            reason:'Approval undone. The post was returned to the review queue.'});
+          await ctx.render();
+          u.toast('Post returned to the approval queue.');
+        } : null;
         if (ctx.route.id) ctx.go(`admin/moderation${ctx.route.page === 'posts' ? '?tab=posts' : ''}`);
-        else await ctx.render();
+        else void ctx.render();
+        u.toast(copy[4], false, undo);
       } finally { save.disabled = false; }
     }, copy[3]);
     danger(['removed', 'rejected'].includes(d.status));

@@ -123,8 +123,9 @@ internal static class StaffInvitationMail
             </div>
             """;
         message.Attempts++;
-        if (link is not null && await mail.SendAsync(payload!.Recipient, "Your DeepSprout staff invitation",
-            plain, ct, message.EventPublicId, html))
+        var outcome = link is null ? VerificationEmail.Outcome.Transient : await mail.Deliver(payload!.Recipient,
+            "Your DeepSprout staff invitation", plain, ct, message.EventPublicId, html);
+        if (outcome == VerificationEmail.Outcome.Sent)
         {
             message.Status = "Delivered";
             message.DeliveredAtUtc = now;
@@ -132,8 +133,9 @@ internal static class StaffInvitationMail
         }
         else
         {
-            message.LastError = mail.IsConfigured ? "Email server did not accept the message." : "Email delivery is unavailable.";
-            if (message.Attempts >= 8) message.Status = "DeadLetter";
+            message.LastError = outcome == VerificationEmail.Outcome.Permanent ? "The email server permanently refused this address." :
+                mail.IsConfigured ? "Email server did not accept the message." : "Email delivery is unavailable.";
+            if (outcome == VerificationEmail.Outcome.Permanent || message.Attempts >= 8) message.Status = "DeadLetter";
             else message.NextAttemptAtUtc = now.AddMinutes(Math.Min(360, 2 << (message.Attempts - 1)));
         }
     }

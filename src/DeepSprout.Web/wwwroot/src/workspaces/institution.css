@@ -199,9 +199,42 @@ a.iw-stat:hover { transform: translateY(-3px); box-shadow: var(--iw-shadow-hover
 .iw-detail-hero > div { padding: 12px 8px 8px 0; }
 .iw-detail-hero h1 { margin: 12px 0 8px; color: var(--iw-forest); }
 .iw-detail-hero .iw-lead { margin-bottom: 18px; }
+/* Breathing room between the manage buttons and the "Organized by … · Revision" line. */
+.iw-detail-hero .actions + .iw-muted { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--iw-line); }
+.iw-detail-hero .actions + .iw-muted + .button { margin-top: 10px; }
 .iw-components { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .iw-components li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 14px; padding: 12px 14px; border-radius: 12px; background: var(--iw-paper); border: 1px solid #edf0e6; font-size: 12.5px; }
 .iw-components small { grid-column: 2; color: var(--iw-muted); }
+/* Sessions & workshops (initiative Overview): a dated agenda rather than a cramped component list. */
+.iw-agenda-summary { margin: -4px 0 14px; color: var(--iw-muted); font-size: 12.5px; }
+.iw-agenda { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.iw-agenda-item { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 12px 16px 12px 12px; border: 1px solid #edf0e6; border-radius: 16px; background: var(--iw-paper); transition: border-color .18s, box-shadow .18s, transform .18s; }
+.iw-agenda-item:hover, .iw-agenda-item:focus-within { border-color: var(--iw-sage-300); box-shadow: var(--iw-shadow-hover); }
+.iw-agenda-date { display: grid; place-items: center; align-content: center; width: 56px; height: 56px; border-radius: 14px; background: #fff; border: 1px solid var(--iw-line); color: var(--iw-forest); line-height: 1; }
+.iw-agenda-date b { font: 600 21px/1 var(--iw-display); }
+.iw-agenda-date small { margin-top: 4px; color: var(--iw-sage-500); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.iw-agenda-date svg { width: 22px; height: 22px; color: var(--iw-sage-500); }
+.iw-agenda-body { min-width: 0; }
+.iw-agenda-title { display: block; overflow: hidden; color: var(--iw-forest); font-size: 14.5px; font-weight: 650; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+a.iw-agenda-title::after { content: ''; position: absolute; inset: 0; border-radius: 16px; }
+a.iw-agenda-title:hover { color: var(--iw-leaf); text-decoration: underline; text-underline-offset: 3px; }
+a.iw-agenda-title:focus-visible { outline: none; }
+.iw-agenda-item:has(a.iw-agenda-title:focus-visible) { outline: 3px solid var(--iw-leaf); outline-offset: 2px; }
+.iw-agenda-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 5px 0 0; color: var(--iw-muted); font-size: 12.5px; }
+.iw-agenda-meta span + span::before { content: '·'; margin-right: 14px; color: var(--iw-sage-300); }
+.iw-agenda-status { position: relative; z-index: 1; }
+.iw-agenda-item.is-past { background: transparent; }
+.iw-agenda-item.is-past .iw-agenda-date { background: var(--iw-sage-50); color: var(--iw-muted); }
+.iw-agenda-item.is-cancelled .iw-agenda-title { color: var(--iw-muted); text-decoration: line-through; }
+@media (max-width: 560px) {
+  .iw-agenda-item { grid-template-columns: 48px minmax(0, 1fr); gap: 12px; }
+  .iw-agenda-date { width: 48px; height: 48px; }
+  .iw-agenda-status { grid-column: 2; justify-self: start; }
+  .iw-agenda-title { white-space: normal; }
+  .iw-agenda-meta { flex-direction: column; gap: 2px; }
+  .iw-agenda-meta span + span::before { content: none; }
+}
+@media (prefers-reduced-motion: reduce) { .iw-agenda-item { transition: none; } }
 .iw-comp-type { font-size: 10px; letter-spacing: 1.1px; text-transform: uppercase; color: var(--iw-sage-500); font-weight: 600; }
 .iw-agenda { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .iw-agenda li { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px; border-radius: 14px; background: var(--iw-paper); }

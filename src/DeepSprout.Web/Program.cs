@@ -21,6 +21,7 @@ if (args is [InstitutionPdfInspection.WorkerArgument])
 }
 
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 var localProxyHost = builder.Configuration["ReverseProxy:LocalPublicHost"];
 if (!string.IsNullOrEmpty(localProxyHost))
 {
@@ -68,6 +69,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<VerificationEmail>();
 builder.Services.AddSingleton<AssignmentFiles>();
 builder.Services.AddSingleton<InstitutionEvidence>();
+builder.Services.AddSingleton<InstitutionCovers>();
 builder.Services.AddSingleton<InstitutionDocumentDrafts>();
 builder.Services.AddSingleton<InstitutionEvidenceRecovery>();
 builder.Services.AddHostedService(services => services.GetRequiredService<InstitutionEvidenceRecovery>());
@@ -117,10 +119,12 @@ builder.Services.AddHttpClient<GeminiGuidanceService>(client =>
     .RemoveAllLoggers();
 builder.Services.AddScoped<OutdoorActivityBookings>();
 builder.Services.AddHostedService<OutdoorActivityOfferWorker>();
+builder.Services.AddHostedService<InitiativeOfferWorker>();
 if (builder.Configuration.GetValue("WorkflowNotifications:Enabled", true))
     builder.Services.AddHostedService<WorkflowNotificationWorker>();
 builder.Services.AddScoped<AttendanceQrService>();
 builder.Services.AddScoped<JwtTokenService>();
+builder.Services.AddScoped<EnrollmentEmail>();
 builder.Services.AddScoped<PracticeCatalog>();
 builder.Services.AddScoped<AdminReportQueries>();
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
@@ -232,6 +236,36 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
     app.UseHttpsRedirection();
 }
+// Defense-in-depth headers for every response. Actions that set a stricter value (for example private
+// document downloads) keep their own header.
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        var headers = context.Response.Headers;
+        if (!headers.ContainsKey("X-Content-Type-Options")) headers["X-Content-Type-Options"] = "nosniff";
+        if (!headers.ContainsKey("X-Frame-Options")) headers["X-Frame-Options"] = "SAMEORIGIN";
+        if (!headers.ContainsKey("Content-Security-Policy")) headers["Content-Security-Policy"] = "frame-ancestors 'self'";
+        if (!headers.ContainsKey("Referrer-Policy")) headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+        return Task.CompletedTask;
+    });
+    await next();
+});
+// The practice catalog file is read by the server for scoring. Browsers receive a copy without answer keys,
+// explanations or sources; the attempt API reveals each answer only after that question is answered.
+var publicPractices = PracticeCatalog.PublicCatalogJson();
+app.Use(async (context, next) =>
+{
+    if ((HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)) &&
+        context.Request.Path.Equals("/src/data/practices.json", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.ContentType = "application/json; charset=utf-8";
+        context.Response.Headers.CacheControl = "no-cache";
+        if (HttpMethods.IsGet(context.Request.Method)) await context.Response.WriteAsync(publicPractices);
+        return;
+    }
+    await next();
+});
 app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api") &&
     context.Request.Path != "/account/session" &&
     !context.Request.Path.StartsWithSegments("/account/verify-email") &&

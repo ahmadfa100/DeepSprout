@@ -89,6 +89,7 @@
 .ds-panel-head .eyebrow { margin: 0; font-size: 10px; }
 .ds-panel-actions { display: flex; gap: 8px; align-items: center; }
 .ds-panel-actions .button { margin-top: 0; }
+.admin-overview-tables .ds-panel-body > .button { margin-block-start: 16px; }
 .ds-panel-body { padding: 16px 22px 22px; }
 .ds-panel.is-flush .ds-panel-body { padding: 12px 0 0; }
 .ds-panel.is-flush .ds-table { border: 0; border-radius: 0 0 var(--ds-radius) var(--ds-radius); }

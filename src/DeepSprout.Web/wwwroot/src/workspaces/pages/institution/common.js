@@ -135,7 +135,7 @@ export function picker({attrs = '', value = '', multiple = false, label = '', pl
     <select class="iw-picker-native" tabindex="-1" aria-hidden="true" ${multiple ? 'multiple' : ''} ${attrs}>${nativeOptions}</select>
     <button type="button" class="iw-picker-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(label)}">${trigger || `<span class="iw-picker-summary"></span><svg class="iw-picker-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>`}</button>
     <div class="iw-picker-panel" hidden>
-      ${search ? `<label class="iw-picker-searchbox"><span class="sr-only">${esc(searchLabel)}</span><input type="search" class="iw-picker-search" placeholder="${esc(searchLabel)}" autocomplete="off"></label>` : ''}
+      ${search || options.length >= 10 ? `<label class="iw-picker-searchbox"><span class="sr-only">${esc(searchLabel)}</span><input type="search" class="iw-picker-search" placeholder="${esc(searchLabel)}" autocomplete="off"></label>` : ''}
       ${filters.length ? `<div class="iw-picker-filters" role="group" aria-label="Filter">${[['', 'All'], ...filters].map(([tag, l], n) => `<button type="button" data-tag="${esc(tag)}" aria-pressed="${n === 0}">${esc(l)}</button>`).join('')}</div>` : ''}
       <div class="iw-picker-list" role="listbox" aria-label="${esc(label)}" ${multiple ? 'aria-multiselectable="true"' : ''}>${list || `<p class="iw-picker-empty">${esc(empty)}</p>`}</div>
       <p class="iw-picker-none" hidden>${esc(none)}</p>

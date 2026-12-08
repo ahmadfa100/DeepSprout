@@ -85,10 +85,10 @@ public sealed partial class AccountController(
             var institution = await InstitutionAccess.VerifiedInstitutions(db, user.PersonId).Select(row => (Guid?)row.PublicId).FirstOrDefaultAsync();
             if (institution is Guid institutionId)
                 return LocalRedirect($"/workspaces.html?partner=live#/organization/dashboard?institution={institutionId}");
-            if (await db.InitiativeApplication.AnyAsync(row => row.PersonId == user.PersonId && row.AcceptedAtUtc != null))
-                return LocalRedirect("/workspaces.html?partner=live#/student/dashboard");
             if (await db.StaffAppointment.AnyAsync(row => row.PersonId == user.PersonId && row.Status == "Active"))
                 return LocalRedirect("/workspaces.html?partner=live#/auth/staff-access");
+            if (await db.InitiativeApplication.AnyAsync(row => row.PersonId == user.PersonId))
+                return LocalRedirect("/workspaces.html?partner=live#/student/dashboard");
             return LocalRedirect(PartnerController.ApplicationPath);
         }
 

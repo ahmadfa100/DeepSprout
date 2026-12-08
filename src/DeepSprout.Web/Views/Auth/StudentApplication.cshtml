@@ -1,0 +1,99 @@
+@model DeepSprout.Web.Controllers.InitiativeApplicationsController.StudentPage
+@{
+    var path = $"/account/student-application/{Model.Id}";
+    var login = "/src/pages/auth/login/login.html?returnUrl=" + Uri.EscapeDataString(path);
+}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Student application | DeepSprout</title>
+  <link rel="stylesheet" href="/src/pages/auth/login/login.css">
+  <link rel="stylesheet" href="/src/pages/auth/register/experience/experience.css">
+  <link rel="stylesheet" href="/src/pages/auth/shared/centered-auth.css">
+  <script src="/src/pages/auth/shared/staff-invitation.js" defer></script>
+</head>
+<body class="living-register auth-centered">
+  <main class="auth-scene register-scene">
+    <section class="login-card register-card verify-card" aria-labelledby="student-title">
+      <h1 id="student-title">@(Model.Terms?.Title ?? "Student application")</h1>
+      @if (Model.State == "Open")
+      {
+        <p id="invitation-status">Open the complete Student application link from your Institution.</p>
+        <form id="invitation-review" method="post" action="@(path + "/review")" data-token-max="512" hidden>
+          @Html.AntiForgeryToken()
+          <input name="Token" type="hidden">
+        </form>
+      }
+      else if (Model.State is "Unavailable" or "Retry")
+      {
+        <p role="alert">@(Model.Message ?? "This link has expired or is unavailable. Ask your Institution for a current link.")</p>
+      }
+      else if (Model.State == "Verify")
+      {
+        <p>Verify your account email to continue. Then reopen this link.</p>
+        <a href="/account/verify-email">Verify your email</a>
+      }
+      else if (Model.Terms is { } terms)
+      {
+        <p>Organized by <strong>@Model.Organizer</strong>. The Institution reviews applications before granting Student access.</p>
+        @if (Model.Message is not null)
+        {
+          <p role="status">@Model.Message</p>
+        }
+        @if (Model.State == "Enroll")
+        {
+          <p>Already have a DeepSprout account? <a href="@login">Sign in to apply</a>.</p>
+          <form method="post" action="@(path + "/code")">
+            @Html.AntiForgeryToken()
+            <div class="form-field">
+              <label for="send-email">Email for your verification code</label>
+              <div class="input-wrap"><input id="send-email" name="Email" type="email" autocomplete="email" maxlength="256" value="@Model.Email" required></div>
+            </div>
+            <button class="login-submit" type="submit">Send verification code</button>
+          </form>
+        }
+        <h2>Participation requirements</h2>
+        <p>@terms.Audience</p>
+        @if (terms.MinAge.HasValue || terms.MaxAge.HasValue)
+        {
+          <p>Eligible ages @(terms.MinAge?.ToString() ?? "1") to @(terms.MaxAge?.ToString() ?? "120").</p>
+        }
+        <p>@terms.Requirements</p>
+        <h2>Participation consent</h2>
+        <p>@terms.Consent</p>
+        <form method="post" action="@(path + "/apply")">
+          @Html.AntiForgeryToken()
+          <input type="hidden" name="RequestId" value="@(Model.Input?.RequestId ?? Guid.NewGuid())">
+          <input type="hidden" name="Revision" value="@Model.Revision">
+          @if (Model.State == "Enroll")
+          {
+            <div class="form-field"><label for="student-email">Email</label><div class="input-wrap"><input id="student-email" name="Email" type="email" autocomplete="email" maxlength="256" value="@Model.Email" required></div></div>
+            <div class="form-field"><label for="code">Verification code</label><div class="input-wrap"><input id="code" name="Code" autocomplete="one-time-code" inputmode="numeric" maxlength="8" pattern="[0-9]{8}" required></div></div>
+            <div class="form-field"><label for="student-name">Full name</label><div class="input-wrap"><input id="student-name" name="Name" autocomplete="name" maxlength="120" value="@Model.Input?.Name" required></div></div>
+            <div class="form-field"><label for="password">Password</label><div class="input-wrap"><input id="password" name="Password" type="password" autocomplete="new-password" minlength="12" aria-describedby="password-help" required></div></div>
+            <p id="password-help" class="field-hint">Use at least 12 characters, with uppercase and lowercase letters and a number.</p>
+            <div class="form-field"><label for="confirm-password">Confirm password</label><div class="input-wrap"><input id="confirm-password" name="ConfirmPassword" type="password" autocomplete="new-password" required></div></div>
+            <p><label><input name="AcceptTerms" type="checkbox" value="true" required> I accept the <a href="/terms-of-service">Terms of Service</a> and acknowledge the <a href="/privacy-policy">Privacy Policy</a>.</label></p>
+          }
+          <div class="form-field"><label for="age">Age</label><div class="input-wrap"><input id="age" name="Age" type="number" min="1" max="120" value="@Model.Input?.Age" required></div></div>
+          @if (Model.Mode == "Hybrid")
+          {
+            <div class="form-field"><label for="mode">Participation mode</label><select id="mode" name="Mode" required><option value="">Choose a mode</option><option value="InPerson">In person</option><option value="Online">Online</option></select></div>
+          }
+          else
+          {
+            <input type="hidden" name="Mode" value="@Model.Mode">
+          }
+          <div class="form-field"><label for="motivation">Why would you like to join? (optional)</label><textarea id="motivation" name="Motivation" maxlength="400">@Model.Input?.Motivation</textarea></div>
+          <p><label><input name="MeetsRequirements" type="checkbox" value="true" required> I meet the participation requirements.</label></p>
+          <p><label><input name="Consent" type="checkbox" value="true" required> I agree to the published participation consent.</label></p>
+          <button class="login-submit" type="submit">Submit application</button>
+        </form>
+      }
+    </section>
+  </main>
+</body>
+</html>

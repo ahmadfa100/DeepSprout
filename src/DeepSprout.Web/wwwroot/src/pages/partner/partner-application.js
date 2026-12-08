@@ -12,11 +12,17 @@ const documentStatus = form.querySelector('#partner-document-status');
 const reviewButton = form.querySelector('[data-next="5"]');
 const retryDocument = form.querySelector('[data-retry-document]');
 const drop = form.querySelector('[data-drop]');
+const coverInput = form.elements.cover;
+const coverDrop = form.querySelector('[data-cover-drop]');
+const coverPreview = form.querySelector('[data-cover-preview]');
+const coverStatus = form.querySelector('[data-cover-status]');
+const COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 const LABELS = {
-  entityName: 'Institution', institutionType: 'Type', sector: 'Sector', country: 'Country', city: 'City',
+  entityName: 'Institution', institutionType: 'Type', sector: 'Sector', city: 'Governorate',
   officialEmail: 'Official email', phone: 'Official phone', registrationNumber: 'Registration reference',
-  issuingAuthority: 'Issuing authority', representative: 'Representative', position: 'Position', response: 'Response to reviewer'
+  issuingAuthority: 'Issuing authority', representative: 'Representative', position: 'Position',
+  description: 'Institution description', website: 'Official website', response: 'Response to reviewer'
 };
 const STATUS = {
   Submitted: ['Pending verification', 'is-pending', 'A DeepSprout Admin is reviewing your application. You will see the decision here.'],
@@ -28,6 +34,8 @@ const STATUS = {
 
 let requirements, current = null, requestId = crypto.randomUUID();
 let acceptedDocument, validationVersion = 0, validationQueue = Promise.resolve(), expiryTimer;
+// The cover is optional: a newly chosen file, the saved one (when updating), or removed.
+let coverFile = null, savedCover = null, removeSavedCover = false, coverUrl = '';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date = value => value ? new Date(value).toLocaleDateString(undefined, {day:'numeric', month:'long', year:'numeric'}) : '';
@@ -66,7 +74,7 @@ async function api(path, options = {}) {
     error.status = response.status;
     throw error;
   }
-  return response.json();
+  return response.status === 204 ? null : response.json();
 }
 
 function fillSelects() {
@@ -74,7 +82,9 @@ function fillSelects() {
     pairs.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join(''));
   options(form.elements.institutionType, Object.keys(requirements.types).map(t => [t, t]));
   options(form.elements.sector, requirements.sectors.map(s => [s, s]));
-  options(form.elements.country, Object.entries(requirements.countries).sort((a, b) => a[1].localeCompare(b[1])));
+  // Jordan's 12 governorates; the Arabic name is shown quietly and is searchable too.
+  form.elements.city.insertAdjacentHTML('beforeend', requirements.governorates.map(({name, arabicName}) =>
+    `<option value="${esc(name)}" data-sub="${esc(arabicName)}" data-search="${esc(arabicName)}">${esc(name)}</option>`).join(''));
 }
 
 function updateEvidenceGuide() {
@@ -99,16 +109,27 @@ function fieldError(input, message) {
   const label = input.closest('label');
   label.classList.toggle('has-error', Boolean(message));
   let note = label.querySelector('.partner-field-error');
-  if (!note) { note = document.createElement('small'); note.className = 'partner-field-error'; label.append(note); }
+  if (!note) {
+    note = document.createElement('small');
+    note.className = 'partner-field-error';
+    note.id = `partner-error-${input.name}`;
+    label.append(note);
+  }
   note.textContent = message || '';
   input.setAttribute('aria-invalid', String(Boolean(message)));
+  const descriptions = (input.getAttribute('aria-describedby') || '').split(/\s+/).filter(id => id && id !== note.id);
+  if (message) descriptions.push(note.id);
+  if (descriptions.length) input.setAttribute('aria-describedby', descriptions.join(' '));
+  else input.removeAttribute('aria-describedby');
 }
 
 function validate(panel) {
   let first = null;
   for (const input of panel.querySelectorAll('input:not([type=file]):not([type=checkbox]), select, textarea')) {
     const message = input.required && !input.value.trim() ? 'This field is required.'
-      : input.type === 'email' && input.value && !input.checkValidity() ? 'Enter a valid email address.' : '';
+      : input.type === 'email' && input.value && !input.checkValidity() ? 'Enter a valid email address.'
+      : input.type === 'url' && input.value && (!input.checkValidity() || !/^https?:\/\//i.test(input.value))
+        ? 'Enter the full website address beginning with https:// or http://.' : '';
     fieldError(input, message);
     if (message && !first) first = input;
   }
@@ -123,10 +144,68 @@ function validate(panel) {
 
 function renderReview() {
   const values = fields();
-  const country = requirements.countries[values.country] || values.country;
+  const preview = coverFile ? coverUrl : !removeSavedCover && savedCover ? savedCover.url : '';
+  const cover = preview ? `${esc(coverFile ? coverFile.name : 'Current cover image')}<img class="partner-review-cover" src="${esc(preview)}" alt="">` : 'None';
   document.querySelector('[data-review]').innerHTML = `<dl>${Object.entries(values).map(([key, value]) =>
-    `<div><dt>${esc(LABELS[key])}</dt><dd>${esc(key === 'country' ? country : value)}</dd></div>`).join('')}
-    <div><dt>Official document</dt><dd>${esc(acceptedDocument.name)}</dd></div></dl>`;
+    `<div><dt>${esc(LABELS[key])}</dt><dd>${esc(value)}</dd></div>`).join('')}
+    <div><dt>Country</dt><dd>Jordan</dd></div>
+    <div><dt>Official document</dt><dd>${esc(acceptedDocument.name)}</dd></div>
+    <div><dt>Cover image</dt><dd>${cover}</dd></div></dl>`;
+}
+
+/* ------------------------------------------------------------ cover */
+
+function showCover(src, name) {
+  coverPreview.hidden = !src;
+  if (src) coverPreview.src = src; else coverPreview.removeAttribute('src');
+  form.querySelector('[data-cover-empty]').hidden = Boolean(src);
+  form.querySelector('[data-cover-actions]').hidden = !src;
+  form.querySelector('[data-cover-name]').textContent = name || '';
+  coverDrop.classList.toggle('has-file', Boolean(src));
+}
+function coverMessage(message, error = false) {
+  coverStatus.textContent = message;
+  coverStatus.hidden = !message;
+  coverStatus.classList.toggle('is-error', error);
+  coverDrop.classList.toggle('has-error', error);
+  coverInput.setAttribute('aria-invalid', String(error));
+}
+function resetCover(saved) {
+  if (coverUrl) URL.revokeObjectURL(coverUrl);
+  coverFile = null; coverUrl = ''; removeSavedCover = false; savedCover = saved || null;
+  coverInput.value = '';
+  coverMessage('');
+  showCover(savedCover?.url || '', savedCover ? 'Current cover image' : '');
+}
+coverInput.addEventListener('change', () => {
+  const file = coverInput.files[0];
+  if (!file) return;
+  if (!COVER_TYPES.includes(file.type)) { coverInput.value = ''; coverMessage('Choose a JPG, PNG or WebP image.', true); return; }
+  if (file.size > requirements.coverMaxBytes) { coverInput.value = ''; coverMessage('The cover image exceeds the 5 MB limit.', true); return; }
+  if (coverUrl) URL.revokeObjectURL(coverUrl);
+  coverFile = file;
+  coverUrl = URL.createObjectURL(file);
+  coverMessage('');
+  showCover(coverUrl, file.name);
+});
+form.querySelector('[data-cover-remove]').addEventListener('click', () => {
+  if (coverUrl) URL.revokeObjectURL(coverUrl);
+  coverFile = null; coverUrl = ''; coverInput.value = '';
+  if (savedCover) removeSavedCover = true;
+  coverMessage('');
+  showCover('', '');
+  coverInput.focus();
+});
+
+// Runs after the application is saved: a cover problem never undoes the submitted application.
+async function saveCover(applicationId) {
+  if (coverFile) {
+    const body = new FormData();
+    body.set('cover', coverFile);
+    await api(`applications/${applicationId}/cover`, {method: 'PUT', body});
+  } else if (removeSavedCover) {
+    await api(`applications/${applicationId}/cover`, {method: 'DELETE'});
+  }
 }
 
 function goTo(step) {
@@ -150,7 +229,8 @@ function openForm(detail) {
   fileTitle.textContent = uploadPrompt;
   drop.classList.remove('has-file');
   if (detail?.claim?.fields) for (const [key, value] of Object.entries(detail.claim.fields))
-    if (form.elements[key]) form.elements[key].value = value;
+    if (form.elements[key] && form.elements[key].type !== 'file') form.elements[key].value = value;
+  resetCover(detail?.cover);
   document.querySelector('[data-keep-document]').hidden = detail?.document?.status !== 'Available';
   document.querySelector('[data-response]').hidden = !detail;
   updateEvidenceGuide();
@@ -275,11 +355,14 @@ form.addEventListener('submit', async event => {
     const updating = current?.summary?.status === 'MoreInfo';
     const body = JSON.stringify({requestId, fields: fields(), declaration: form.elements.declaration.checked,
       expectedVersion: updating ? current.summary.version : null, documentToken: acceptedDocument.documentToken});
-    await api('applications' + (updating ? '/' + current.summary.id : ''), {
+    const saved = await api('applications' + (updating ? '/' + current.summary.id : ''), {
       method: updating ? 'PUT' : 'POST', body, headers: {'Content-Type': 'application/json'}});
     clearTimeout(expiryTimer);
+    let coverError = '';
+    try { await saveCover(saved.id); } catch (error) { coverError = error.message; }
     const [applications, institutions] = await Promise.all([api('applications'), api('mine')]);
     statusView(applications[0], institutions);
+    if (coverError) fail(`Your application was submitted, but the cover image was not saved: ${coverError} You can add it when you update the application.`);
     window.scrollTo({top: 0, behavior: 'smooth'});
   } catch (error) {
     if (error.status === 422) documentExpired(error.message);

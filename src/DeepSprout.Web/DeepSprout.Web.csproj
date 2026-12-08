@@ -24,5 +24,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="DeepSprout.GeminiVerification" />
+    <Content Remove="App_Data/practices.json" />
+    <EmbeddedResource Include="App_Data/practices.json" LogicalName="DeepSprout.PracticeCatalog.json" />
   </ItemGroup>
 </Project>

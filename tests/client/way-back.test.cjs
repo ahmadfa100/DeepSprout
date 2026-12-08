@@ -9,7 +9,7 @@ const decode=buffer=>PNG.sync.read(buffer);
 const at=(png,x,y)=>{const i=(Math.round(y)*png.width+Math.round(x))*4;return[png.data[i],png.data[i+1],png.data[i+2]]};
 const lum=([r,g,b])=>(r+g+b)/3;
 const COPY={
- assess:['Quick assessments','Four short checks. No score — just a starting point.'],
+ assess:['Quick Setup','Six questions about your preferences and everyday habits. Your answers are analyzed to shape your personal plan.'],
  plan:['Your plan','A 4-week cycle. Only this week is detailed — the rest adapts to you.'],
  activities:['Daily & weekly activities','A missed day doesn’t break the line.'],
  protect:['Protection','Block the sites you choose, for as long as you choose.'],
@@ -67,10 +67,10 @@ const report={cases:[],screenshots:[],errors:[],seam:{}};let browser;
   report.seam[prefix]={differing,worst};
   assert.ok(differing<w*.6,`Seam: ${differing} pixels differ by more than 40 levels`);
   assert.ok(lum(at(after,w/2,h/2))<140&&lum(at(after,w/2+handoffLength(w)/2-6,h/2))<170&&lum(at(after,w/2+handoffLength(w)/2+12,h/2))>240,'Same line, same length, same place');
-  // Station 1: four gates, four ticks, four bars of different heights — and no score anywhere.
+  // Station 1: six questions, all answered, their answers gathered into one analysis node — and no score anywhere.
   let s=await seek(p,2.4);await capture(p,prefix+'-1-assess');
-  assert.equal(s.station,'assess');assert.deepEqual(s.ticks,[true,true,true,true]);
-  assert.ok(s.bars.every(b=>b>0)&&new Set(s.bars.map(Math.round)).size===4,'Four bars build a profile');
+  assert.equal(s.station,'assess');assert.deepEqual(s.ticks,Array(6).fill(true));
+  assert.ok(s.analysis>.95,'The analysis node is visible');assert.ok(s.answers.every(([,,r])=>r<.5),'All six answers have reached the analysis node');
   // The only SVG text is station 4's website names and its status word: never a number or score.
   assert.ok((await p.locator('.path-svg text').allTextContents()).every(t=>!/\d|%/.test(t)));
   assert.ok(!/\d|%/.test((await copyOf(p,'assess')).text.join(' ')),'No score, no percentage, no number');
@@ -99,7 +99,7 @@ const report={cases:[],screenshots:[],errors:[],seam:{}};let browser;
   for(const [name,t]of [['assess',2.4],['plan',3.9],['activities',6.6],['protect',8.95],['beyond',12.9],['together',15.1]]){await seek(p,t,250);const c=await copyOf(p,name);assert.equal(c.opacity,1,name);assert.deepEqual(c.text,COPY[name])}
   // Reversible: scrubbing around returns the identical state.
   for(const at of [6.6,15.1]){const ref=await seek(p,at);for(const t of [9.5,1,16.8,4,12,8.2,.2,6])await seek(p,t,80);const back=await seek(p,at);
-   for(const k of ['filled','ticks','bars','wall','camera','branch','crowd'])assert.deepEqual(back[k],ref[k],`${k} at ${at}`)}
+   for(const k of ['filled','ticks','answers','wall','camera','branch','crowd'])assert.deepEqual(back[k],ref[k],`${k} at ${at}`)}
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.equal(await p.locator('#way-back svg').count(),1);
   // Station 5: the branch touches its node (tangent to the circle) and both ends sit on the path.
@@ -142,7 +142,7 @@ const report={cases:[],screenshots:[],errors:[],seam:{}};let browser;
   report.seam['frames'+prefix]=timing;assert.ok(timing.median<25,`Path frame median ${timing.median}ms`);
   // One scroll driver: offscreen, it does no work.
   await p.evaluate(()=>scrollTo(0,0));await p.waitForTimeout(300);const idle=await p.evaluate(()=>pathLab.state.frames);await p.waitForTimeout(400);assert.equal(await p.evaluate(()=>pathLab.state.frames),idle);
-  report.cases.push(`${w}×${h}: seamless handoff from section 3, four gates/ticks/bars with no score, week 1 solid with seven days vs weeks 2–4 dashed with none, exactly two unfilled days with an unbroken line, wall rise/stop/dissolve, verbatim copy, exact reversal, no overflow, idle offscreen.`);
+  report.cases.push(`${w}×${h}: seamless handoff from section 3, six answered questions gathered into one analysis node with no score, week 1 solid with seven days vs weeks 2–4 dashed with none, exactly two unfilled days with an unbroken line, wall rise/stop/dissolve, verbatim copy, exact reversal, no overflow, idle offscreen.`);
   await p.context().close();
  }
  // Reduced motion: each station is a still key frame; scrubbing back restores it exactly.

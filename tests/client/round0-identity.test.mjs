@@ -1,5 +1,5 @@
 import test from 'node:test';
-import {setupJournal} from './helpers/personal-fixture.mjs';
+import {browserResource,setupJournal} from './helpers/personal-fixture.mjs';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ function page(storage) {
     document:{getElementById:()=>null,readyState:'loading',currentScript:{src:'http://localhost/src/js/data/account.js'},body:null,addEventListener(){},querySelectorAll:()=>[]},
     CustomEvent:class {constructor(type){this.type=type;}},
     addEventListener(type,fn){(listeners[type]||=[]).push(fn);},dispatchEvent(event){for(const fn of listeners[event.type]||[])fn(event);},
-    fetch:async url=>({ok:true,json:async()=>JSON.parse(fs.readFileSync(new URL('../../src/DeepSprout.Web/wwwroot/'+new URL(url).pathname.replace(/^\//,''),import.meta.url),'utf8'))})});
+    fetch:async url=>({ok:true,json:async()=>browserResource(url)})});
   context.window=context;
   for(const name of ['js/data/personal-access.js','js/utils/storage.js','js/data/account.js'])vm.runInContext(files(name),context);
   return context;

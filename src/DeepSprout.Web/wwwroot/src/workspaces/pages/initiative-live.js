@@ -229,8 +229,32 @@ export async function action(action,target,ctx) {
   if (!record || ctx.route.query.has('revision')) return;
   const path = '/'+record.id;
   const change = (destination,reason) => request(path+destination,'POST',{version:record.version,reason});
+  if (action === 'student-link-issue') {
+    u.confirm('Create a Student application link?', 'The new link replaces the previous link. Students verify their email and submit an application for review.', async () => {
+      const result = await admissionRequest(path+'/student-link/issue','POST',{});
+      const url = new URL(result.path,location.origin);
+      document.getElementById('workspace-dialog').addEventListener('close', () =>
+        u.modal('Student application link',u.field('studentLink','Share this link',url.href,'text',false,'readonly'),()=>{},'Done'), {once:true});
+    });
+    return;
+  }
+  if (action === 'student-link-revoke') {
+    u.confirm('Revoke the Student application link?', 'Submitted applications stay available for review.', async () => {
+      await admissionRequest(path+'/student-link/revoke','POST',{});
+      u.toast('Student application link revoked.');
+    });
+    return;
+  }
+  if (action === 'initiative-complete') {
+    const criteria = record.draft?.policies?.completion || '';
+    u.modal('Mark this initiative completed?', `<p>${u.esc(criteria)}</p><p>Confirm the published completion criteria were met. This closes participation and keeps existing records.</p><label><input name="confirmed" type="checkbox" value="yes" required> The published completion criteria were met.</label>`,async values=>{
+      await request(path+'/status/Completed','POST',{version:record.version,completionConfirmed:values.confirmed==='yes'});
+      await ctx.render();
+    },'Mark completed');
+    return;
+  }
   if (action === 'initiative-cancel') {
-    u.modal('Cancel this initiative?',u.area('reason','Cancellation reason','',true),async values=>{
+    u.modal('Cancel this initiative?','<p>Every open application and seat ends, upcoming sessions are cancelled and participants are notified. History, attendance and submitted work are kept.</p>'+u.area('reason','Cancellation reason','',true),async values=>{
       await change('/status/Cancelled',values.reason);
       await ctx.render();
     },'Cancel initiative');

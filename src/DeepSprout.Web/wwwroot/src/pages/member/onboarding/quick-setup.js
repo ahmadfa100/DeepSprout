@@ -19,7 +19,7 @@
     { id: 'apps', type: 'multi', title: 'Which apps pull you in the most?', hint: 'Choose all that apply.', options: [
       ['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['youtube', 'YouTube / Shorts'], ['facebook', 'Facebook'], ['other', 'Other']] },
     { id: 'dailyScroll', type: 'single', title: 'Roughly how much time do you spend scrolling each day?', hint: 'Your own estimate is enough. DeepSprout does not measure this.', options: [
-      ['under-60', 'Less than 1 hour'], ['60-120', '1–2 hours'], ['120-240', '2–4 hours'], ['over-240', 'More than 4 hours'], ['unsure', 'I’m not sure']] },
+      ['60-120', '1–2 hours'], ['120-240', '2–4 hours'], ['240-360', '4–6 hours'], ['over-360', 'More than 6 hours'], ['unsure', 'I’m not sure']] },
     { id: 'moments', type: 'single', title: 'When does scrolling usually take over?', options: [
       ['before-bed', 'Before bed'], ['morning', 'In the morning'], ['study-work', 'During study or work'], ['bored', 'When I’m bored'], ['unsure', 'It varies / I’m not sure']] },
     { id: 'makeTimeFor', type: 'multi', title: 'What would you love to make more time for?', hint: 'Choose all that apply.', options: [
@@ -205,7 +205,6 @@
   }
 
   $('meet-begin').addEventListener('click', start);
-  $('meet-skip').addEventListener('click', start);
   $('qs-form').addEventListener('submit', event => { event.preventDefault(); next(); });
   $('qs-back').addEventListener('click', back);
 
@@ -234,7 +233,7 @@
   }
 
   async function resume() {
-    $('meet-begin').disabled = $('meet-skip').disabled = true;
+    $('meet-begin').disabled = true;
     try {
       state = await account.quickSetup();
       if (!state) throw new Error('Sign in to an Individual account to load your setup.');
@@ -260,7 +259,7 @@
         index = firstUnanswered < 0 ? TOTAL - 1 : firstUnanswered;
         show('questions', 0);
       }
-      $('meet-begin').disabled = $('meet-skip').disabled = false;
+      $('meet-begin').disabled = false;
     } catch (error) {
       showMeetError(error.message);
     }

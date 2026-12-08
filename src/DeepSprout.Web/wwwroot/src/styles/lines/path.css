@@ -28,8 +28,15 @@
 .path-week-tick{stroke:var(--path-ink);stroke-opacity:.3;stroke-width:1}
 .path-gate line{stroke:var(--path-ink);stroke-opacity:.45;stroke-width:1.5;stroke-linecap:round}
 .path-tick{fill:none;stroke:var(--path-sage-dark);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1}
-.path-bar{fill:var(--path-sage)}
-.path-baseline{stroke:var(--path-ink);stroke-opacity:.2;stroke-width:1}
+/* Station 1: six question cards; answers flow into one analysis node, then a dot carries on to week 1. */
+.path-question{fill:var(--path-cream);stroke:var(--path-ink);stroke-opacity:.45;stroke-width:1.3}
+.path-ask{fill:none;stroke:var(--path-ink);stroke-opacity:.6;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.path-answer{fill:var(--path-sage)}
+.path-thread-in{fill:none;stroke:var(--path-sage-dark);stroke-width:1;stroke-dasharray:2 4;stroke-linecap:round}
+.path-analysis-core{fill:var(--path-cream);stroke:var(--path-ink);stroke-opacity:.85;stroke-width:1.5}
+.path-analysis-orbit{fill:none;stroke:var(--path-sage-dark);stroke-opacity:.55;stroke-width:1;stroke-dasharray:3 5}
+.path-analysis-spark{fill:var(--path-sage)}
+.path-carrier{fill:var(--path-sage-dark)}
 .path-node{fill:none;stroke:var(--path-ink);stroke-opacity:.85;stroke-width:1.5}
 .path-node-fill{fill:var(--path-sage)}
 .path-wall-band{fill:var(--path-sage);fill-opacity:.12}

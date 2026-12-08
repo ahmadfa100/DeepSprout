@@ -15,7 +15,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-ink); font-fam
 .garden-head { margin-bottom: var(--space-24); }
 .garden-eyebrow {
   display: inline-flex; align-items: center; gap: var(--space-8); margin: 0 0 var(--space-8);
-  color: var(--color-leaf); font-size: var(--text-eyebrow); font-weight: var(--weight-bold);
+  color: #13754d; font-size: var(--text-eyebrow); font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-eyebrow); text-transform: uppercase;
 }
 .garden-eyebrow::before { content: ''; width: 18px; height: 2px; border-radius: 2px; background: currentColor; }
@@ -23,8 +23,9 @@ body { margin: 0; background: var(--color-bg); color: var(--color-ink); font-fam
 .garden-head p:last-child { max-width: 52ch; margin: var(--space-10) 0 0; color: var(--color-muted); font-size: var(--text-body); line-height: var(--leading-body); }
 
 /* 2 · The scene */
+.garden-explorer { position: relative; }
 .garden-scene {
-  position: relative; overflow: hidden;
+  position: relative; isolation: isolate; overflow: hidden;
   height: clamp(380px, 46vw, 580px);
   border: 1px solid var(--color-line); border-radius: var(--radius-hero);
   background:
@@ -46,7 +47,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-ink); font-fam
 .garden-replay svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--dur-base) var(--ease-standard); }
 .garden-replay:hover { transform: translateY(-2px); }
 .garden-replay:hover svg { transform: rotate(-60deg); }
-.garden-replay:focus-visible { outline: 3px solid var(--color-mint); outline-offset: 2px; }
+.garden-replay:focus-visible { outline: 3px solid #13754d; outline-offset: 2px; }
 
 /* Tree buttons: transparent, laid over each tree's silhouette. */
 .garden-trees { position: absolute; inset: 0; pointer-events: none; }
@@ -60,13 +61,15 @@ body { margin: 0; background: var(--color-bg); color: var(--color-ink); font-fam
 
 /* Tooltip: hoverable, dismissible with Escape, pinned open by a tap. */
 .garden-tip {
-  position: absolute; z-index: 2; width: max-content; max-width: min(260px, calc(100% - 16px));
-  padding: var(--space-10) var(--space-14);
-  border: 1px solid var(--color-line); border-radius: 14px;
-  background: var(--color-surface); box-shadow: var(--shadow-card);
-  color: var(--color-muted); font-size: var(--text-caption); line-height: 1.45;
+  position: absolute; z-index: 2; width: min(350px, calc(100% - 16px));
+  padding: clamp(14px, 2vw, 22px);
+  border: 1px solid var(--color-line); border-radius: var(--radius-card);
+  background: var(--color-surface); box-shadow: var(--shadow-hero);
+  color: var(--color-muted); font-size: .9375rem; line-height: 1.45; overflow-wrap: anywhere;
   animation: garden-tip-in var(--dur-fast) var(--ease-standard);
 }
+.garden-tip[data-side="docked"] { position: static; width: 100%; margin-top: var(--space-12); }
+.garden-tip[data-side="docked"]::after { display: none; }
 .garden-tip[hidden] { display: none; }
 .garden-tip::after {
   content: ''; position: absolute; left: var(--arrow, 50%); bottom: -6px; width: 10px; height: 10px;
@@ -79,9 +82,22 @@ body { margin: 0; background: var(--color-bg); color: var(--color-ink); font-fam
 .garden-tip[data-side="right"]::after { left: -6px; border-width: 0 0 1px 1px; }
 .garden-tip[data-side="left"]::after { left: auto; right: -6px; border-width: 1px 1px 0 0; }
 .garden-tip p { margin: 0; }
-.garden-tip p + p { margin-top: var(--space-4); }
-.garden-tip-eyebrow { color: var(--color-leaf); font-size: var(--text-eyebrow); font-weight: var(--weight-bold); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; }
-.garden-tip .garden-tip-title { margin-top: 2px; color: var(--color-ink); font-size: var(--text-body); font-weight: var(--weight-heavy); }
+.garden-tip-eyebrow { color: var(--kind-ink); font-size: var(--text-eyebrow); font-weight: var(--weight-bold); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; }
+.garden-tip .garden-tip-title { margin-top: 2px; color: var(--color-ink); font-size: clamp(1.25rem, 3vw, 1.625rem); font-weight: var(--weight-heavy); line-height: 1.15; letter-spacing: -.025em; }
+.garden-tip .garden-tip-count { display: flex; align-items: center; gap: var(--space-10); margin-top: var(--space-12); color: var(--color-ink); }
+.garden-tip-count b { display: grid; place-items: center; min-width: 34px; min-height: 32px; padding: 2px 6px; border-radius: 8px; background: var(--kind-soft); color: var(--kind-ink); font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.garden-tip-facts { display: grid; gap: var(--space-6); margin: var(--space-12) 0 0; padding-top: var(--space-10); border-top: 1px solid var(--color-line); }
+.garden-tip-facts div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px var(--space-12); }
+.garden-tip-facts dd { margin: 0; color: var(--color-ink); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
+.garden-tip-progress { appearance: none; display: block; width: 100%; height: 10px; margin: var(--space-8) 0; overflow: hidden; border: 0; border-radius: var(--radius-pill); color: var(--kind); background: var(--kind-soft); }
+.garden-tip-progress::-webkit-progress-bar { background: var(--kind-soft); }
+.garden-tip-progress::-webkit-progress-value { border-radius: var(--radius-pill); background: var(--kind); }
+.garden-tip-progress::-moz-progress-bar { border-radius: var(--radius-pill); background: var(--kind); }
+.garden-tip-facts + p { margin-top: var(--space-8); }
+.garden-tip-activity { display: grid; gap: 2px; margin-top: var(--space-12); padding-top: var(--space-10); border-top: 1px solid var(--color-line); }
+.garden-tip-activity strong { color: var(--color-ink); }
+.garden-tip-caption { font-size: var(--text-eyebrow); font-weight: var(--weight-bold); }
+.garden-tip .garden-tip-meta { font-size: .8125rem; color: var(--color-muted); }
 .garden-tip-meta { color: var(--color-ink); }
 @keyframes garden-tip-in { from { opacity: 0; transform: translateY(4px); } }
 

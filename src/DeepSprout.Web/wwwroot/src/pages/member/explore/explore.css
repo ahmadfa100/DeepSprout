@@ -501,3 +501,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   .ex-quiz-btn { width: 100%; justify-content: space-between; }
 }
 @media (prefers-reduced-motion: reduce) { .ex-quiz, .ex-quiz *, .ex-quiz-glyphs svg { animation: none !important; transition: none !important; } }
+
+/* Booking actions sit on a pale card; keep the link at WCAG AA contrast. */
+.ex-mine-actions .ex-card-link { color: #158054; }
+/* The "View Initiative" link stretches over its card; keep the card's own actions clickable above it. */
+.ex-initiative .ex-sheet-actions .ex-button { position: relative; z-index: 1; }

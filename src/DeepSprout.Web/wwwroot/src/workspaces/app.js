@@ -2,6 +2,7 @@ import {read,person,workspaces,dispatch,demoEnabled,activeGrants,initiativeStude
 import {labels,defaults,navigation} from './navigation.js';
 import * as ui from './ui.js';
 import {mountPickers} from './picker.js';
+import '../shared/smart-select.js';
 import {renderAccount,commonAction,renderNotifications} from './shared.js';
 import {nowMs} from './domain.js';
 import {mountMotion} from './ds.js';
@@ -34,7 +35,7 @@ const sidebarScroll=new Map();
 // Re-rendering the same view after an action keeps the page still: no entrance
 // animation, same scroll position, and focus returns to the control used.
 const KEYS=['action','id','person','group','kind','initiative','tab','mode'];
-function focusKey(){let el=document.activeElement;const pk=el?.closest?.('[data-picker]');if(pk)el=pk.querySelector('select.iw-picker-native');if(!el||!app.contains(el)||!el.dataset)return null;const parts=KEYS.filter(k=>el.dataset[k]!=null).map(k=>`[data-${k}="${CSS.escape(el.dataset[k])}"]`);if(el.name&&!parts.length)parts.push(`[name="${CSS.escape(el.name)}"]`);return parts.length?el.tagName.toLowerCase()+parts.join(''):null;}
+function focusKey(){let el=document.activeElement;const pk=el?.closest?.('[data-picker]');if(pk)el=pk.querySelector('select.iw-picker-native');if(el?.classList?.contains('ss-trigger'))el=el.parentElement.querySelector('select');if(!el||!app.contains(el)||!el.dataset)return null;const parts=KEYS.filter(k=>el.dataset[k]!=null).map(k=>`[data-${k}="${CSS.escape(el.dataset[k])}"]`);if(el.name&&!parts.length)parts.push(`[name="${CSS.escape(el.name)}"]`);return parts.length?el.tagName.toLowerCase()+parts.join(''):null;}
 const modules={auth:()=>import('./pages/auth.js'),join:()=>import('./pages/auth.js'),mentor:()=>import('./pages/mentor.js'),student:()=>import('./pages/student.js'),organization:()=>import('./pages/organization.js'),provider:()=>import('./pages/retired-provider.js'),supervisor:()=>import('./pages/supervisor.js'),admin:()=>import('./pages/admin.js'),participant:()=>import('./pages/participant.js')};
 export function route(){const [pathname,search='']=location.hash.replace(/^#\/?/,'').split('?'),parts=pathname.split('/').filter(Boolean);return {area:parts[0]||'auth',page:parts[1]||(parts[0]?'': 'register'),id:parts[2],tail:parts[3],query:new URLSearchParams(search),path:pathname};}
 function go(path){drawer=false;location.hash=ui.href(path);}
@@ -174,8 +175,27 @@ export async function render(){
  * put) between different views. Same-view re-renders, reduced motion and
  * browsers without the API render directly. Navigation is never blocked.
  */
+// Switching tabs keeps the reader where they are: no jump to the top, and focus stays on the chosen tab.
+const TAB_LINKS='.tabs a, .iw-tabs a, .ds-tabs a, .sp-tabs a, [data-tabs] a, [role=tablist] a, [class*="-tabs"] a';
+let tabNavigation=null;
+const sameHash=(a,b)=>{try{return decodeURI(a)===decodeURI(b);}catch{return a===b;}};
+document.addEventListener('click',e=>{
+ const link=e.target.closest?.(TAB_LINKS);
+ if(link&&app.contains(link)&&link.getAttribute('href')?.startsWith('#/'))tabNavigation={hash:link.getAttribute('href'),y:scrollY};
+},true);
 function navigate(){
- const after=()=>{if(!document.getElementById('workspace-dialog').open)document.getElementById('main')?.focus({preventScroll:true});window.scrollTo(0,0);};
+ const tab=tabNavigation&&sameHash(tabNavigation.hash,location.hash)?tabNavigation:null;tabNavigation=null;
+ const after=()=>{
+   if(tab){
+     const current=[...app.querySelectorAll(TAB_LINKS)].find(link=>sameHash(link.getAttribute('href'),tab.hash));
+     window.scrollTo(0,tab.y);
+     if(!document.getElementById('workspace-dialog').open)(current||document.getElementById('main'))?.focus({preventScroll:true});
+     return;
+   }
+   if(!document.getElementById('workspace-dialog').open && !document.activeElement?.matches('#workspace-toast .toast-undo'))
+     document.getElementById('main')?.focus({preventScroll:true});
+   window.scrollTo(0,0);
+ };
  const sameArea=lastView.split('/')[1]===location.hash.split('/')[1];
  if(!document.startViewTransition||reducedMotion()||location.hash===lastView){render().then(after);return;}
  document.documentElement.dataset.nav=sameArea?'within':'across';

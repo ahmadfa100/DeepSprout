@@ -228,7 +228,7 @@ One question per screen, Back and Continue, a slim animated progress bar at the 
 |---|---|---|---|---|
 | 1 | What would you like to change? | single | Spend less time on Reels and Shorts · Use my phone more intentionally · Make more time for real-life activities · Improve focus on things that matter to me | `goal` (`reduce-scrolling`, `intentional-phone`, `offline-time`, `focus-objective`) |
 | 2 | Which apps pull you in the most? | multiple | Instagram · TikTok · YouTube / Shorts · Facebook · Other | `setup.distracting` |
-| 3 | Roughly how much time do you spend scrolling each day? | single | Less than 1 hour · 1–2 hours · 2–4 hours · More than 4 hours · I'm not sure | `setup.baselineMinutes` — a **self-reported estimate**, never a measurement |
+| 3 | Roughly how much time do you spend scrolling each day? | single | 1–2 hours · 2–4 hours · 4–6 hours · More than 6 hours · I’m not sure (historical `under-60` and `over-240` answers remain valid as saved) | `setup.baselineMinutes` — a **self-reported estimate**, never a measurement |
 | 4 | When does scrolling usually take over? | single | Before bed · In the morning · During study or work · When I'm bored · It varies / I'm not sure | `setup.peakTime` |
 | 5 | What would you love to make more time for? | multiple | Walking / sports · Reading / learning · Drawing / creativity · Friends / family · Personal hobbies · Other | `setup.makeTimeFor` (+ compatible `offlineInterests`) |
 | 6 | How much time feels realistic for a small daily activity? | single | 5 · 10 · 15 · 20 minutes | `setup.dailyMinutes` |

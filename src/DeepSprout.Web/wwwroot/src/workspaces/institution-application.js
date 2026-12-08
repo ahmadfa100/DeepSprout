@@ -46,9 +46,7 @@ export const SECTIONS = [
     ['areasServed', 'Areas you serve', 'text', false, 'Cities or neighbourhoods']
   ]],
   ['contact', 'Location and contact', 'Official channels we can use to confirm the institution.', [
-    ['country', 'Country', 'text', true],
-    ['governorate', 'Governorate', 'text', true],
-    ['city', 'City', 'text', true],
+    ['governorate', 'Governorate', 'select:GOVERNORATES', true],
     ['address', 'Street address (optional)', 'text', false],
     ['officialEmail', 'Official email', 'email', true],
     ['phone', 'Official phone', 'tel', true],
@@ -63,7 +61,10 @@ export const SECTIONS = [
   ]]
 ];
 export const FIELDS = SECTIONS.flatMap(([, , , f]) => f);
-const LISTS = {TYPES, SECTORS, AUTHORITY};
+// Jordan-first release: one of Jordan's 12 governorates; the country is always Jordan.
+export const GOVERNORATES = [['Amman', 'Amman'], ['Irbid', 'Irbid'], ['Zarqa', 'Zarqa'], ['Balqa', 'Balqa'], ['Madaba', 'Madaba'], ['Mafraq', 'Mafraq'],
+  ['Jerash', 'Jerash'], ['Ajloun', 'Ajloun'], ['Karak', 'Karak'], ['Tafilah', 'Tafilah'], ["Ma'an", "Ma'an"], ['Aqaba', 'Aqaba']];
+const LISTS = {TYPES, SECTORS, AUTHORITY, GOVERNORATES};
 export const labelOf = key => FIELDS.find(f => f[0] === key)?.[1].replace(/ \(optional\)$/, '') || key;
 export const authorityLabel = v => AUTHORITY.find(([k]) => k === v)?.[1] || v || '';
 export const ages = v => (Array.isArray(v) ? v : String(v || '').split(/\s*,\s*/)).filter(Boolean);
@@ -71,7 +72,7 @@ export const ages = v => (Array.isArray(v) ? v : String(v || '').split(/\s*,\s*/
 /* ------------------------------------------------------------ form */
 
 function input([key, label, kind, required, hint], value, person) {
-  const v = value ?? (key === 'representative' ? person?.name : key === 'country' ? 'Jordan' : '') ?? '';
+  const v = value ?? (key === 'representative' ? person?.name : '') ?? '';
   const help = hint ? `<small class="app-hint">${e(hint)}</small>` : '';
   if (kind === 'area') return `<div class="app-wide">${u.area(key, label, v, required)}${help}</div>`;
   if (kind === 'ages') {
@@ -93,13 +94,14 @@ export function formMarkup(existing, person, live = false) {
   const kept = slot => (existing?.files || []).filter(f => (kinds[f] || 'other') === slot);
   const sections = SECTIONS.map(([id, title, lead, fields], n) => `<section class="app-section" aria-labelledby="app-${id}"><header><span class="app-step">${n + 1}</span><div><h2 id="app-${id}">${e(title)}</h2><p>${e(lead)}</p></div></header><div class="form-grid">${fields.map(f => input(f, d[f[0]], person)).join('')}</div></section>`).join('');
   const docs = `<section class="app-section" aria-labelledby="app-docs"><header><span class="app-step">${SECTIONS.length + 1}</span><div><h2 id="app-docs">Supporting documents</h2><p>They help the DeepSprout team verify the institution faster. PDF or image.</p></div></header><div class="app-docs">${DOCS.map(([slot, label, hint, req]) => `<label class="app-doc"><span class="app-doc-text"><strong>${e(label)}${req ? ' <em>Recommended</em>' : ''}</strong><small>${e(hint)}</small>${kept(slot).length ? `<small class="app-doc-kept">Attached: ${e(kept(slot).join(', '))}</small>` : ''}</span><input type="file" name="doc-${slot}" ${slot === 'other' ? 'multiple' : ''} accept=".pdf,.png,.jpg,.jpeg"></label>`).join('')}</div><p class="static-info">Files remain on this device. Only selected names appear in your application; no file content is uploaded.</p></section>`;
-  return sections + (live ? '<p class="static-info">Enter a two-letter country code such as JO. Document uploads and approval are unavailable while the verification policy is pending.</p>' : docs);
+  return sections + (live ? '<p class="static-info">DeepSprout is launching in Jordan first. Document uploads and approval are unavailable while the verification policy is pending.</p>' : docs);
 }
 
 /** Reads the form into {details, files, fileKinds}, keeping earlier files for slots left empty. */
 export function collect(form, previous) {
   const data = new FormData(form), details = {};
   for (const [key, , kind] of FIELDS) details[key] = kind === 'ages' ? data.getAll(key) : String(data.get(key) || '').trim();
+  details.country = 'Jordan';
   const files = [], fileKinds = {};
   for (const [slot] of DOCS) {
     const picked = Array.from(form.elements[`doc-${slot}`]?.files || []).map(f => f.name);

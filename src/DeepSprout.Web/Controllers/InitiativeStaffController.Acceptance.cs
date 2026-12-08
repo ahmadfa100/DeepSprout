@@ -6,6 +6,7 @@ using DeepSprout.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,9 +18,10 @@ public sealed partial class InitiativeStaffController
     private const string LoginPath = "/src/pages/auth/login/login.html";
     private const string WelcomeView = "~/Views/Auth/StaffInvitation.cshtml";
 
-    public sealed record InvitationForm(string? Token, string? Name, string? Password, string? ConfirmPassword, bool AcceptTerms);
+    public sealed record InvitationForm(string? Token, string? Name, string? Password, string? ConfirmPassword, bool AcceptTerms, string? Code);
     public sealed record InvitationPage(Guid Id, string State, string? Email = null, string? Role = null,
-        string? Institution = null, string? Scope = null, DateTime? Expires = null, string? Name = null, string? Error = null);
+        string? Institution = null, string? Scope = null, DateTime? Expires = null, string? Name = null, string? Error = null,
+        string? Delivery = null);
 
     [AllowAnonymous]
     [HttpGet(WelcomeRoute)]
@@ -43,10 +45,27 @@ public sealed partial class InitiativeStaffController
     }
 
     [AllowAnonymous]
+    [HttpPost(WelcomeRoute + "/code")]
+    [EnableRateLimiting("verification-confirm")]
+    [RequestSizeLimit(8192)]
+    public async Task<IActionResult> SendInvitationCode(Guid id, [FromServices] EnrollmentEmail email, CancellationToken ct)
+    {
+        if (await Lookup(id, ResumeToken(id), ct) is not { } invite) return Unavailable(id);
+        var page = await Describe(invite, ct);
+        if (page.State is not ("New" or "Recover")) return Show(page);
+        var browser = EnrollmentBrowser ?? Guid.NewGuid();
+        Response.Cookies.Append("DeepSproutEnrollment", browser.ToString(), ResumeCookie(id));
+        return Show(page with { Delivery = await email.Send(InvitationPath(id), invite.NormalizedEmail!, browser, ct) });
+    }
+
+    private Guid? EnrollmentBrowser => Guid.TryParse(Request.Cookies["DeepSproutEnrollment"], out var value) ? value : null;
+
+    [AllowAnonymous]
     [HttpPost(WelcomeRoute + "/accept")]
     [RequestSizeLimit(8192)]
     public async Task<IActionResult> AcceptInvitation(Guid id, [FromForm] InvitationForm input,
-        [FromServices] JwtTokenService jwt, [FromServices] IWebHostEnvironment environment, CancellationToken ct)
+        [FromServices] JwtTokenService jwt, [FromServices] IWebHostEnvironment environment,
+        [FromServices] EnrollmentEmail email, CancellationToken ct)
     {
         var token = ResumeToken(id);
         var candidate = await Lookup(id, token, ct);
@@ -63,12 +82,16 @@ public sealed partial class InitiativeStaffController
             var now = PersonalRecords.Now(clock);
             if (!await Eligible(resource, now, ct)) return Unavailable(id);
             var page = await Describe(invite, ct);
-            if (page.State is not ("New" or "Accept")) return Show(page);
+            if (page.State is not ("New" or "Recover" or "Accept")) return Show(page);
             var account = await users.FindByEmailAsync(invite.NormalizedEmail!);
+            var sessionStamp = User.FindFirst("security_stamp")?.Value;
+            if (page.State == "Accept" && (account is null || !await db.Set<ApplicationUser>().AnyAsync(user =>
+                    user.Id == account.Id && user.EmailConfirmed && user.SecurityStamp == sessionStamp, ct)))
+                return Show(page with { State = "Switch", Error = "Your sign-in changed. Sign in again to accept this invitation." });
             if (await AcceptanceError(resource, invite, account?.PersonId, ct) is { } blocked)
                 return Show(page with { Error = blocked });
             var name = input.Name?.Trim();
-            if (account is null)
+            if (page.State is "New" or "Recover")
             {
                 page = page with { Name = name };
                 if (string.IsNullOrWhiteSpace(name) || name.Length > 120)
@@ -76,15 +99,20 @@ public sealed partial class InitiativeStaffController
                 if (string.IsNullOrEmpty(input.Password) || input.Password != input.ConfirmPassword)
                     return Show(page with { Error = "Enter a password and confirm it with the same value." });
                 if (!input.AcceptTerms) return Show(page with { Error = "Accept the Terms of Service and acknowledge the Privacy Policy." });
+                if (!email.Verify(InvitationPath(id), invite.NormalizedEmail!, EnrollmentBrowser, input.Code))
+                    return Show(page with { Error = "Enter the current verification code or request a new one." });
+            }
+            if (account is null)
+            {
                 if (await db.Person.AnyAsync(person => person.NormalizedEmail == invite.NormalizedEmail, ct))
                     return Show(page with { Error = "This email is already linked to a person. Contact DeepSprout support." });
-                var person = new Person { DisplayName = name, NormalizedEmail = invite.NormalizedEmail!,
-                    EmailVerifiedAtUtc = now, Status = "Active", CreatedAtUtc = now };
+                var person = new Person { DisplayName = name!, NormalizedEmail = invite.NormalizedEmail!,
+                    Status = "Active", CreatedAtUtc = now, EmailVerifiedAtUtc = now };
                 db.Add(person);
                 await db.SaveChangesAsync(ct);
                 account = new ApplicationUser { PersonId = person.Id, UserName = invite.NormalizedEmail,
                     Email = invite.NormalizedEmail, EmailConfirmed = true };
-                var result = await users.CreateAsync(account, input.Password);
+                var result = await users.CreateAsync(account, input.Password!);
                 if (!result.Succeeded)
                     return Show(page with { Error = string.Join(" ", result.Errors.Select(error => error.Description)) });
                 db.Add(PersonalRecords.AcceptTerms(person.Id, now));
@@ -96,16 +124,21 @@ public sealed partial class InitiativeStaffController
                 if (person is null || invite.PersonId is long recipient && recipient != account.PersonId) return Unavailable(id);
                 if (!account.EmailConfirmed)
                 {
-                    var confirmation = await users.GenerateEmailConfirmationTokenAsync(account);
-                    if (!(await users.ConfirmEmailAsync(account, confirmation)).Succeeded) return Unavailable(id);
+                    if (page.State != "Recover" || (await users.GetLoginsAsync(account)).Count != 0)
+                        return Show(page with { Error = "Sign in with your linked provider and verify your email first." });
+                    var recovered = await EnrollmentEmail.Recover(users, account, input.Password!);
+                    if (!recovered.Succeeded)
+                        return Show(page with { Error = string.Join(" ", recovered.Errors.Select(error => error.Description)) });
                     person.EmailVerifiedAtUtc = now;
                 }
             }
             Activate(invite, account.PersonId, now);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            email.Consume(InvitationPath(id), invite.NormalizedEmail!, EnrollmentBrowser);
             await jwt.IssueCookie(Response, environment, account);
             Response.Cookies.Delete("DeepSproutInvite", ResumeCookie(id));
+            Response.Cookies.Delete("DeepSproutEnrollment", ResumeCookie(id));
             var destination = outdoor ? $"supervisor/experiences?activity={target}" :
                 $"{(invite.Role == "Coach" ? "mentor" : "supervisor")}/dashboard?initiative={target}";
             return LocalRedirect("/workspaces.html?partner=live#/" + destination);
@@ -141,8 +174,9 @@ public sealed partial class InitiativeStaffController
     {
         var account = await users.FindByEmailAsync(invite.NormalizedEmail!);
         var identified = long.TryParse(User.Identity?.Name, out var signer);
-        var state = account is null ? (identified ? "Switch" : "New") :
-            identified ? (signer == account.Id ? "Accept" : "Switch") : "SignIn";
+        var state = identified && signer != account?.Id ? "Switch" : account is null ? "New" :
+            !account.EmailConfirmed && (await users.GetLoginsAsync(account)).Count == 0 ? "Recover" :
+            !identified ? "SignIn" : account.EmailConfirmed ? "Accept" : "Verify";
         var details = invite.ExperienceId is long activity ? await OutdoorDisplay(activity, ct) :
             await InitiativeDisplay(invite.InitiativeId!.Value, ct);
         return new(invite.PublicId, state, account?.Email ?? invite.NormalizedEmail, invite.Role, details.Institution,

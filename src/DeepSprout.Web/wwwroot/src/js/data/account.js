@@ -30,7 +30,6 @@
   const matchesPractice = (action, attempt) => attempt.activityType === action.activityType || attempt.activityType === currentPractice(action.activityType);
   const interactivePractice = definition => ['observation-questions', 'evidence-questions'].includes(definition.responseMethod);
   // Three of four questions qualify for growth and progression in either interactive family.
-  const INTERACTIVE_PASS_SCORE = .75;
   const STORE_KEY = 'deepsprout-account-choice';
   const ACCOUNTS = {
     demo: 'demo-account.json',
@@ -1457,25 +1456,7 @@
           else if(action==='audio-end'&&run.audioStarted&&Number.isFinite(full.duration)&&full.duration>10&&Math.abs(full.duration-d.audioDurationSeconds)<1&&run.audioSeconds>=d.audioDurationSeconds-1){patch.audioComplete=true;}
           else throw new Error('This player transition is unavailable.');
           full.patch=patch;
-        } else {
-          const r=interactive?run.responses:full.responses||run.responses;
-          if(Date.parse(full.at)<Date.parse(run.startedAt))throw new Error('The personal clock moved backwards. Restart this practice.');
-          if(!Array.isArray(r.answers)||r.answers.length!==d.questions.length||r.answers.some((v,i)=>!Number.isInteger(v)||v<0||v>=d.questions[i].options.length))throw new Error('Answer every question before submitting.');
-          if(d.practiceType==='listening'&&run.mode==='standard'&&!run.audioComplete)throw new Error('Complete the original audio playback before submitting recall answers.');
-          const correctCount=r.answers.filter((value,index)=>value===d.questions[index].answer).length;
-          const score=correctCount/d.questions.length;
-          const evidenceTier={
-            depth:'System-scored comprehension',
-            listening:run.mode==='transcript'?'System-scored transcript recall (changed conditions)':'System-scored recall; in-app playback observed',
-            'visual-observation':'System-scored visual observation and reasoning',
-            'digital-judgment':'System-scored evidence evaluation'
-          }[d.practiceType];
-          const outcome=`${Math.round(score*100)}% correct · ${correctCount}/${d.questions.length}`;
-          const requiredScore=interactive?INTERACTIVE_PASS_SCORE:run.policy.scoreToAdvance;
-          const passed=score>=requiredScore;
-          const rewardEligible=run.rewardCandidate&&!recentContent(d.id)&&(!interactive||passed);
-          full.attempt={...clone(run),status:'Completed',transitions:[...run.transitions,{status:'Submitted',at:full.at},{status:'Completed',at:full.at}],completedAt:full.at,on:todayKey,responses:clone(r),score,correctCount,requiredScore,evidenceTier,outcome,valid:true,invalidReason:'',rewardEligible,progressionEligible:rewardEligible&&passed,minutes:d.estimatedMinutes,title:d.title,sourceId:run.id,rewardPolicyVersion:d.rewardPolicyVersion};
-        }
+        } else throw new Error('Scored practice requires a signed-in Individual account.');
       }
       if(full.type==='practice.level'){
         const t=training().find(t=>t.id===full.activityType);

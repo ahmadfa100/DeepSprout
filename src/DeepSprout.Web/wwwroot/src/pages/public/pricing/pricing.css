@@ -50,7 +50,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #e8b956; outline-offs
 .plan-card:hover { transform: translateY(-6px); box-shadow: 0 18px 38px #21493620; }
 .plan-card.plus { border-color: #b7dec5; }
 .plan-card.annual { border: 2px solid #e5a015; padding: 27px 23px 17px; }
-.best-value { position: absolute; top: -18px; right: 13px; padding: 9px 23px; border-radius: 50px; color: white; background: #e7a523; font-size: .67rem; font-weight: 700; box-shadow: 0 7px 17px #c98a1240; }
+.best-value { position: absolute; top: -18px; right: 13px; padding: 9px 23px; border-radius: 50px; color: #2f2205; background: #e7a523; font-size: .67rem; font-weight: 700; box-shadow: 0 7px 17px #c98a1240; }
 .plan-heading { display: flex; align-items: flex-start; gap: 16px; }
 .plan-symbol { width: 64px; height: 64px; flex: none; display: grid; place-items: center; border-radius: 50%; }
 .plan-symbol svg { width: 40px; height: 40px; }
@@ -59,8 +59,8 @@ button:focus-visible, a:focus-visible { outline: 3px solid #e8b956; outline-offs
 .plan-heading h2 { margin-top: 2px; font-size: 1.17rem; line-height: 1.2; }
 .price { display: flex; align-items: baseline; gap: 12px; margin-top: 11px; }
 .price strong { color: #153b31; font-family: 'Fraunces', Georgia, serif; font-size: 2.55rem; line-height: 1; font-weight: 600; letter-spacing: -.06em; }
-.price span { color: #6a8a7d; font-size: .77rem; white-space: nowrap; }
-.annual-note { display: block; margin-top: 2px; color: #789284; font-size: .62rem; }
+.price span { color: #5e7b6f; font-size: .77rem; white-space: nowrap; }
+.annual-note { display: block; margin-top: 2px; color: #63796c; font-size: .62rem; }
 .plan-description { min-height: 56px; margin-top: 13px; color: #60796b; font-size: .79rem; }
 .plan-tag { align-self: flex-start; margin: 6px 0 0 80px; padding: 6px 11px; border-radius: 25px; color: #178352; background: #e7f5df; font-size: .63rem; font-weight: 700; }
 .plan-card.plus .plan-description { margin-top: 11px; }
@@ -71,7 +71,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #e8b956; outline-offs
 .plan-button svg { width: 16px; height: 16px; transition: transform .2s; }
 .plan-button:hover { transform: translateY(-3px); filter: saturate(1.1); box-shadow: 0 10px 22px #21493625; }
 .plan-button:hover svg { transform: translateX(4px); }
-.free-button { color: #188151; background: #e4f3dc; }
+.free-button { color: #17794c; background: #e4f3dc; }
 .plus-button { color: white; background: #168657; }
 .annual-button { color: #244629; background: #e9ad28; }
 
@@ -263,7 +263,7 @@ html.js .reveal.visible { opacity: 1; transform: translateY(0); }
 .plan-card.is-selected { outline: 3px solid #e8b956; outline-offset: 4px; }
 .checkout-form { margin-top: auto; }
 .checkout-form .plan-button { margin-top: 0; }
-.plan-footnote { margin-top: 9px; color: #7a8f83; font-size: .66rem; text-align: center; }
+.plan-footnote { margin-top: 9px; color: #66786e; font-size: .66rem; text-align: center; }
 .plan-button[disabled] { cursor: not-allowed; color: #6f8277; background: #eef1ea; box-shadow: none; transform: none; filter: none; }
 .plan-button[aria-busy="true"] { cursor: progress; opacity: .85; transform: none; }
 .plan-button[aria-busy="true"] svg { animation: checkout-pulse 1s ease-in-out infinite alternate; }

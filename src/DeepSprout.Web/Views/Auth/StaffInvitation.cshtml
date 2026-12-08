@@ -59,16 +59,37 @@
           <p>Sign in with @Model.Email to add this appointment to your account.</p>
           <a href="@login">Sign in to accept</a>
         }
+        else if (Model.State == "Verify")
+        {
+          <p>Verify @Model.Email to continue with this invitation.</p>
+          <a href="/account/verify-email">Verify your email</a>
+        }
         else
         {
+          @if (Model.State is "New" or "Recover")
+          {
+            <p>We will email a verification code to <strong>@Model.Email</strong>. Enter the code here and choose a password.</p>
+            @if (Model.Delivery is not null)
+            {
+              <p role="status">@Model.Delivery</p>
+            }
+            <form method="post" action="@(path + "/code")">
+              @Html.AntiForgeryToken()
+              <button class="login-submit" type="submit">Send verification code</button>
+            </form>
+          }
           <form method="post" action="@(path + "/accept")">
             @Html.AntiForgeryToken()
             <div class="form-field">
               <label for="invited-email">Invited email address</label>
               <div class="input-wrap"><input id="invited-email" type="email" value="@Model.Email" readonly></div>
             </div>
-            @if (Model.State == "New")
+            @if (Model.State is "New" or "Recover")
             {
+              <div class="form-field">
+                <label for="invitation-code">Verification code</label>
+                <div class="input-wrap"><input id="invitation-code" name="Code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required></div>
+              </div>
               <div class="form-field">
                 <label for="name">Full name</label>
                 <div class="input-wrap"><input id="name" name="Name" autocomplete="name" maxlength="120" value="@Model.Name" required></div>

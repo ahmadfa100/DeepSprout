@@ -17,6 +17,8 @@ export async function load(route) {
       return {error:'This page is unavailable in the live Student workspace.'};
     const id = route.query.get('initiative');
     const data = await workspaceRequest(api+(id ? '?initiative='+encodeURIComponent(id) : ''));
+    if (route.page === 'dashboard' && data.selected)
+      data.applications = await workspaceRequest('/api/initiative-applications/mine?initiative='+encodeURIComponent(data.selected.initiativeId));
     if (route.page === 'tasks') data.tasks = await work.load(id,route.id);
     if (route.page === 'sessions' || route.page === 'progress') data.sessions = await sessions.load(data.selected,route.id);
     if (route.page === 'garden' && data.selected)
@@ -63,10 +65,19 @@ export function render(ctx) {
     ${selected ? `<p>${esc(selected.title)} · ${esc(selected.organizer)}</p>${pill(selected.status)}` : ''}
     </div></section>`;
   if (!selected) return hero + emptyState('No Initiative participation yet','Your Student workspace opens when an Institution accepts your application.');
+  const application = data.applications?.find(row=>row.id === selected.applicationId);
+  const controls = application ? `<div class="actions">
+    ${['Pending','Queued','Offered'].includes(application.status) ? `<a class="button quiet" href="/account/initiative-terms/${esc(application.id)}">Review participation terms</a>` : ''}
+    ${application.canAcceptOffer ? u.button('Accept seat','live-student-application',{operation:'offer/accept'},'button primary') : ''}
+    ${application.canDeclineOffer ? u.button('Decline offer','live-student-application',{operation:'offer/decline'},'button quiet') : ''}
+    ${application.canWithdraw ? u.button('Withdraw application','live-student-application',{operation:'withdraw'},'button quiet') : ''}</div>` : '';
+  if (['Pending','Queued','Offered'].includes(selected.status)) return hero + card('Your application',`${picker}
+    <p>${selected.status === 'Pending' ? 'The Institution is reviewing your application.' : selected.status === 'Queued' ?
+      'You are on the waiting list.' : 'The Institution has offered you a seat.'}</p>${controls}`);
   return hero + card('Your Initiative',`${picker}<p>${group ? 'Your current group is '+esc(group.name)+'.' :
     selected.canAccess ? 'You have been accepted. Your group will appear when you are placed.' :
       'Your current Initiative access is closed. Your placement history is available below.'}</p>
-    <div class="actions">${u.link('My Group',navPath(data,'group'),'button primary')}
+    ${controls}<div class="actions">${u.link('My Group',navPath(data,'group'),'button primary')}
     ${u.link('My Tasks',navPath(data,'tasks'),'button quiet')}
     ${u.link('Session schedule',navPath(data,'sessions'),'button quiet')}
     ${selected.canAccess ? u.link('Group Garden',navPath(data,'garden'),'button quiet') : ''}
@@ -84,6 +95,16 @@ export function change(target,ctx) {
 }
 
 export async function action(action,target,ctx) {
+  if (action === 'live-student-application') {
+    const {initiativeId,applicationId} = ctx.staffData.selected;
+    const operation = target.dataset.operation;
+    const label = target.textContent.trim();
+    u.confirm(label+'?', 'This updates your Student application.', async () => {
+      await workspaceRequest(`/api/initiative-applications/mine/${initiativeId}/${applicationId}/${operation}`,{});
+      await ctx.render();
+    });
+    return;
+  }
   if (action === 'live-student-session-cancel') return sessions.cancel(ctx);
   if (action === 'live-task-start') {
     const task = ctx.staffData.tasks?.find(row=>row.id === target.dataset.id);

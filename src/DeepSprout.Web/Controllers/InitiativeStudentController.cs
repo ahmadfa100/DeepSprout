@@ -31,8 +31,7 @@ public sealed class InitiativeStudentController(DeepSproutV5DbContext db, TimePr
                                      on new { Id = application.TermsRevisionId, application.InitiativeId }
                                      equals new { Id = terms.Id, terms.InitiativeId }
                                   join institution in db.Set<Organization>() on parent.InstitutionId equals institution.Id
-                                  where application.PersonId == actor && (application.AcceptedAtUtc != null ||
-                                      application.Status == "Accepted" || application.Status == "Suspended")
+                                  where application.PersonId == actor
                                   orderby application.Id descending
                                   select new { application.Id, application.InitiativeId, applicationId = application.PublicId,
                                       initiativeId = parent.PublicId, terms.Title, organizer = institution.Name, application.Status,

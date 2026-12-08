@@ -1327,8 +1327,11 @@
           <div class="ex-sheet-actions">
             <button type="button" class="ex-card-link" data-open="${esc(a.initiativeId)}">View Initiative</button>
             ${a.status === 'Accepted' && a.operational ? `<a class="ex-card-link" href="/workspaces.html?partner=live#/student/dashboard?initiative=${esc(a.initiativeId)}">Open Student workspace</a>` : ''}
+            ${a.status === 'Offered' ? `<button type="button" class="ex-button ex-small" data-sql-offer="accept" data-application="${esc(a.id)}">Accept seat</button><button type="button" class="ex-button is-quiet ex-small" data-sql-offer="decline" data-application="${esc(a.id)}">Decline offer</button>` : ''}
+            ${['Pending','Queued','Offered'].includes(a.status) ? `<a class="ex-button is-quiet ex-small" href="/account/initiative-terms/${esc(a.id)}">Review participation terms</a>` : ''}
             ${a.canWithdraw ? `<button type="button" class="ex-button is-danger ex-small" data-sql-withdraw="${esc(a.id)}">Withdraw application</button>` : ''}
           </div>
+          ${a.status === 'Offered' && a.offerExpiresAtUtc ? `<p class="ex-muted">A seat is held for you until ${esc(new Date(a.offerExpiresAtUtc).toLocaleString())}.</p>` : ''}
           ${a.status === 'Accepted' ? initiativeSessions(a.initiativeId) : ''}
           <details class="ex-initiative-body" data-sql-details="${esc(a.id)}"><summary>Application details and decision history</summary><div data-sql-history></div></details>
           <p class="ex-error" role="alert" hidden></p>
@@ -1400,6 +1403,25 @@
   }, true);
 
   $('ex-my-initiatives')?.addEventListener('click', async event => {
+    const offer = event.target.closest('[data-sql-offer]');
+    if (offer) {
+      const application = myApplications.find(item => item.id === offer.dataset.application);
+      if (!application) return;
+      const errorNode = offer.closest('article').querySelector('.ex-error');
+      offer.disabled = true;
+      try {
+        await requestApplications(`/mine/${application.initiativeId}/${application.id}/offer/${offer.dataset.sqlOffer}`, {});
+        flash.set(application.id, offer.dataset.sqlOffer === 'accept' ? 'Seat accepted.' : 'Seat offer declined.');
+        await Promise.all([loadMyApplications(),loadCatalog()]);
+        renderMyInitiatives();
+        renderGrid();
+      } catch (error) {
+        errorNode.textContent = error.message;
+        errorNode.hidden = false;
+        offer.disabled = false;
+      }
+      return;
+    }
     const button = event.target.closest('[data-sql-withdraw]');
     if (!button) return;
     if (!button.dataset.armed) { button.dataset.armed = 'yes'; button.textContent = 'Yes, withdraw'; return; }

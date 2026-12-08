@@ -59,13 +59,14 @@ export async function load(route, signedIn) {
     const scope = await request(path);
     const group = route.page === 'groups' && route.id ? await request(path+'/groups/'+encodeURIComponent(route.id)) : null;
     const managedGroups = role === 'Supervisor' && route.page === 'students' ? await groups.load(id) : null;
+    const applications = managedGroups ? await workspaceRequest('/api/initiative-applications/supervisor/'+encodeURIComponent(id)) : null;
     const assignments = role === 'Coach' && ['assignments','reviews'].includes(route.page) ? await work.load(id) : null;
     const review = role === 'Coach' && route.page === 'reviews' && route.id && route.tail ? await work.review(id,route.id,route.tail) : null;
     const reporting = route.page === 'reports' ? await reports.load(role,id,route.query) : null;
     const attendanceReport = route.page === 'reports' && role === 'Supervisor' ? await attendance.load(role,id,'attendance') : null;
     const garden = route.page === 'group-garden' ? await loadGarden(id,role) : null;
     const schedule = route.page === 'schedule' ? await sessions.load(role,id,route.id) : null;
-    return {access,scopes,scope,group,managedGroups,role,id,work:assignments,review,reporting,attendanceReport,garden,schedule};
+    return {access,scopes,scope,group,managedGroups,applications,role,id,work:assignments,review,reporting,attendanceReport,garden,schedule};
   } catch (error) { return {error:error.message}; }
 }
 
@@ -137,7 +138,10 @@ export function render(ctx) {
   if (data.reporting) return reports.render(ctx,data.role,data.id,data.reporting,picker)+
     attendance.summary(ctx,data.attendanceReport,data.role,data.id);
   const header = head({eyebrow:data.role+' · '+row.institution,title:row.title,lead:row.summary,meta:picker,actions:accessLink()});
-  if (data.managedGroups) return groups.render(ctx,data.managedGroups,{id:data.id,title:row.title},picker);
+  if (data.managedGroups) return groups.render(ctx,data.managedGroups,{id:data.id,title:row.title},picker)+
+    card('Applications',data.applications.length ? u.table(['Applicant','Status','Decision'],data.applications.map(item=>({cells:[
+      esc(item.applicantName),pill(item.status),u.button('Approve application','live-staff-approve-student',
+        {id:item.id,version:item.version},'button quiet small')]}))) : '<p>No pending or waitlisted applications.</p>');
   if (data.group) return header + card(data.group.name,pill(data.group.status)+
     [data.group.purpose,data.group.description].filter(Boolean).map(value=>'<p>'+esc(value)+'</p>').join('')+
     u.link('Back to Assigned groups',groupsPath,'button quiet'))+
@@ -167,6 +171,14 @@ export function drop(detail,ctx) {
 }
 
 export async function action(action,target,ctx) {
+  if (action === 'live-staff-approve-student') {
+    const {id,version} = target.dataset;
+    u.confirm('Approve this application?', 'Capacity and participation requirements apply.', async () => {
+      await workspaceRequest(`/api/initiative-applications/supervisor/${ctx.staffData.id}/${id}/approve`,{version});
+      await ctx.render();
+    });
+    return;
+  }
   if (action.startsWith('outdoor-') && ctx.staffData.activity)
     return outdoor.action(action,target,ctx,ctx.staffData.activity.activityId,ctx.staffData.activity);
   if (ctx.staffData.attendance && action.startsWith('live-att-')) return attendance.action(action,target,ctx,ctx.staffData.attendance);

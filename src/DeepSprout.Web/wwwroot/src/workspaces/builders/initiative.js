@@ -112,9 +112,11 @@ function componentEditor(c, i, d, ctx, org, errors) {
   if (['Session','Workshop'].includes(c.type)) {
     const formats = ctx.liveInstitution ? liveFormats(d.deliveryMode) : sessionFormats(d.deliveryMode);
     const format = formats.includes(c.format) ? c.format : formats[0];
-    const formatControl = ctx.liveInstitution ? choice(`format-${i}`, 'Session format', formats.map(mode=>[mode,deliveryLabel(mode)]), format) : formats.length === 1
-      ? field(`format-${i}`, 'Session format', format, {extra:'readonly'})
-      : choice(`format-${i}`, 'Session format', formats, format, !c.resourceId);
+    const formatControl = formats.length === 1
+      ? field('', 'Session format', deliveryLabel(format), {extra:'readonly'}) +
+        `<input type="hidden" name="format-${i}" value="${u.esc(format)}">`
+      : choice(`format-${i}`, 'Session format', ctx.liveInstitution ? formats.map(mode=>[mode,deliveryLabel(mode)]) : formats,
+        format, !ctx.liveInstitution && !c.resourceId);
     const requiredToPublish = !c.resourceId;
     details += `<div class="form-grid">
       ${field(`date-${i}`, 'Date', c.date || '', {type:'date', requiredToPublish, errors})}

@@ -19,6 +19,19 @@ const comparableView = text => norm(text)
 
 const home = await fetch(new URL('/', base));
 assert.equal(home.status, 200, 'home');
+// Defense-in-depth headers on every page response, and no server banner.
+assert.equal(home.headers.get('x-frame-options'), 'SAMEORIGIN', 'clickjacking protection');
+assert.match(home.headers.get('content-security-policy') ?? '', /frame-ancestors 'self'/, 'frame-ancestors');
+assert.equal(home.headers.get('x-content-type-options'), 'nosniff', 'nosniff');
+assert.ok(home.headers.get('referrer-policy'), 'referrer policy');
+assert.equal(home.headers.get('server'), null, 'no Server header');
+// The browser practice catalog carries prompts and options but no answer keys, explanations or sources.
+const catalog = await (await fetch(new URL('/src/data/practices.json', base))).json();
+const questions = catalog.definitions.flatMap(definition => definition.questions ?? []);
+assert.ok(questions.length > 100 && questions.every(question => question.prompt && question.options?.length), 'catalog questions');
+assert.ok(questions.every(question => !('answer' in question) && !('explanation' in question) && !('sources' in question)), 'no answer keys');
+const privateCatalog = await fetch(new URL('/App_Data/practices.json', base));
+assert.equal(privateCatalog.status, 404, 'the server catalog is outside the public assets');
 const homeView = norm(await readFile(join(web, 'Views/Home/Index.cshtml'), 'utf8')).replaceAll('@@', '@');
 assert.equal(norm(await home.text()), homeView, 'home markup');
 
@@ -61,6 +74,11 @@ for (const { path: route, view } of routes) {
   if (route.startsWith('src/pages/auth/')) {
     assert.match(rendered, /name="__RequestVerificationToken"/, route);
     assert.match(rendered, /method="post"/, route);
+  } else if (source.trim().startsWith('@await Html.PartialAsync("~/Views/Public/_LegalDocument.cshtml"')) {
+    // Terms and Privacy render one shared legal layout from LegalDocument models.
+    assert.match(rendered, /<title>[^<]+ — DeepSprout<\/title>/, route);
+    assert.match(rendered, /<h1[^>]*>[^<]+<\/h1>/, route);
+    assert.ok((rendered.match(/<section id="[a-z-]+" aria-labelledby=/g) ?? []).length >= 5, route + ' has legal sections');
   } else if (route === 'src/pages/public/pricing/pricing.html') {
     // Phase 9: Pricing is rendered from the Stripe Sandbox billing model (BillingController.Pricing).
     assert.match(rendered, /Stripe Sandbox/, route);

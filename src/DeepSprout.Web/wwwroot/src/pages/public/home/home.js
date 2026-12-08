@@ -112,72 +112,93 @@
   // from the person's own answers. No usage data, scores or percentages are invented; nothing is active.
   const SETUP_LABELS = {
     apps: { instagram: 'Instagram', tiktok: 'TikTok', youtube: 'YouTube / Shorts', facebook: 'Facebook', x: 'X', snapchat: 'Snapchat', other: 'other apps' },
-    scroll: { 'under-60': 'less than 1 hour', '60-120': '1–2 hours', '120-240': '2–4 hours', 'over-240': 'more than 4 hours', 'under-30': 'under 30 minutes', '30-60': '30–60 minutes', '120-180': '2–3 hours', 'over-180': 'more than 3 hours' },
-    moments: { 'before-bed': 'before bed', morning: 'in the morning', 'study-work': 'during study or work', bored: 'when boredom hits', 'late-night': 'late at night', evening: 'in the evening', afternoon: 'in the afternoon' }
+    scroll: { 'under-60': 'Less than 1 hour', '60-120': '1–2 hours', '120-240': '2–4 hours', 'over-240': '4+ hours', '240-360': '4–6 hours', 'over-360': '6+ hours', 'under-30': 'Under 30 minutes', '30-60': '30–60 minutes', '120-180': '2–3 hours', 'over-180': 'More than 3 hours' }
   };
-  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const SHORT_ACTIVITY = { 'walking-sports': 'Walk or move', 'reading-learning': 'Read or learn', 'drawing-creativity': 'Draw or make', 'friends-family': 'Time together', hobbies: 'Hobby time', other: 'Offline time' };
+  const planIcon = name => `<span class="level0-icon" aria-hidden="true"><img src="assets/home-kit/icons/${name}.svg" alt="" width="22" height="22"></span>`;
+  const planFact = (icon, label, value) => `<div><dt>${planIcon(icon)}${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
 
   function renderLevelZero(account) {
     const profile = account.profile();
     const setup = profile.setup || {};
     const draft = account.preview() || {};
     const cycleNumber = account.serverRecovery()?.cycleNumber || 1;
-    const goal = window.DeepSprout?.GOALS[draft.goal] || profile.goal?.label || '';
+    const goal = window.DeepSprout?.GOALS?.[draft.goal] || profile.goal?.label || '';
     const minutes = Number(draft.commitment?.minutes) || Number(setup.dailyMinutes) || Number(draft.commitment?.durationMinutes) || Number(draft.minutes) || 10;
-    const activity = draft.commitment?.title || `${minutes} minutes of something offline`;
-    const practices = draft.weekOne ? draft.days : Math.min(5, Math.max(2, Number(draft.days) || 3));
-    const slots = Array.from({ length: practices }, (_, i) => Math.round(i * 6 / practices));
-    const start = draft.startsOn ? Account.parse(draft.startsOn) : account.today || new Date();
-    // The days rotate through the activities the person said they would love more time for.
+    const practiceSlots = Math.min(5, Math.max(2, Number(draft.days) || 3));
+    const slots = Array.from({ length: practiceSlots }, (_, i) => Math.round(i * 6 / practiceSlots));
     const chosen = (setup.makeTimeFor || []).map(key => SHORT_ACTIVITY[key]).filter(Boolean);
     const rotation = chosen.length ? chosen : ['Offline time'];
     const days = Array.from({ length: 7 }, (_, offset) => {
-      const date = new Date(start); date.setDate(date.getDate() + offset);
       const day = draft.weekOne?.[offset];
       const practice = day ? Boolean(day.activityType) : slots.includes(offset) && offset !== 6;
       const review = day ? day.review : offset === 6;
-      const activityTitle = day?.activityType ? account.activityType(day.activityType)?.title : null;
-      const additions = [practice ? `${day ? draft.minutes : Math.min(15, minutes)}-min practice` : '', review ? 'short weekly review' : ''].filter(Boolean);
-      return `<li class="${offset === 0 ? 'is-first' : ''}"><b>${offset === 0 ? 'Day 1' : WEEKDAYS[date.getDay()]}</b><span>${esc(activityTitle || rotation[offset % rotation.length])}</span><small>${day && !day.routine ? 'No offline routine scheduled' : `${minutes} min, offline`}</small><small>${additions.length ? '+ ' + additions.join(' · ') : 'Nothing else'}</small></li>`;
-    }).join('');
+      const routine = !day || day.routine;
+      const routineTitle = day ? draft.commitment?.title || rotation[0] : rotation[offset % rotation.length];
+      const title = practice ? (day?.activityType && account.activityType(day.activityType)?.title) || 'Focused practice'
+        : routine ? routineTitle : review ? 'Weekly review' : 'Rest day';
+      const details = [routine ? `${minutes} min offline` : '',
+        practice ? `${Number(draft.minutes) || Math.min(15, minutes)} min practice` : '',
+        review && (routine || practice) ? 'Weekly review' : ''].filter(Boolean);
+      return {offset, title, details, routine, practice, review};
+    });
+    const dayCard = ({offset, title, details}) => `<li class="level0-day${offset === 0 ? ' is-first' : ''}">
+      <b>Day ${offset + 1}</b><strong>${esc(title)}</strong>${details.length ? `<small>${esc(details.join(' · '))}</small>` : ''}</li>`;
+    const practiceCount = days.filter(day => day.practice).length;
+    const includes = [days.some(day => day.routine) ? 'Offline routine' : '', practiceCount ? plural(practiceCount, 'short practice') : '',
+      days.some(day => day.review) ? 'Weekly review' : ''].filter(Boolean).join(' · ');
     const apps = (setup.distracting || []).map(key => SETUP_LABELS.apps[key] || key);
-    const moment = SETUP_LABELS.moments[setup.peakTime];
     const scroll = SETUP_LABELS.scroll[setup.baselineMinutes];
-    const reasons = [
-      `<li><strong>Your goal</strong>${esc(goal)}</li>`,
-      moment ? `<li><strong>Your tricky moment</strong>Scrolling takes over ${esc(moment)}. Week 1 keeps one small offline thing ready for that time.</li>` : '',
-      apps.length ? `<li><strong>Apps you named</strong>${esc(apps.join(', '))}. Digital Shield can help in a supported desktop browser; it cannot block phone apps.</li>` : '',
-      scroll ? `<li><strong>Your estimate</strong>About ${esc(scroll)} of scrolling a day — self-reported, not measured.</li>` : ''
-    ].join('');
     $('week-eyebrow').textContent = cycleNumber>1?`Cycle ${cycleNumber} · Preview`:'Journey Level 1 · New Beginning';
-    $('week-heading').textContent = cycleNumber>1?'Your next week, ready when you are':'Your first week, ready when you are';
-    $('week-sub').textContent = cycleNumber>1?'Review the proposed week based on your saved plan and review choices.':'A gentle Week 1 proposal built from your six answers. Nothing has started yet.';
-    const chip = $('goal-chip');
-    chip.textContent = goal;
-    chip.hidden = !goal;
-    $('week-active').hidden = true;
-    const host = $('week-empty');
-    host.hidden = false;
-    host.classList.add('is-level-zero');
+    $('week-heading').textContent = 'Your Week 1 Plan';
+    $('week-sub').textContent = cycleNumber > 1 ? 'A fresh week shaped by your saved plan and review choices.'
+      : 'A starter plan built from your six answers. You choose when to begin.';
+    $('goal-chip').hidden = true;
+    const host = $('week-preview');
+    const expanded = host.querySelector('#week-extra-days')?.hidden === false;
     const step = nextStep(account);
     const saved = account.serverAuthenticated();
-    const previewLink = saved ? (step ? `<a class="week-cta" href="${esc(step.href)}">${esc(stepLabel(step))} <span aria-hidden="true">→</span></a>` : '')
-      : '<a class="week-cta" href="src/pages/member/onboarding/starting-point.html">Review &amp; activate Week 1 <span aria-hidden="true">→</span></a>';
+    const previewPath = 'src/pages/member/onboarding/starting-point.html';
+    const path = saved ? step?.href : previewPath;
+    const label = !saved || path?.startsWith('/' + previewPath) ? 'Review plan' : step && stepLabel(step);
+    const previewLink = path ? `<a class="week-cta" href="${esc(path)}">${esc(label)} <span aria-hidden="true">→</span></a>` : '';
     host.innerHTML = `<div class="level0">
       <div class="level0-main">
-        <div class="level0-head"><span class="level0-badge" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 34V21"/><path d="M20 23c-8 0-12-5-12-12 8 0 12 5 12 12Z"/><path d="M20 20c0-7 5-11 12-11 0 7-5 11-12 11Z"/></svg></span>
-          <div><h3 id="level0-title">Week 1 proposal</h3><p>${minutes} minutes a day for ${esc(rotation.map(a => a.toLowerCase()).join(', '))}, starting with <b>${esc(activity.charAt(0).toLowerCase() + activity.slice(1))}</b>. Plus ${practices} short practices across the week.</p></div></div>
-        <ol class="level0-days" aria-labelledby="level0-title">${days}</ol>
-        <div class="level0-actions">${previewLink}<a class="level0-link" href="src/pages/member/onboarding/onboarding.html?step=setup">Change my answers</a></div>
+        <dl class="level0-summary">
+          ${planFact('calendar', 'Daily commitment', `${minutes} minutes a day`)}
+          ${planFact('activities', 'This week includes', includes)}
+          ${planFact('route', 'Status', 'Not started yet')}
+        </dl>
+        <div class="level0-head"><h3 id="level0-title">Weekly plan</h3><p>A 7-day plan to build healthier habits, step by step.</p></div>
+        <ul class="level0-days" aria-labelledby="level0-title">
+          ${days.slice(0, 3).map(dayCard).join('')}
+          <li class="level0-more"><button type="button" aria-controls="week-extra-days" aria-expanded="${expanded}">
+            <img src="assets/home-kit/icons/chevron-down.svg" width="18" height="18" alt="">
+            <strong>${expanded ? 'Hide' : 'More'}</strong><small>Days 4–6</small>
+          </button></li>
+          ${dayCard(days[6])}
+        </ul>
+        <ol class="level0-days level0-extra" id="week-extra-days" start="4" aria-label="Days 4 to 6"${expanded ? '' : ' hidden'}>${days.slice(3, 6).map(dayCard).join('')}</ol>
+        <div class="level0-actions">${previewLink}<a class="level0-link" href="src/pages/member/onboarding/onboarding.html?step=setup">Edit answers</a></div>
       </div>
-      <aside class="level0-side" aria-label="Your starting point">
-        <dl class="level0-status"><div><dt>Journey level</dt><dd>Level 1 · New Beginning</dd></div><div><dt>Plan</dt><dd>Not active — you choose when it starts</dd></div></dl>
-        <ul class="level0-why">${reasons}</ul>
+      <aside class="level0-side" aria-labelledby="level0-overview">
+        <h3 id="level0-overview">${planIcon('route')}Plan overview</h3>
+        <dl class="level0-status">
+          ${goal ? planFact('target', 'Goal', goal) : ''}
+          ${apps.length ? planFact('activities', 'Apps', apps.join(', ')) : ''}
+          ${scroll ? planFact('insights', 'Estimated usage', `${scroll}/day (self-reported)`) : ''}
+          ${planFact('calendar', 'Start', 'You choose when to begin')}
+        </dl>
         ${saved ? `<p class="level0-note">${esc(step ? `${guidance.wordingSource} · ${step.source}. ${step.reason}` : guidance?.emptyMessage || guidanceUnavailable)}</p>` : ''}
-        <p class="level0-note">Level 1 marks the beginning of your journey; it is not a measure of attention, ability or wellbeing.</p>
       </aside>
     </div>`;
+    const more = host.querySelector('.level0-more button');
+    const extra = $('week-extra-days');
+    more.addEventListener('click', () => {
+      extra.hidden = !extra.hidden;
+      more.setAttribute('aria-expanded', String(!extra.hidden));
+      more.querySelector('strong').textContent = extra.hidden ? 'More' : 'Hide';
+    });
   }
 
   function renderWeek(account) {
@@ -185,6 +206,10 @@
     const plan = account.plan();
     const section = document.querySelector('.week-section');
     section.setAttribute('aria-busy', 'false');
+    const hasPreview = !plan && Boolean(account.profile().setup && account.profile().goal);
+    $('week-preview').hidden = true;
+    $('week-preview-mark').hidden = true;
+    section.classList.remove('is-week-preview');
     const params = new URLSearchParams(location.search);
     if (!account.serverAuthenticated() && params.get('account') !== 'demo' && params.get('demo') !== '1') {
       $('week-eyebrow').textContent = 'Your journey';
@@ -194,6 +219,7 @@
       $('week-empty').hidden = false;
       $('start-steps').hidden = true;
       const link = $('start-cta');
+      link.hidden = false;
       link.href = '/src/pages/auth/login/login.html';
       link.textContent = 'Log in';
       return;
@@ -201,8 +227,17 @@
     $('week-active').hidden = !plan;
     $('week-empty').hidden = Boolean(plan);
 
-    if (!plan && account.profile().setup && account.profile().goal) { renderLevelZero(account); return; }
+    if (hasPreview) {
+      section.classList.add('is-week-preview');
+      $('week-preview').hidden = false;
+      $('week-preview-mark').hidden = false;
+      $('start-steps').hidden = true;
+      $('start-cta').hidden = true;
+      renderLevelZero(account);
+      return;
+    }
     if (!plan) {
+      $('start-steps').hidden = false;
       // The genuine empty state: three steps, each showing its real status.
       const profile = account.profile();
       const done = {
@@ -230,6 +265,7 @@
           cta.innerHTML = `${esc(stepLabel(savedStep))} <span aria-hidden="true">→</span>`;
         }
       } else if (current) {
+        cta.hidden = false;
         cta.href = current[3];
         cta.innerHTML = `${current[0] === 'setup' ? 'Start your journey' : esc(current[1])} <span aria-hidden="true">→</span>`;
       }

@@ -64,24 +64,6 @@
   };
   const writeRegister = value => localStorage.setItem(REGISTER_KEY, JSON.stringify(value));
 
-  function practise(account, type, used) {
-    const options = account.practiceDefinitions(type).filter(d => d.access.allowed);
-    const definition = options.find(d => !used.has(d.id)) || options[0];
-    if (!definition) throw new Error(`No ${type} practice is available on this day.`);
-    used.add(definition.id);
-    // Listening uses the transcript accessibility mode: no audio is played by
-    // this builder, so it must not claim observed in-app playback.
-    const run = account.beginPractice(definition.id, type === 'listening' ? {mode: 'transcript'} : {});
-    const answers = definition.questions.map(q => q.answer);
-    if (definition.responseMethod === 'observation-questions') account.progressPractice(run.id, 'observe');
-    if (definition.responseMethod !== 'choice-questions') {
-      answers.forEach((answer,question) => account.progressPractice(run.id, 'answer', {question,answer}));
-    }
-    const attempt = account.submitPractice(run.id, {answers});
-    if (!attempt.valid) throw new Error(`${type}: ${attempt.invalidReason}`);
-    return attempt;
-  }
-
   /**
    * Build a scenario into the CURRENTLY SIGNED-IN person's empty journal.
    * The caller signs the person in and confirms replacement beforehand.
@@ -93,7 +75,6 @@
     if (window.DeepSproutAccount.person()?.id !== s.personId) throw new Error(`Sign in as the scenario person (${s.personId}) first.`);
     if (account.changeCount()) throw new Error('This journal already has records. Clear it through the presenter page first.');
     const at = (day, hour = 10) => account.setDemoClock(`${day}T${String(hour).padStart(2, '0')}:00:00+03:00`);
-    const used = new Set();
 
     at(s.start, 9);
     onStep('Six-answer Quick Setup');
@@ -107,13 +88,6 @@
       at(day, todo.review ? 18 : 10);
       account.visitRecovery();
       onStep(`Journey · ${day}`);
-      const due = account.schedule().filter(x => x.key === day && x.action.kind === 'practice' && x.state !== 'completed');
-      if (!todo.skip) for (const row of due) practise(account, row.action.activityType, used);
-      if (todo.extra) practise(account, todo.extra, used);
-      if (todo.levelUp) {
-        const t = account.training().find(t => t.id === todo.levelUp);
-        if (t?.eligible) account.decidePracticeLevel(todo.levelUp, 'next');
-      }
       const routine = account.routine().items[0];
       if (todo.walk && routine) account.mutate({type: 'routine.log', id: routine.id, status: todo.walk === 'skipped' ? 'skipped' : 'done'});
       if (todo.review) {

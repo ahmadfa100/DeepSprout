@@ -81,10 +81,10 @@ internal sealed class WorkflowNotificationWorker(IServiceScopeFactory scopes, Ve
             var path = email.WorkflowLink(details.Link);
             var copy = InAppNotifications.Describe(notice);
             item.Attempts++;
-            var sent = account != null && path != null && await email.SendAsync(account, $"DeepSprout · {copy.Title}",
-                $"DeepSprout\n\n{copy.Text}\n\n{details.Organizer}\n{details.Resource}\n" +
+            var outcome = account == null || path == null ? VerificationEmail.Outcome.Transient : await email.Deliver(account,
+                $"DeepSprout · {copy.Title}", $"DeepSprout\n\n{copy.Text}\n\n{details.Organizer}\n{details.Resource}\n" +
                 $"{details.Title}\n{details.Schedule}\n\n{path}\n", ct, item.EventPublicId);
-            if (sent)
+            if (outcome == VerificationEmail.Outcome.Sent)
             {
                 item.Status = "Delivered";
                 item.DeliveredAtUtc = PersonalRecords.Now(clock);
@@ -93,8 +93,9 @@ internal sealed class WorkflowNotificationWorker(IServiceScopeFactory scopes, Ve
             else
             {
                 item.LastError = account == null ? "No verified email" :
-                    path == null || !email.IsConfigured ? "SMTP unavailable" : "SMTP did not accept the message";
-                if (account == null || item.Attempts >= 8) item.Status = "DeadLetter";
+                    path == null || !email.IsConfigured ? "SMTP unavailable" :
+                    outcome == VerificationEmail.Outcome.Permanent ? "SMTP permanently refused the address" : "SMTP did not accept the message";
+                if (account == null || outcome == VerificationEmail.Outcome.Permanent || item.Attempts >= 8) item.Status = "DeadLetter";
                 else item.NextAttemptAtUtc = now.AddMinutes(Math.Min(360, 2 << (item.Attempts - 1)));
             }
         }

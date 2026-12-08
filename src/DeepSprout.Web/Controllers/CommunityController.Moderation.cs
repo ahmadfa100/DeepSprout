@@ -47,6 +47,7 @@ public sealed partial class CommunityController
         {
             posts = await AdminPosts(postPage.Take(QueueSize).ToArray(), ct),
             reports = await ReportViews(reportPage.Take(QueueSize).ToArray(), ct),
+            rejectionRules = Reasons,
             hasMore = postPage.Length > QueueSize || reportPage.Length > QueueSize,
             counts = new { posts = postCounts.GetValueOrDefault("Draft"), live = postCounts.GetValueOrDefault("Published"),
                 removed = postCounts.GetValueOrDefault("Removed") + postCounts.GetValueOrDefault("Hidden"),
@@ -60,7 +61,8 @@ public sealed partial class CommunityController
         if (await AdminId(ct) is null) return Forbid();
         var post = await db.Set<Post>().AsNoTracking().SingleOrDefaultAsync(row => row.PublicId == id, ct);
         if (post is null) return NotFound();
-        return Ok(new { posts = await AdminPosts([post], ct), history = await History("community.Post", post.Id, ct) });
+        return Ok(new { posts = await AdminPosts([post], ct), history = await History("community.Post", post.Id, ct),
+            rejectionRules = Reasons });
     }
 
     [HttpGet("moderation/reports/{id:long}")]
@@ -128,7 +130,9 @@ public sealed partial class CommunityController
             actor = names.GetValueOrDefault(row.ActorPersonId ?? 0, "Unknown"), row.ResourceKind, createdAt = Utc(row.AtUtc) }).ToArray();
     }
 
-    public sealed record ModerationDecision(string? Status, string? Reason, long? ReportId, string? ExpectedRevision = null);
+    public sealed record ModerationDecision(string? Status, string? Reason, long? ReportId, string? ExpectedRevision = null,
+        string? RejectionRule = null, bool OfferUndo = false);
+    public sealed record UndoApproval(long ApprovalId);
 
     [HttpPatch("moderation/posts/{id:guid}")]
     public async Task<IActionResult> ModeratePost(Guid id, [FromBody] ModerationDecision input, CancellationToken ct)
@@ -141,10 +145,57 @@ public sealed partial class CommunityController
         if (post is null) return NotFound();
         if (input.ExpectedRevision is not null && input.ExpectedRevision != Revision(post))
             return Conflict("The post changed. Reload it before deciding.");
-        var error = await RecordDecision("community.Post", post.Id, post.Status, adminId, input, ct);
+        var approval = post.Status == "Draft" && input.Status == "Published" && input.ReportId is null;
+        var rejection = post.Status == "Draft" && input.Status == "Removed" && input.ReportId is null;
+        if (approval && string.IsNullOrWhiteSpace(input.Reason))
+            input = input with { Reason = "Approved for publication." };
+        if (rejection)
+        {
+            if (input.RejectionRule is null || !Reasons.Contains(input.RejectionRule))
+                return BadRequest("Choose a Community rule for this rejection.");
+            var notes = input.Reason?.Trim();
+            var reason = string.IsNullOrEmpty(notes) ? input.RejectionRule : $"{input.RejectionRule}: {notes}";
+            if (reason.Length > 1000) return BadRequest("Shorten the optional details.");
+            input = input with { Reason = reason };
+        }
+        if (string.IsNullOrWhiteSpace(input.Reason)) return BadRequest(DecisionError);
+        var reversible = approval && input.OfferUndo;
+        var detail = reversible ? JsonSerializer.Serialize(new { wasPublished = post.PublishedAtUtc.HasValue }) : null;
+        var (error, audit) = await RecordDecision("community.Post", post.Id, post.Status, adminId, input, ct, detail);
         if (error is not null) return error;
         if (input.Status != "Unchanged") post.Status = input.Status!;
         if (post.Status == "Published") post.PublishedAtUtc ??= Now;
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return reversible ? Ok(new { approvalId = audit!.Id }) : NoContent();
+    }
+
+    [HttpPost("moderation/posts/{id:guid}/undo-approval")]
+    public async Task<IActionResult> UndoPostApproval(Guid id, [FromBody] UndoApproval input, CancellationToken ct)
+    {
+        if (await AdminId(ct) is not { } adminId) return Forbid();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await LockActor(adminId, ct) is not { PlatformRole: "Admin", Status: "Active" }) return Forbid();
+        var post = await LockPost(id, ct);
+        if (post is null) return NotFound();
+        var latest = await db.Set<AuditEvent>().AsNoTracking()
+            .Where(row => row.ResourceKind == "community.Post" && row.ResourceId == post.Id)
+            .OrderByDescending(row => row.Id).FirstOrDefaultAsync(ct);
+        // The toast runs for three seconds. Allow time for the receipt and the Undo request to travel.
+        if (post.Status != "Published" || latest is not { Action: "Moderate", BeforeStatus: "Draft",
+                AfterStatus: "Published", DetailJson: { } detail } || latest.Id != input.ApprovalId ||
+            latest.ActorPersonId != adminId || Now > latest.AtUtc.AddSeconds(10))
+            return Conflict("This approval can no longer be undone.");
+        using var metadata = JsonDocument.Parse(detail);
+        if (metadata.RootElement.ValueKind != JsonValueKind.Object ||
+            !metadata.RootElement.TryGetProperty("wasPublished", out var wasPublished) ||
+            wasPublished.ValueKind is not (JsonValueKind.False or JsonValueKind.True))
+            return Conflict("This approval can no longer be undone.");
+
+        post.Status = "Draft";
+        if (!wasPublished.GetBoolean()) post.PublishedAtUtc = null;
+        Audit(adminId, "Admin", "community.Post", post.Id, "UndoApproval", "Published", "Draft",
+            "Approval undone. The post was returned to the review queue.");
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return NoContent();
@@ -154,12 +205,12 @@ public sealed partial class CommunityController
     public async Task<IActionResult> ModerateComment(long id, [FromBody] ModerationDecision input, CancellationToken ct)
     {
         if (await AdminId(ct) is not { } adminId) return Forbid();
-        if (!ValidDecision(input)) return BadRequest(DecisionError);
+        if (!ValidDecision(input) || string.IsNullOrWhiteSpace(input.Reason)) return BadRequest(DecisionError);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if ((await LockActor(adminId, ct)).PlatformRole != "Admin") return Forbid();
         var comment = await LockComment(id, ct);
         if (comment is null) return NotFound();
-        var error = await RecordDecision("community.Comment", comment.Id, comment.Status, adminId, input, ct);
+        var (error, _) = await RecordDecision("community.Comment", comment.Id, comment.Status, adminId, input, ct);
         if (error is not null) return error;
         if (input.Status != "Unchanged") comment.Status = input.Status!;
         await db.SaveChangesAsync(ct);
@@ -171,14 +222,14 @@ public sealed partial class CommunityController
 
     private static bool ValidDecision(ModerationDecision input) =>
         input.Status is "Published" or "Hidden" or "Removed" or "Unchanged" &&
-        !string.IsNullOrWhiteSpace(input.Reason) && input.Reason.Length <= 1000 &&
+        (input.Reason is null || input.Reason.Length <= 1000) &&
         (input.ExpectedRevision is null || input.ExpectedRevision.Length == 64);
 
     private static string Revision(Post post) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         JsonSerializer.Serialize(new { post.Status, post.TopicCode, post.Body }))));
 
-    private async Task<IActionResult?> RecordDecision(string kind, long id, string before, long adminId,
-        ModerationDecision input, CancellationToken ct)
+    private async Task<(IActionResult? Error, AuditEvent? Audit)> RecordDecision(string kind, long id, string before, long adminId,
+        ModerationDecision input, CancellationToken ct, string? detail = null)
     {
         var next = input.Status!;
         var allowed = next == "Unchanged" ? input.ReportId.HasValue : (before, next) switch
@@ -188,28 +239,27 @@ public sealed partial class CommunityController
             ("Hidden", "Published" or "Removed") => true,
             _ => false
         };
-        if (!allowed) return Conflict("This action is not available for the current state.");
+        if (!allowed) return (Conflict("This action is not available for the current state."), null);
         var reason = input.Reason!.Trim();
         if (input.ReportId is { } reportId)
         {
             var report = await db.Set<ContentReport>().SingleOrDefaultAsync(row => row.Id == reportId &&
                 row.Status != "Resolved" && (kind == "community.Post" ? row.PostId == id : row.CommentId == id), ct);
-            if (report is null) return Conflict("The report is no longer open for this content.");
+            if (report is null) return (Conflict("The report is no longer open for this content."), null);
             report.Status = "Resolved";
             report.Resolution = next switch { "Published" => "Restore", "Hidden" => "Hide", "Removed" => "Remove", _ => "Dismiss" };
             report.ResolutionReason = reason;
             report.ResolvedByPersonId = adminId;
             report.ResolvedAtUtc = Now;
         }
-        Audit(adminId, "Admin", kind, id, next == "Unchanged" ? "DismissReport" : "Moderate", before,
+        return (null, Audit(adminId, "Admin", kind, id, next == "Unchanged" ? "DismissReport" : "Moderate", before,
             next == "Unchanged" ? before : next, reason,
-            input.ReportId is { } target ? JsonSerializer.Serialize(new { reportId = target }) : null);
-        return null;
+            input.ReportId is { } target ? JsonSerializer.Serialize(new { reportId = target }) : detail));
     }
 
-    private void Audit(long actorId, string capacity, string kind, long id, string action, string? before,
+    private AuditEvent Audit(long actorId, string capacity, string kind, long id, string action, string? before,
         string? after, string? reason, string? detail = null) =>
         db.Set<AuditEvent>().Add(new AuditEvent { ActorPersonId = actorId, ActorCapacity = capacity, ResourceKind = kind,
             ResourceId = id, Action = action, BeforeStatus = before, AfterStatus = after, Reason = reason,
-            DetailJson = detail, AtUtc = Now, CreatedAtUtc = Now });
+            DetailJson = detail, AtUtc = Now, CreatedAtUtc = Now }).Entity;
 }

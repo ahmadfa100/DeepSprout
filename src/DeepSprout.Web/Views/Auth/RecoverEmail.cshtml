@@ -1,0 +1,36 @@
+@model string
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recover an unconfirmed account | DeepSprout</title>
+  <link rel="stylesheet" href="/src/pages/auth/login/login.css">
+  <link rel="stylesheet" href="/src/pages/auth/register/experience/experience.css">
+  <link rel="stylesheet" href="/src/pages/auth/shared/centered-auth.css">
+</head>
+<body class="living-register auth-centered">
+  <main class="auth-scene register-scene">
+    <section class="login-card register-card verify-card" aria-labelledby="recovery-title">
+      <h1 id="recovery-title">Recover an unconfirmed account</h1>
+      <p>Verify your email to set a new password. This signs out existing sessions.</p>
+      @if (Model is not null) { <p role="status">@Model</p> }
+      <form method="post" action="/account/recover-email/code">
+        @Html.AntiForgeryToken()
+        <div class="form-field"><label for="send-email">Email for your verification code</label><div class="input-wrap"><input id="send-email" name="Email" type="email" value="@ViewData["Email"]" maxlength="256" autocomplete="email" required></div></div>
+        <button class="login-submit" type="submit">Send verification code</button>
+      </form>
+      <form method="post" action="/account/recover-email">
+        @Html.AntiForgeryToken()
+        <div class="form-field"><label for="email">Account email</label><div class="input-wrap"><input id="email" name="Email" type="email" value="@ViewData["Email"]" maxlength="256" autocomplete="email" required></div></div>
+        <div class="form-field"><label for="code">Verification code</label><div class="input-wrap"><input id="code" name="Code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required></div></div>
+        <div class="form-field"><label for="password">New password</label><div class="input-wrap"><input id="password" name="Password" type="password" autocomplete="new-password" minlength="12" aria-describedby="password-help" required></div></div>
+        <p id="password-help" class="field-hint">Use at least 12 characters, with uppercase and lowercase letters and a number.</p>
+        <div class="form-field"><label for="confirm-password">Confirm new password</label><div class="input-wrap"><input id="confirm-password" name="ConfirmPassword" type="password" autocomplete="new-password" minlength="12" required></div></div>
+        <button class="login-submit" type="submit">Verify email and change password</button>
+      </form>
+      <a href="/src/pages/auth/login/login.html">Return to sign in</a>
+    </section>
+  </main>
+</body>
+</html>

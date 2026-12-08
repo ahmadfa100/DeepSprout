@@ -19,7 +19,7 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public sealed record SaveInput(InitiativeDraft Draft, int Stage, string? Version);
-    public sealed record ChangeInput(string? Version, string? Reason);
+    public sealed record ChangeInput(string? Version, string? Reason, bool CompletionConfirmed = false);
     public sealed record RevisionInput(InitiativeDraft Draft, string? Version, string? Reason);
     private sealed record InitiativeView
     {
@@ -28,6 +28,7 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         public InitiativeRevision? Revision { get; init; }
         public int Accepted { get; init; }
         public int Suspended { get; init; }
+        public int Offered { get; init; }
         public int Pending { get; init; }
         public int Queued { get; init; }
     }
@@ -45,7 +46,10 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
             Accepted = db.Set<InitiativeApplication>().Count(app => app.InitiativeId == initiative.Id && app.Status == "Accepted"),
             Suspended = db.Set<InitiativeApplication>().Count(app => app.InitiativeId == initiative.Id && app.Status == "Suspended"),
             Pending = db.Set<InitiativeApplication>().Count(app => app.InitiativeId == initiative.Id && app.Status == "Pending"),
-            Queued = db.Set<InitiativeApplication>().Count(app => app.InitiativeId == initiative.Id && app.Status == "Queued")
+            Queued = db.Set<InitiativeApplication>().Count(app => app.InitiativeId == initiative.Id && app.Status == "Queued"),
+            // A live seat offer holds its seat until it expires.
+            Offered = db.Set<InitiativeApplication>().Count(app => app.InitiativeId == initiative.Id && app.Status == "Offered" &&
+                app.OfferExpiresAtUtc > DateTime.UtcNow)
         };
 
     [HttpGet("owned")]
@@ -88,11 +92,21 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
             draft = await InitiativeBuilderSessions.Hydrate(db, draft, await BuilderSessions(row.Initiative.Id, ct), actor, ct);
         }
         var activities = revision.HasValue ? [] : await LinkedActivities(row, owner: true, ct);
-        var sessions = revision.HasValue ? [] : await InitiativeSessions.Rows(db).AsNoTracking()
-            .Where(session => session.InitiativeId == row.Initiative.Id).OrderBy(session => session.StartsAtUtc)
-            .Select(session => new SessionListItem(session.PublicId, session.Title, session.Status)).ToListAsync(ct);
+        var sessionItems = new List<SessionListItem>();
+        if (!revision.HasValue)
+        {
+            var sessions = await InitiativeSessions.Rows(db).AsNoTracking()
+                .Where(session => session.InitiativeId == row.Initiative.Id).OrderBy(session => session.StartsAtUtc)
+                .Select(session => new { session.PublicId, session.Title, session.Status, session.Mode, session.StartsAtUtc,
+                    session.EndsAtUtc, session.TimeZoneId, session.Venue, Pending = session.DraftScheduleJson != null })
+                .ToListAsync(ct);
+            // A draft whose schedule is still being planned has no real start time yet.
+            sessionItems = sessions.Select(session => new SessionListItem(session.PublicId, session.Title, session.Status,
+                session.Mode, session.Pending ? null : InitiativeWork.Utc(session.StartsAtUtc),
+                session.Pending ? null : InitiativeWork.Utc(session.EndsAtUtc), session.TimeZoneId, session.Venue)).ToList();
+        }
         var team = revision.HasValue ? [] : await SessionTeam.Options(db, row.Initiative.Id, actor, PersonalRecords.Now(clock), ct);
-        return Ok(new { initiative = OwnerView(row, draft), history, versions, activities, sessions, team });
+        return Ok(new { initiative = OwnerView(row, draft), history, versions, activities, sessions = sessionItems, team });
     }
 
     [HttpPut("owned/{id:guid}/draft")]
@@ -186,9 +200,18 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         {
             return BadRequest("The selected dates cannot be represented in this time zone.");
         }
+        if (ends <= now) return BadRequest("The Initiative end date has passed. Choose current dates before publishing.");
+        if (!revising && closes is { } closing && closing <= now)
+            return BadRequest("The application window has already closed. Choose a current application window before publishing.");
         var mode = InitiativeSessions.Mode(draft.DeliveryMode)!;
         var existingSessions = await InitiativeSessions.Rows(db).Where(session => session.InitiativeId == row.Id &&
             session.Status != "Cancelled").ToListAsync(ct);
+        // In-person participation needs a place: the Initiative venue, an in-person session card venue, or a
+        // saved in-person or hybrid session with its venue.
+        if (mode != "Online" && string.IsNullOrWhiteSpace(draft.Venue) &&
+            draft.Components?.Any(item => item is { Type: "Session" } && item.Format is not "Online" && !string.IsNullOrWhiteSpace(item.Venue)) != true &&
+            !existingSessions.Any(session => session.Mode != "Online" && !string.IsNullOrWhiteSpace(session.Venue)))
+            return BadRequest("Enter the venue for in-person participation, or add an in-person session with its venue.");
         if (existingSessions.Any(session => !InitiativeSessions.FitsInitiative(mode, session.Mode)))
             return Conflict("Existing sessions are incompatible with the proposed Initiative Delivery Mode. Review them in Sessions & Workshops.");
         if (revising && existingSessions.Any(session => session.DraftScheduleJson == null &&
@@ -204,11 +227,10 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
                 opens != current.ApplicationOpensAtUtc || closes != current.ApplicationClosesAtUtc ||
                 draft.Capacity != current.Capacity || draft.Policies!.Waitlist != current.WaitlistEnabled ||
                 draft.MinAge != currentDraft.MinAge || draft.MaxAge != currentDraft.MaxAge ||
-                !SameText(draft.Audience, currentDraft.Audience) || !SameText(draft.Consent, currentDraft.Consent) ||
-                !SameText(draft.Requirements, currentDraft.Requirements) || !SameText(draft.Country, currentDraft.Country) ||
+                !SameText(draft.Audience, currentDraft.Audience) || !SameText(draft.Country, currentDraft.Country) ||
                 !SameText(draft.CountryOther, currentDraft.CountryOther) ||
                 !SameText(draft.Policies.Completion, currentDraft.Policies?.Completion))
-                return Conflict("The existing admissions require their current dates, eligibility, capacity and completion terms.");
+                return Conflict("The existing admissions require their current dates, eligibility, capacity and completion terms. Consent and requirement text can be updated; existing applications keep the revision they accepted.");
         }
         var team = new List<InitiativeBuilderSessions.TeamChange>();
         var publications = new List<Session>();
@@ -283,7 +305,7 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         var owned = await LockOwned(id, actor, ct);
         if (owned is null) return NotFound();
         var row = owned.Initiative;
-        if (row.Status == status && (status is "Published" or "RegistrationClosed" or "Archived" ||
+        if (row.Status == status && (status is "Published" or "RegistrationClosed" or "Archived" or "Completed" ||
             status == "Cancelled" && row.CancellationReason == reason))
             return Ok(OwnerView(owned));
         if (Version(row) != input.Version) return Conflict("This Initiative changed. Reopen it before trying again.");
@@ -292,24 +314,31 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
             "RegistrationClosed" => row.Status == "Published",
             "Published" => row.Status == "RegistrationClosed",
             "Cancelled" => row.Status is "Draft" or "Published" or "RegistrationClosed",
+            "Completed" => row.Status is "Published" or "RegistrationClosed",
             "Archived" => row.Status is "Draft" or "Published" or "Completed" or "Cancelled",
             _ => false
         };
         if (!allowed) return Conflict("That status change is unavailable.");
-        if (status is "Archived" or "Cancelled" && await HasActiveParticipants(row.Id, ct))
-            return Conflict("Initiatives with active participation require the participation workflow.");
         var now = PersonalRecords.Now(clock);
+        if (status == "Completed" && (owned.Revision is null || owned.Revision.EndsAtUtc > now))
+            return Conflict("An Initiative can be completed after its end date.");
+        if (status == "Completed" && !input.CompletionConfirmed)
+            return BadRequest("Review the published completion criteria and confirm they were met.");
+        if (status == "Archived" && row.Status is "Draft" or "Published" && await HasActiveParticipants(row.Id, ct))
+            return Conflict("Complete or cancel the Initiative before archiving it.");
         var before = row.Status;
         row.Status = status;
         if (status == "Cancelled")
         {
             row.CancelledAtUtc = now;
             row.CancellationReason = reason;
-            foreach (var session in await InitiativeSessions.Rows(db).Where(item => item.InitiativeId == row.Id &&
-                item.Status == "Published" && item.EndsAtUtc > now && item.HostPersonId != null).ToListAsync(ct))
-                SessionTeam.Notify(db, session, "SessionHostCancelled", now);
+            await CancelUpcomingSessions(row.Id, actor, reason!, now, ct);
         }
-        AddAudit(row, actor, status == "Published" ? "RegistrationReopened" : status, before, reason, now);
+        if (status == "Completed") row.CompletedAtUtc = now;
+        if (status is "Cancelled" or "Completed")
+            await EndParticipation(row.Id, actor, status, now, ct);
+        AddAudit(row, actor, status == "Published" ? "RegistrationReopened" : status, before,
+            status == "Completed" ? $"Representative confirmed the completion criteria in revision {owned.Revision!.RevisionNo}." : reason, now);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Ok(OwnerView(owned));
@@ -348,6 +377,57 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         (row.Initiative.Status == "Published" || row.Initiative.Status == "RegistrationClosed") &&
         row.Revision != null && row.Revision.EndsAtUtc > now);
 
+    // Ends every live application when the Initiative completes or is cancelled. Admitted participants keep their
+    // history (submissions, attendance, reports, Garden contributions); only the live access ends.
+    private async Task EndParticipation(long initiativeId, long actor, string outcome, DateTime now, CancellationToken ct)
+    {
+        var live = await db.Set<InitiativeApplication>().Where(app => app.InitiativeId == initiativeId &&
+            (app.Status == "Pending" || app.Status == "Queued" || app.Status == "Offered" ||
+             app.Status == "Accepted" || app.Status == "Suspended")).ToListAsync(ct);
+        foreach (var application in live)
+        {
+            var before = application.Status;
+            application.Status = outcome == "Completed" && before is "Accepted" or "Suspended" ? "Completed" : "Cancelled";
+            application.EndedAtUtc ??= now;
+            application.EndReason ??= outcome == "Completed" ? "Initiative completed" : "Initiative cancelled";
+            await InitiativeGroupRecords.EndForAdmission(db, application, actor, "Representative", now, ct);
+            db.Add(new AuditEvent { ActorPersonId = actor, ActorCapacity = "Representative", ResourceKind = InitiativeSeats.Resource,
+                ResourceId = application.Id, Action = "Initiative" + outcome, BeforeStatus = before, AfterStatus = application.Status,
+                Reason = application.EndReason, AtUtc = now, CreatedAtUtc = now });
+            InAppNotifications.Add(db, application.PersonId, InitiativeSeats.Resource, application.Id,
+                "initiative.application.decision", now, status: application.Status);
+        }
+    }
+
+    private async Task CancelUpcomingSessions(long initiativeId, long actor, string reason, DateTime now, CancellationToken ct)
+    {
+        var sessions = await InitiativeSessions.Rows(db).Where(item => item.InitiativeId == initiativeId &&
+            (item.Status == "Draft" || item.Status == "Published" && item.StartsAtUtc > now)).ToListAsync(ct);
+        foreach (var session in sessions)
+        {
+            var priorStatus = session.Status;
+            if (priorStatus == "Published") SessionTeam.Notify(db, session, "SessionHostCancelled", now);
+            var registrations = await db.Set<SessionRegistration>().Where(item => item.SessionId == session.Id &&
+                (item.Status == "Pending" || item.Status == "Confirmed")).ToListAsync(ct);
+            foreach (var registration in registrations)
+            {
+                var priorRegistration = registration.Status;
+                registration.Status = "Cancelled";
+                registration.CancelledAtUtc = now;
+                registration.CredentialHash = null;
+                InitiativeWork.Audit(db, InitiativeSessions.RegistrationResource, registration.Id, actor, "Representative",
+                    "SessionRegistrationCancelled", priorRegistration, registration.Status, reason, now);
+                InAppNotifications.Add(db, registration.PersonId, InitiativeSessions.SessionResource, session.Id, "SessionCancelled", now);
+            }
+            session.Status = "Cancelled";
+            session.CancelReason = reason;
+            session.CancelledAtUtc = now;
+            InitiativeWork.Audit(db, InitiativeSessions.SessionResource, session.Id, actor, "Representative",
+                "SessionCancelled", priorStatus, session.Status, reason, now);
+            await OperationalNotifications.ObsoleteSessionSchedule(db, session.Id, ct);
+        }
+    }
+
     private Task<bool> HasActiveParticipants(long id, CancellationToken ct) => db.Set<InitiativeApplication>().AnyAsync(app =>
         app.InitiativeId == id && (app.Status == "Pending" || app.Status == "Queued" ||
             app.Status == "Offered" || app.Status == "Accepted" || app.Status == "Suspended"), ct);
@@ -379,7 +459,8 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
             .ToDictionaryAsync(session => session.PublicId, ct);
 
     private sealed record LinkedActivity(Guid Id, string Title, string Status);
-    private sealed record SessionListItem(Guid Id, string Title, string Status);
+    private sealed record SessionListItem(Guid Id, string Title, string Status, string Mode, DateTime? StartsAtUtc,
+        DateTime? EndsAtUtc, string TimeZoneId, string? Venue);
 
     private Task<List<LinkedActivity>> LinkedActivities(InitiativeView row, bool owner, CancellationToken ct) =>
         (from activity in db.Set<Experience>().AsNoTracking()
@@ -422,7 +503,7 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
             id = row.Initiative.PublicId, institutionId = row.Owner.PublicId, organizer = row.Owner.Name,
             city = revision.CoverageCode, row.Initiative.Status, revision.RevisionNo,
             revision.Title, revision.Summary, topic = revision.TopicCode, revision.ParticipationMode,
-            revision.Capacity, seatsLeft = historical ? (int?)null : Math.Max(0, revision.Capacity - row.Accepted - row.Suspended),
+            revision.Capacity, seatsLeft = historical ? (int?)null : Math.Max(0, revision.Capacity - row.Accepted - row.Suspended - row.Offered),
             revision.WaitlistEnabled, applicationFormAvailable = revision.RegistrationFormVersionId == null &&
                 !string.IsNullOrWhiteSpace(draft?.Consent),
             audience = revision.AudienceCode, timezone = revision.TimeZoneId,

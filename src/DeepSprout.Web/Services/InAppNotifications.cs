@@ -99,6 +99,11 @@ internal static class InAppNotifications
                     "Accepted" => "Your application was accepted.", "Queued" => "Your application moved to the waiting list.",
                     "Rejected" => "Your application was declined.", "Suspended" => "Your Initiative participation was suspended.",
                     "Removed" => "Your Initiative participation ended.", "Blocked" => "This Initiative restricted your application access.",
+                    "Offered" => "A student seat is available for you. Accept or decline it before the offer expires.",
+                    "OfferExpired" => "Your seat offer expired.", "Completed" => "The Initiative is complete. Your participation history is kept.",
+                    "OfferDeclined" => "You declined the seat offer.", "Withdrawn" => "You withdrew your Initiative application.",
+                    "Cancelled" => "The Initiative was cancelled. Your participation history is kept.",
+                    "BlockLifted" => "The Initiative lifted its restriction. You can apply again.",
                     _ => "Your application status changed."
                 };
         }

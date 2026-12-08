@@ -40,10 +40,17 @@ public sealed class VerificationEmail(IConfiguration configuration, IWebHostEnvi
 
     internal string? WorkflowLink(string path) => PublicOrigin() is { } origin ? new Uri(origin, path).AbsoluteUri : null;
 
+    internal enum Outcome { Sent, Transient, Permanent }
+
     public async Task<bool> SendAsync(string recipient, string subject, string body, CancellationToken ct,
+        Guid? eventId = null, string? html = null) =>
+        await Deliver(recipient, subject, body, ct, eventId, html) == Outcome.Sent;
+
+    // A 5xx SMTP reply (for example an unknown mailbox) will not succeed on retry, so queued senders stop.
+    internal async Task<Outcome> Deliver(string recipient, string subject, string body, CancellationToken ct,
         Guid? eventId = null, string? html = null)
     {
-        if (!IsConfigured) return false;
+        if (!IsConfigured) return Outcome.Transient;
         using var message = new MimeMessage();
         message.From.Add(new MailboxAddress(Setting("SenderName") ?? "DeepSprout", MailboxAddress.Parse(Setting("SenderEmail")!).Address));
         message.To.Add(new MailboxAddress("", recipient));
@@ -68,7 +75,12 @@ public sealed class VerificationEmail(IConfiguration configuration, IWebHostEnvi
             if (!string.IsNullOrWhiteSpace(username))
                 await client.AuthenticateAsync(username, Setting("Password")!, deadline.Token);
             await client.SendAsync(FormatOptions.Default, new MailKit.SendRequest(message), deadline.Token);
-            return true;
+            return Outcome.Sent;
+        }
+        catch (SmtpCommandException ex) when ((int)ex.StatusCode >= 500)
+        {
+            logger.LogWarning("SMTP delivery permanently refused: {Status}", (int)ex.StatusCode);
+            return Outcome.Permanent;
         }
         catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or
             System.Security.Authentication.AuthenticationException or MailKit.Security.AuthenticationException or
@@ -77,7 +89,7 @@ public sealed class VerificationEmail(IConfiguration configuration, IWebHostEnvi
         {
             // Provider diagnostics can include addresses or message contents, so only the failure type is logged.
             logger.LogWarning("SMTP delivery failed: {FailureType}", ex.GetType().Name);
-            return false;
+            return Outcome.Transient;
         }
     }
 }

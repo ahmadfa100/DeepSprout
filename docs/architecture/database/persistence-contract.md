@@ -77,7 +77,7 @@ A listed table is the approved mapping. “Fits” identifies a browser-local wo
 {
   "change": "reduce-scrolling | intentional-phone | offline-time | focus-objective",
   "apps": ["instagram", "tiktok", "youtube", "facebook", "other"],
-  "dailyScroll": "under-60 | 60-120 | 120-240 | over-240 | unsure",
+  "dailyScroll": "60-120 | 120-240 | 240-360 | over-360 | unsure (historical: under-60, over-240)",
   "moments": "before-bed | morning | study-work | bored | unsure",
   "makeTimeFor": ["walking-sports", "reading-learning", "drawing-creativity", "friends-family", "hobbies", "other"],
   "dailyMinutes": "5 | 10 | 15 | 20"

@@ -146,7 +146,7 @@
 .partner-timeline span { color:var(--reg-muted); font-size:13.5px; }
 
 @media (max-width:880px) {
-  .partner-shell { grid-template-columns:1fr; }
+  .partner-shell { grid-template-columns:minmax(0,1fr); }
   .partner-aside { position:static; }
   .partner-aside .partner-lede { margin-bottom:20px; }
   .partner-aside .partner-steps { grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; }
@@ -155,7 +155,7 @@
   .partner-note { display:none; }
 }
 @media (max-width:560px) {
-  .partner-grid, .partner-review dl { grid-template-columns:1fr; }
+  .partner-grid, .partner-review dl { grid-template-columns:minmax(0,1fr); }
   .partner-review dl > div:nth-child(odd) { border-right:0; }
   .partner-panel { border-radius:20px; padding:22px 18px; }
   .partner-account-name { display:none; }
@@ -163,3 +163,26 @@
   .partner-step-label { font-size:10.5px; }
 }
 @media (prefers-reduced-motion:reduce) { .partner-spinner { animation-duration:2.4s; } }
+
+/* Governorate note and the optional Institution cover image (Step 3). */
+.partner-field-note { color:var(--reg-muted); font-size:12.5px; font-weight:500; }
+.partner-cover { margin-top:22px; }
+.partner-cover-title { margin:0 0 8px; color:var(--reg-ink); font-size:13.5px; font-weight:600; }
+.partner-cover-title em { margin-left:4px; color:var(--reg-muted); font-style:normal; font-weight:500; }
+.partner-cover-drop { position:relative; display:grid; place-items:center; box-sizing:border-box; width:100%; min-width:0; aspect-ratio:16/6; min-height:150px; overflow:hidden; border:1.5px dashed #c5d6cd; border-radius:18px; background:#fcfdfb; text-align:center; cursor:pointer; transition:border-color .2s, background .2s; }
+.partner-cover-drop:hover, .partner-cover-drop:focus-within { border-color:var(--reg-accent); background:#f5faf7; }
+.partner-cover-drop:focus-within { box-shadow:0 0 0 4px rgba(33,112,92,.13); }
+.partner-cover-drop.has-file { border-style:solid; border-color:var(--reg-accent); }
+.partner-cover-drop.has-error { border-color:#ad5550; background:#fdf6f5; }
+.partner-cover-drop input { position:absolute; inset:0; z-index:2; opacity:0; cursor:pointer; }
+.partner-cover-preview { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.partner-cover-empty { display:grid; justify-items:center; gap:6px; padding:18px; }
+.partner-cover-empty strong { font-size:15px; }
+.partner-cover-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:10px; }
+.partner-cover-name { min-width:0; overflow:hidden; color:var(--reg-text); font-size:13.5px; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+.partner-cover-remove { flex:none; padding:6px 2px; border:0; background:none; color:#a3312b; font:700 13.5px 'DM Sans',sans-serif; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+.partner-cover-remove:focus-visible { outline:3px solid #168557; outline-offset:2px; border-radius:6px; }
+.partner-cover-status { margin:10px 0 0; }
+.partner-cover-status.is-error { color:#a3312b; }
+.partner-cover-help { margin:8px 0 0; color:var(--reg-muted); font-size:12.5px; }
+.partner-review-cover { display:block; width:100%; max-width:260px; aspect-ratio:16/9; margin-top:6px; border-radius:10px; object-fit:cover; }

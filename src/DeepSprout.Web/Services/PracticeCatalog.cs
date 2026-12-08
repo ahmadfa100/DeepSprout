@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DeepSprout.Web.Services;
 
-public sealed class PracticeCatalog(DeepSproutV5DbContext db, IWebHostEnvironment environment)
+public sealed class PracticeCatalog(DeepSproutV5DbContext db)
 {
     internal const string Reward = "PracticeScoredReward";
     internal const string Cooldown = "PracticeScoredCooldown";
@@ -20,7 +20,7 @@ public sealed class PracticeCatalog(DeepSproutV5DbContext db, IWebHostEnvironmen
 
     internal async Task<PracticeExercise[]> Published(CancellationToken ct, bool includeUnavailable = false)
     {
-        using var stream = environment.WebRootFileProvider.GetFileInfo("src/data/practices.json").CreateReadStream();
+        using var stream = OpenCatalog();
         using var catalog = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
         var unavailable = includeUnavailable ? [] : await db.Set<PracticeDefinition>().Where(item => item.Status != "Published")
             .Select(item => item.Code).ToListAsync(ct);
@@ -29,6 +29,26 @@ public sealed class PracticeCatalog(DeepSproutV5DbContext db, IWebHostEnvironmen
             .Select(PracticeExercise.Read).OfType<PracticeExercise>()
             .Where(item => !unavailable.Contains(item.Code, StringComparer.OrdinalIgnoreCase)).ToArray();
     }
+
+    // The browser copy of the catalog: every question keeps its prompt and options, but answer keys,
+    // explanations and sources stay on the server.
+    internal static string PublicCatalogJson()
+    {
+        using var stream = OpenCatalog();
+        var catalog = System.Text.Json.Nodes.JsonNode.Parse(stream)!;
+        foreach (var definition in catalog["definitions"]!.AsArray())
+            foreach (var question in definition?["questions"]?.AsArray() ?? [])
+            {
+                var item = question!.AsObject();
+                item.Remove("answer");
+                item.Remove("explanation");
+                item.Remove("sources");
+            }
+        return catalog.ToJsonString();
+    }
+
+    private static Stream OpenCatalog() => typeof(PracticeCatalog).Assembly.GetManifestResourceStream("DeepSprout.PracticeCatalog.json")
+        ?? throw new InvalidOperationException("The server practice catalog is missing.");
 
     internal Task LockCatalog(CancellationToken ct) => db.Database.ExecuteSqlRawAsync(
         "DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = N'DeepSprout.RecoveryPracticeCatalog', " +

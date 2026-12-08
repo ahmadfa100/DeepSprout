@@ -32,14 +32,15 @@
     </header>
 
     <!-- 2 · The scene -->
-    <section class="garden-scene" aria-label="Your garden">
-      <canvas id="garden-canvas" role="img" aria-label="Your garden is loading"></canvas>
-      <!-- One transparent button over each tree: focusable, with a tooltip on hover, focus or tap. -->
-      <div class="garden-trees" id="garden-trees" role="group" aria-label="Trees in your garden" hidden></div>
-      <div class="garden-tip" id="garden-tip" aria-hidden="true" hidden></div>
-      <button type="button" class="garden-replay" id="garden-replay" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5"/></svg>Replay entrance
-      </button>
+    <section class="garden-explorer" aria-label="Your garden">
+      <div class="garden-scene">
+        <canvas id="garden-canvas" role="img" aria-label="Your garden is loading"></canvas>
+        <div class="garden-trees" id="garden-trees" role="group" aria-label="Trees and decorations" hidden></div>
+        <button type="button" class="garden-replay" id="garden-replay" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5"/></svg>Replay entrance
+        </button>
+      </div>
+      <div class="garden-tip" id="garden-tip" role="tooltip" hidden></div>
     </section>
     <p class="garden-hint" id="garden-hint"></p>
 

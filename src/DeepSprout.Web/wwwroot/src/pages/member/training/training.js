@@ -155,8 +155,6 @@ let selectedType='depth', preferredDefinition=null, run=null;
 let pendingAnswers = Promise.resolve();
 let startingPractice = false;
 const fail=error=>{feedback.textContent=error.message;feedback.setAttribute('role','alert');};
-const safely=fn=>{try{fn();}catch(error){fail(error);}};
-const latestRun=()=>account.practiceHistory().find(r=>r.id===run?.id);
 const responses=()=>({answers:[...player.querySelectorAll('fieldset')].map(f=>Number(f.querySelector('input:checked')?.value??-1))});
 
 function serverRun(state, previous = {}) {
@@ -193,35 +191,28 @@ function chooseContent(focus = false) {
   run = null;
   feedback.textContent = '';
   byId('session-title').textContent = familyTitle(selectedType);
+  if (!account.serverAuthenticated()) {
+    byId('session-description').textContent = 'Scored practice requires a signed-in Individual account.';
+    player.innerHTML = renderPracticeGuide(selectedType) + '<p><a href="/src/pages/auth/login/login.html">Sign in to practise</a></p>';
+    return;
+  }
   byId('session-description').textContent = 'Choose an example at your current level.';
   sessionDialog.dataset.family = selectedType;
   const level = account.training().find(t => t.id === selectedType)?.level;
   const defs = account.practiceDefinitions(selectedType).filter(d => d.level === level || d.access.core);
   const preferred = preferredDefinition || defs.find(definition => definition.access.core)?.id;
   if (preferred) defs.sort((a,b) => Number(b.id === preferred) - Number(a.id === preferred));
-  const saved = account.serverAuthenticated();
   const requestedAction = preferredDefinition && defs.find(item => item.id === preferredDefinition)?.access.core;
   const draft = account.practiceHistory().find(item => ['Started','Paused'].includes(item.status) &&
-    (!saved || item.server && item.activityType === selectedType && item.on === account.todayKey &&
-      (!requestedAction || item.scheduledActionId === requestedAction)));
-  const canResume = draft && !!SESSION_BY_TYPE[draft.activityType];
-  const resume = () => {
-    if (saved) return startSavedPractice(() => account.serverPractice(draft.attemptId,'resume'), draft,
-      player.querySelector('[data-resume],#resume-practice'));
-    safely(() => {
-      run = draft;
-      selectedType = run.activityType;
-      preferredDefinition = null;
-      if (interactive.types[run.activityType] && run.status === 'Paused') account.progressPractice(run.id, 'resume');
-      renderPlayer();
-    });
-  };
+    item.server && item.activityType === selectedType && item.on === account.todayKey &&
+    (!requestedAction || item.scheduledActionId === requestedAction));
+  const canResume = Boolean(draft);
+  const resume = () => startSavedPractice(() => account.serverPractice(draft.attemptId,'resume'), draft,
+    player.querySelector('[data-resume],#resume-practice'));
   const interrupt = async () => {
     try {
-      if (saved) {
-        await account.serverPractice(draft.attemptId,'interrupt');
-        account = await Account.load(true);
-      } else account.progressPractice(draft.id, 'interrupt');
+      await account.serverPractice(draft.attemptId,'interrupt');
+      account = await Account.load(true);
       chooseContent(true);
       feedback.textContent = 'Attempt ended. You can see the saved responses in History.';
       refreshPracticePage();
@@ -229,17 +220,10 @@ function chooseContent(focus = false) {
   };
   const requests = new Map();
   const start = (id, mode = 'standard') => {
-    if (saved) {
-      const listing = defs.find(item => item.id === id), key = id + ':' + mode;
-      if (!requests.has(key)) requests.set(key, crypto.randomUUID());
-      return startSavedPractice(() => account.startServerPractice(listing,mode,requests.get(key)), {},
-        [...player.querySelectorAll('[data-definition],#begin-practice')].find(button => !button.dataset.definition || button.dataset.definition === id));
-    }
-    safely(() => {
-      run = account.beginPractice(id, { mode });
-      renderPlayer();
-      renderPracticeSummary();
-    });
+    const listing = defs.find(item => item.id === id), key = id + ':' + mode;
+    if (!requests.has(key)) requests.set(key, crypto.randomUUID());
+    return startSavedPractice(() => account.startServerPractice(listing,mode,requests.get(key)), {},
+      [...player.querySelectorAll('[data-definition],#begin-practice')].find(button => !button.dataset.definition || button.dataset.definition === id));
   };
   if (interactive.types[selectedType]) {
     interactive.intro({ root: player, type: selectedType, level, definitions: defs, draft, draftName: draft && familyTitle(draft.activityType), canResume, start, resume, interrupt, focus });
@@ -251,7 +235,7 @@ function chooseContent(focus = false) {
     const d = defs.find(d => d.id === select.value);
     byId('practice-preview').innerHTML = d ? '<p>' + esc(d.instructions) + '</p><p class="practice-meta">About ' + d.estimatedMinutes + ' min ? <span class="ph-ref">' + esc(d.contentVersion) + '</span></p>' + (selectedType === 'listening' ? '<label>Access mode<select id="practice-mode"><option value="standard">Audio playback + recall</option><option value="transcript">Accessible transcript recall ? changed conditions</option></select></label>' : '') + '<p>' + esc(d.access.reason) + '</p><button type="button" id="begin-practice" ' + (!d.access.allowed || draft ? 'disabled' : '') + '>Start this example</button>' : '<p>Activate your personal plan to initialize Level 1, then return here.</p>';
     const button = byId('begin-practice');
-    if (d?.access.core && button && saved) {
+    if (d?.access.core && button) {
       button.disabled = !d.access.allowed;
       button.textContent = draft?.scheduledActionId === d.access.core ? 'Resume scheduled practice' : 'Open scheduled practice';
       if (draft?.scheduledActionId === d.access.core) {
@@ -373,7 +357,6 @@ function bindServerAnswers() {
 
 function renderPlayer() {
   player.onchange = player.onclick = null;
-  run = run.attemptId ? run : latestRun() || run;
   feedback.textContent = '';
   const d = run.definitionSnapshot, r = run.responses || {};
   byId('session-title').textContent = familyTitle(run.activityType);
@@ -385,19 +368,14 @@ function renderPlayer() {
     interactive.play({
       root: player, attempt: run,
       progress(action, details) {
-        if (active.attemptId) {
-          pendingAnswers = account.serverPractice(active.attemptId,action,details,true).then(state => {
-            const saved = serverRun(state, active);
-            if (run?.attemptId === active.attemptId) run = saved;
-            return saved;
-          });
-          return pendingAnswers;
-        }
-        account.progressPractice(run.id, action, details);
-        return latestRun();
+        pendingAnswers = account.serverPractice(active.attemptId,action,details,true).then(state => {
+          const saved = serverRun(state, active);
+          if (run?.attemptId === active.attemptId) run = saved;
+          return saved;
+        });
+        return pendingAnswers;
       },
       async submit(current) {
-        if (!active.attemptId) return account.submitPractice(run.id);
         const request = account.serverPractice(active.attemptId,'submit',{answers:current.responses.answers});
         pendingAnswers = request;
         const state = await request;
@@ -415,31 +393,7 @@ function renderPlayer() {
   const passage = '<article class="practice-passage" tabindex="0"><h3>' + esc(d.title) + '</h3><p>' + esc(d.content) + '</p></article>';
   const body = d.practiceType === 'depth' ? passage : run.mode === 'transcript' ? '<p><strong>Accessible transcript mode. Changed measurement conditions; this is not verified audio recall.</strong></p>' + passage : '<p>One playback, no seeking or replay. Audio may be paused.</p><audio id="practice-audio" controls preload="metadata" src="../../../../' + esc(d.audio) + '"></audio><p id="audio-status">' + (run.audioComplete ? 'Original playback completed.' : 'Listen from start to finish before submitting.') + '</p><button type="button" id="audio-retry">Interrupt and retry audio</button>';
   player.innerHTML = '<p class="practice-meta">' + esc(d.title) + ' ? Level ' + run.level + ' ? ' + esc(run.status) + '</p>' + renderPracticeHint(run.activityType) + '<p>' + esc(d.instructions) + '</p>' + body + '<form id="practice-answers">' + d.questions.map((q,i) => '<fieldset><legend>' + (i+1) + '. ' + esc(q.prompt) + '</legend>' + q.options.map((option,j) => '<label class="practice-option"><input type="radio" name="answer-' + i + '" value="' + j + '" ' + (r.answers?.[i] === j ? 'checked' : '') + ' required>' + esc(option) + '</label>').join('') + '</fieldset>').join('') + '</form><div class="practice-actions"><button type="button" id="save-practice">Save draft</button><button type="button" id="complete-session">Submit evidence</button><button type="button" id="end-practice">Interrupt attempt</button></div>';
-  if (run.attemptId) {
-    bindServerAnswers();
-    return;
-  }
-  const save = message => safely(() => { account.progressPractice(run.id, 'save', { responses: responses() }); feedback.textContent = message; });
-  player.onchange = () => save('Draft saved to your personal journal.');
-  byId('save-practice').onclick = () => save('Draft saved.');
-  byId('complete-session').onclick = () => safely(() => {
-    const result = account.submitPractice(run.id, responses());
-    showPracticeResult(result);
-    refreshPracticePage();
-  });
-  byId('end-practice').onclick = () => safely(() => { account.progressPractice(run.id, 'interrupt'); chooseContent(); renderPracticeSummary(); });
- const audio=byId('practice-audio');
- if(audio){
-  let starting=false;
-  audio.addEventListener('ratechange',()=>{if(audio.playbackRate!==1){audio.playbackRate=1;feedback.textContent='Original playback speed is required for this attempt.';}});
-  audio.addEventListener('play',()=>safely(()=>{const r=latestRun();if(r.audioComplete){audio.pause();throw new Error('Playback is complete. For another listen, start a separate retry.');}if(!r.audioStarted)account.progressPractice(r.id,'audio-start');starting=true;}));
-  audio.addEventListener('seeking',()=>{const r=latestRun();if(Math.abs(audio.currentTime-r.audioSeconds)>1){audio.pause();audio.currentTime=r.audioSeconds;feedback.textContent='Seeking is disabled for this recall attempt.';}});
-  audio.addEventListener('timeupdate',()=>{if(!starting)return;safely(()=>{account.progressPractice(run.id,'audio-progress',{seconds:audio.currentTime});});});
-  audio.addEventListener('ended',()=>safely(()=>{account.progressPractice(run.id,'audio-end',{duration:audio.duration});if(latestRun().audioComplete)byId('audio-status').textContent='Original playback completed. Answer the recall questions.';}));
-  audio.addEventListener('error',()=>{feedback.textContent='Audio could not load. Retry the asset or choose a separate transcript attempt; no verified audio result will be invented.';});
-  if(run.audioStarted&&!run.audioComplete){account.progressPractice(run.id,'interrupt',{reason:'Audio player was reloaded; partial playbacks are not combined.'});audio.controls=false;feedback.textContent='Interrupted audio requires a separate retry. Original progress is preserved.';byId('complete-session').disabled=true;}
-  byId('audio-retry').onclick=()=>safely(()=>{if(['Started','Paused'].includes(latestRun().status))account.progressPractice(run.id,'interrupt');chooseContent();renderPracticeSummary();});
- }
+  bindServerAnswers();
 }
 function openSession(key, preferred = null) {
   if (!account) return;
@@ -461,13 +415,6 @@ function pauseLeaving(closing = false) {
     run = null;
     return pendingAnswers.catch(() => {}).then(() => account.serverPractice(id,'pause',undefined,true));
   }
-  const draft = run && latestRun();
-  if (draft?.status === 'Started') safely(() => {
-    if (draft.activityType === 'listening' && draft.audioStarted && !draft.audioComplete) {
-      account.progressPractice(draft.id, 'interrupt', { reason: 'Audio interrupted; separate retry required.' });
-    } else if (closing && interactive.types[draft.activityType]) account.progressPractice(draft.id, 'pause');
-  });
-  player.querySelector('audio')?.pause();
 }
 sessionClose.onclick = () => sessionDialog.close();
 sessionDialog.addEventListener('close', async () => {

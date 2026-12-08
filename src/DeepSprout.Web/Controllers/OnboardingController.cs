@@ -24,10 +24,16 @@ public sealed class OnboardingController(DeepSproutV5DbContext db, IAntiforgery 
     {
         [Change] = ["reduce-scrolling", "intentional-phone", "offline-time", "focus-objective"],
         ["apps"] = ["instagram", "tiktok", "youtube", "facebook", "other"],
-        ["dailyScroll"] = ["under-60", "60-120", "120-240", "over-240", "unsure"],
+        ["dailyScroll"] = ["60-120", "120-240", "240-360", "over-360", "unsure"],
         ["moments"] = ["before-bed", "morning", "study-work", "bored", "unsure"],
         ["makeTimeFor"] = ["walking-sports", "reading-learning", "drawing-creativity", "friends-family", "hobbies", "other"],
         [LastQuestion] = ["5", "10", "15", "20"]
+    };
+
+    // Answers no longer offered to new users. Saved answers keep them unchanged, but new saves cannot pick them.
+    private static readonly Dictionary<string, string[]> RetiredOptions = new()
+    {
+        ["dailyScroll"] = ["under-60", "over-240"]
     };
 
     [HttpGet]
@@ -67,7 +73,7 @@ public sealed class OnboardingController(DeepSproutV5DbContext db, IAntiforgery 
             var changed = !answers.TryGetValue(input.Question, out var previous) || !JsonElement.DeepEquals(previous, value);
             answers[input.Question] = value;
             if (input.Finish && !Options.Keys.All(question =>
-                    answers.TryGetValue(question, out var answer) && TryNormalize(question, answer, out _)))
+                    answers.TryGetValue(question, out var answer) && TryNormalize(question, answer, out _, allowRetired: true)))
                 return "Answer all six questions before finishing Quick Setup.";
 
             var beforeStage = profile.OnboardingStage;
@@ -159,16 +165,17 @@ public sealed class OnboardingController(DeepSproutV5DbContext db, IAntiforgery 
             return null;
         var answers = JsonSerializer.Deserialize<JsonElement>(profile.SetupAnswersJson);
         return answers.ValueKind == JsonValueKind.Object && Options.Keys.All(question =>
-            answers.TryGetProperty(question, out var value) && TryNormalize(question, value, out _))
+            answers.TryGetProperty(question, out var value) && TryNormalize(question, value, out _, allowRetired: true))
             ? answers : null;
     }
 
-    private static bool TryNormalize(string question, JsonElement answer, out JsonElement normalized)
+    private static bool TryNormalize(string question, JsonElement answer, out JsonElement normalized, bool allowRetired = false)
     {
         normalized = answer;
         if (string.IsNullOrEmpty(question) || !Options.TryGetValue(question, out var options)) return false;
         if (question is not ("apps" or "makeTimeFor"))
-            return answer.ValueKind == JsonValueKind.String && options.Contains(answer.GetString());
+            return answer.ValueKind == JsonValueKind.String && (options.Contains(answer.GetString()) ||
+                allowRetired && RetiredOptions.TryGetValue(question, out var retired) && retired.Contains(answer.GetString()));
         if (answer.ValueKind != JsonValueKind.Array || answer.GetArrayLength() == 0 ||
             answer.GetArrayLength() > options.Length) return false;
 

@@ -24,6 +24,14 @@
   let serverAccount = null;
   let noticeMode = 'loading', liveNotices;
 
+  // One shared dropdown for every member page (see src/shared/smart-select.js).
+  if (!document.querySelector('script[data-smart-select]')) {
+    const script = document.createElement('script');
+    script.src = `${root}src/shared/smart-select.js`;
+    script.dataset.smartSelect = '';
+    document.head.append(script);
+  }
+
   const headerMount = document.querySelector('[data-site-header]');
   if (headerMount) headerMount.outerHTML = `<header class="member-header" id="top">
     <div class="member-header-inner">

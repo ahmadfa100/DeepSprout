@@ -86,7 +86,15 @@ export async function load(route) {
     }
     if (route.area === 'organization') {
       const id = route.page === 'settings' ? route.id : route.query.get('institution');
-      if (!id) return {error:'Choose an Institution from Application status.'};
+      if (!id) {
+        // A Representative with exactly one verified Institution opens it directly.
+        const mine = await request('mine');
+        if (mine.length === 1) {
+          location.replace('#/organization/'+(route.page || 'dashboard')+'?institution='+encodeURIComponent(mine[0].id));
+          return {error:'Opening your Institution…'};
+        }
+        return {error:'Choose an Institution from Application status.'};
+      }
       const profile = await request('mine/'+encodeURIComponent(id));
       return route.page === 'settings' ? {profile} : await initiatives.load(route,profile);
     }
@@ -138,6 +146,7 @@ function renderReview(data,route) {
     `<p id="institution-approval-note">${e(data.approvalBlocked || 'Review the verification document and confirm the applicant’s authority before approving.')}</p>
     <div class="actions"><button type="button" class="button primary" data-action="application-decide" data-status="Approved"
       aria-describedby="institution-approval-note" ${data.approvalBlocked ? 'disabled' : ''}>Approve Institution</button>
+      ${entry.status === 'Submitted' ? u.button('Ask for more information','application-decide',{status:'MoreInfo'},'button quiet') : ''}
       ${u.button('Reject Application','application-decide',{status:'Rejected'},'button danger')}</div>`) : '';
   return `<article class="phase8-admin-review">
     <p class="breadcrumbs">${u.link('Institution requests',adminPath,'text-link')}</p>
@@ -302,14 +311,16 @@ export function action(action,target,ctx) {
   const approve = decision === 'Approved';
   const checks = approve ? '<label class="phase8-check"><input type="checkbox" name="institutionConfirmed" required> I verified that the Institution exists.</label>' +
     '<label class="phase8-check"><input type="checkbox" name="authorityConfirmed" required> I verified the applicant’s authority to represent it.</label>' : '';
+  const moreInfo = decision === 'MoreInfo';
   const body = approve ? '<p>Approval activates the applicant’s Institution Representative workspace.</p>'+checks
+    : moreInfo ? '<p>The applicant sees your question on their application and can update it and resubmit.</p>'+u.area('reason','What do you need from the applicant?','',true)
     : '<p>The applicant will receive your reason.</p>'+u.area('reason','Rejection reason','',true);
-  u.modal(approve ? 'Approve Institution' : 'Reject Application',body,
+  u.modal(approve ? 'Approve Institution' : moreInfo ? 'Request more information' : 'Reject Application',body,
     async (values,dialogForm)=>{
-      if (!approve && !values.reason?.trim()) throw new Error('Enter a rejection reason.');
+      if (!approve && !values.reason?.trim()) throw new Error(moreInfo ? 'Describe the information you need.' : 'Enter a rejection reason.');
       await sendReview(dialogForm,'Saving decision...',()=>
         request('verification/'+entry.id,'POST',{decision,reason:values.reason,version:entry.version,
           institutionConfirmed:Boolean(values.institutionConfirmed),authorityConfirmed:Boolean(values.authorityConfirmed)}));
       await ctx.render();
-    },approve ? 'Confirm approval' : 'Confirm rejection');
+    },approve ? 'Confirm approval' : moreInfo ? 'Send request' : 'Confirm rejection');
 }

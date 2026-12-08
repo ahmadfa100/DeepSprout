@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net.Mail;
 using System.Text.Json;
 using DeepSprout.Domain.V5;
@@ -16,17 +15,18 @@ namespace DeepSprout.Web.Controllers;
 [Authorize]
 [Route("api/institutions")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvider clock, InstitutionEvidence evidence,
-    InstitutionDocumentDrafts documents, InstitutionEvidenceRecovery recovery) : ControllerBase
+public sealed partial class InstitutionsController(DeepSproutV5DbContext db, TimeProvider clock, InstitutionEvidence evidence,
+    InstitutionDocumentDrafts documents, InstitutionEvidenceRecovery recovery, InstitutionCovers covers) : ControllerBase
 {
     private const int UploadRequestLimit = InstitutionEvidence.MaxBytes + 64 * 1024;
     private const string ValidateAgain = "Document validation expired or the document changed. Validate the document again before submitting.";
     private const string ValidationUnavailable = "We could not validate the document. Please try again or choose another file.";
     private const string NotVerified = "Confirm your account email before submitting an Institution application.";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private static readonly string[] Required = ["entityName", "institutionType", "sector", "country", "city",
+    // "city" holds the Institution's governorate; the country is always Jordan in the first release.
+    private static readonly string[] Required = ["entityName", "institutionType", "sector", "city",
         "officialEmail", "phone", "representative", "position"];
-    private static readonly string[] Optional = ["registrationNumber", "issuingAuthority", "response"];
+    private static readonly string[] Optional = ["registrationNumber", "issuingAuthority", "description", "website", "response"];
     private static readonly Dictionary<string, string> Types = new()
     {
         ["School"] = "School licence, registration, or proof from an educational authority.",
@@ -42,11 +42,6 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
     };
     private static readonly HashSet<string> Sectors = ["Government / public", "Private", "Non-profit / civil society",
         "Semi-government", "International organization", "Community or volunteer group"];
-    private static readonly Dictionary<string, string> Countries = CultureInfo.GetCultures(CultureTypes.SpecificCultures)
-        .Select(culture => new RegionInfo(culture.Name))
-        .Where(region => region.TwoLetterISORegionName.Length == 2)
-        .GroupBy(region => region.TwoLetterISORegionName)
-        .ToDictionary(group => group.Key, group => group.First().EnglishName);
 
     private IQueryable<VerificationCase> Cases => db.Set<VerificationCase>().Where(row => row.Kind == "Institution");
 
@@ -64,7 +59,8 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
     public async Task<IActionResult> Requirements(CancellationToken ct)
     {
         if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
-        return Ok(new { types = Types, sectors = Sectors, countries = Countries, maxBytes = InstitutionEvidence.MaxBytes,
+        return Ok(new { types = Types, sectors = Sectors, governorates = JordanLocations.Governorates,
+            maxBytes = InstitutionEvidence.MaxBytes, coverMaxBytes = InstitutionCovers.MaxBytes,
             emailConfirmed = await ConfirmedEmail(actor, ct) });
     }
     private sealed record Claim(Dictionary<string, string> Fields, string[] AudienceAges, DateTime DeclaredAtUtc);
@@ -203,8 +199,10 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
         org.HeadquartersCity = claim.Fields["city"];
         org.OfficialContactEmail = claim.Fields["officialEmail"];
         // Keep the representative's direct contact and declarations in the private verification case.
-        org.ProfileJson = JsonSerializer.Serialize(claim.Fields.Where(item =>
-            item.Key is "institutionType" or "sector" or "description" or "website").ToDictionary(), Json);
+        // The cover image reference is kept when the profile fields are rewritten.
+        org.ProfileJson = InstitutionCovers.Write(JsonSerializer.Serialize(claim.Fields.Where(item =>
+            item.Key is "institutionType" or "sector" or "description" or "website").ToDictionary(), Json),
+            InstitutionCovers.Read(org.ProfileJson));
         if (row is null)
         {
             db.Add(org);
@@ -430,7 +428,8 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
     }
 
     private static object InstitutionView(Organization org) => new { id = org.PublicId, org.Name, org.Status,
-        org.CountryCode, org.HeadquartersCity, org.OfficialContactEmail };
+        org.CountryCode, org.HeadquartersCity, org.OfficialContactEmail,
+        cover = CoverView(InstitutionCovers.Read(org.ProfileJson), $"/api/institutions/mine/{org.PublicId}/cover") };
 
     private Task<Person?> LockPerson(long id, CancellationToken ct) => db.Set<Person>()
         .FromSqlInterpolated($"SELECT * FROM [iam].[Person] WITH (UPDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(ct);
@@ -464,8 +463,9 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
             select new { audit.Action, audit.BeforeStatus, audit.AfterStatus, audit.Reason, audit.AtUtc,
                 actor = !showAdminNames && audit.ActorCapacity == "Admin" ? "Platform Admin" :
                     person == null ? null : person.DisplayName }).ToListAsync(ct);
-        var organizationStatus = await db.Set<Organization>().Where(x => x.Id == row.OrganizationId)
-            .Select(x => x.Status).SingleAsync(ct);
+        var organization = await db.Set<Organization>().Where(x => x.Id == row.OrganizationId)
+            .Select(x => new { x.Status, x.ProfileJson }).SingleAsync(ct);
+        var organizationStatus = organization.Status;
         var file = await FindEvidence(row, ct);
         using var available = evidence.Open(file, row.ApplicantPersonId);
         var document = file is null ? null : new { name = InstitutionEvidence.DownloadName(file), file.Bytes,
@@ -474,7 +474,8 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
             previewUrl = showAdminNames && available is not null && InstitutionEvidence.CanPreview(file)
                 ? $"/api/institutions/verification/{row.PublicId}/evidence/view" : null,
             downloadUrl = showAdminNames && available is not null ? $"/api/institutions/verification/{row.PublicId}/evidence" : null };
-        return new { summary = Summary(row), claim = ReadClaim(row), organizationStatus, history, document };
+        return new { summary = Summary(row), claim = ReadClaim(row), organizationStatus, history, document,
+            cover = CoverView(InstitutionCovers.Read(organization.ProfileJson), $"/api/institutions/applications/{row.PublicId}/cover") };
     }
 
     private void AddAudit(VerificationCase row, long actor, string capacity, string? before, string action,
@@ -521,12 +522,14 @@ public sealed class InstitutionsController(DeepSproutV5DbContext db, TimeProvide
             if (value.Length > 0) fields[key] = value;
         }
 
-        var country = fields["country"].ToUpperInvariant();
-        if (!Countries.ContainsKey(country))
-            return "Choose a country.";
-        fields["country"] = country;
+        if (!JordanLocations.IsGovernorate(fields["city"]))
+            return "Choose your Institution's governorate in Jordan.";
+        fields["country"] = JordanLocations.CountryCode;
         if (!MailAddress.TryCreate(fields["officialEmail"], out var email) || email.Address != fields["officialEmail"])
             return "Enter a valid official email.";
+        if (fields.TryGetValue("website", out var website) && (!Uri.TryCreate(website, UriKind.Absolute, out var address) ||
+            address.Scheme is not ("https" or "http") || address.UserInfo.Length != 0))
+            return "Enter the full official website address beginning with https:// or http://.";
         if (!Types.ContainsKey(fields["institutionType"]) || !Sectors.Contains(fields["sector"]))
             return "Choose an Institution type and sector.";
         return null;

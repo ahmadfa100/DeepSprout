@@ -44,7 +44,7 @@ public sealed class PagesController(PageCatalog pages, DeepSproutV5DbContext db,
             if (User.Identity?.IsAuthenticated != true) return Challenge();
             if (await PersonalRecords.PlatformAdminId(db, User, ct) is null) return Forbid();
             if (!environment.IsDevelopment() || Request.Query["demo"] != "1" && Request.Query["legacy"] != "1")
-                return LocalRedirect("/workspaces.html?community=live#/admin/moderation");
+                return LocalRedirect("/workspaces.html?community=live#/admin/overview");
         }
         var liveAdminWorkspace = workspacesPage && Request.Query["community"] == "live";
         if (liveAdminWorkspace)

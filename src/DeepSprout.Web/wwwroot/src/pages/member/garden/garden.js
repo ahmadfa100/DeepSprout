@@ -401,7 +401,6 @@
 
   const hits = $('garden-trees');
   const tip = $('garden-tip');
-  const scene = canvas.parentElement;
   let pinned = false;
   let closeTimer = 0;
 
@@ -425,15 +424,18 @@
 
   function placeTip() {
     const box = active.box;
+    delete tip.dataset.side;
     const width = tip.offsetWidth; const height = tip.offsetHeight;
     const centre = (box.left + box.right) / 2;
     const middle = (box.top + box.bottom) / 2;
-    // Above the tree if it fits, else beside it, else below — never over it.
-    let side = 'above';
-    if (box.top - height - 12 < 8) {
-      if (box.right + width + 12 <= W - 8) side = 'right';
-      else if (box.left - width - 12 >= 8) side = 'left';
-      else side = 'below';
+    const sideFits = height <= H - 16;
+    const side = box.top - height - 12 >= 8 ? 'above'
+      : sideFits && box.right + width + 12 <= W - 8 ? 'right'
+      : sideFits && box.left - width - 12 >= 8 ? 'left'
+      : box.bottom + height + 12 <= H - 8 ? 'below' : 'docked';
+    if (side === 'docked') {
+      tip.dataset.side = side;
+      return;
     }
     let x; let y;
     if (side === 'above' || side === 'below') {
@@ -452,18 +454,25 @@
 
   function openTip(tree, pin = false) {
     clearTimeout(closeTimer);
-    if (active !== tree) pinned = false;
+    if (active !== tree) {
+      active?.button.removeAttribute('aria-describedby');
+      pinned = false;
+      tip.dataset.kind = tree.kind || tree.type;
+      tip.innerHTML = tree.tip;
+    }
     active = tree;
     pinned = pinned || pin;
-    tip.innerHTML = tree.tip;
     tip.hidden = false;
+    tree.button.setAttribute('aria-describedby', tip.id);
     placeTip();
+    if (pin && tip.dataset.side === 'docked') tip.scrollIntoView({block:'nearest'});
     draw();
   }
 
   function closeTip() {
     clearTimeout(closeTimer);
     if (!active) return;
+    active.button.removeAttribute('aria-describedby');
     active = null;
     pinned = false;
     tip.hidden = true;
@@ -479,7 +488,9 @@
 
   function bindTree(tree) {
     const button = tree.button;
-    button.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') openTip(tree); });
+    button.addEventListener('pointerenter', event => {
+      if (event.pointerType !== 'touch' && (!pinned || active === tree)) openTip(tree);
+    });
     button.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') scheduleClose(); });
     button.addEventListener('focus', () => openTip(tree));
     button.addEventListener('blur', event => {
@@ -507,7 +518,7 @@
    * neutral and nothing wilts. Thresholds are configurable demo defaults.
    */
   const TREE_SPOTS = { depth: [-3.1, -2.1], listening: [3.1, -2.1], practical: [-3.1, 2.3], 'protected-work': [3.1, 2.3] };
-  const SPECIES = { depth: { crown: P.pine, seed: 11, label: 'a deep green pine-like crown' }, listening: { crown: P.round, seed: 23, label: 'a round, soft crown' }, practical: { crown: P.crown, seed: 37, label: 'a bright, branching crown' }, 'protected-work': { crown: mix(P.crown, C.gold, 0.18), seed: 53, label: 'a warm, dense crown' } };
+  const SPECIES = { depth: { crown: P.pine, seed: 11 }, listening: { crown: P.round, seed: 23 }, practical: { crown: P.crown, seed: 37 }, 'protected-work': { crown: mix(P.crown, C.gold, 0.18), seed: 53 } };
   let TREE_STEPS = [1, 3, 7, 12];                // overwritten from the journal's shared policy
   let STAGE_NAMES = ['Not started', 'Sprout', 'Sapling', 'Young tree', 'Full tree'];
   let FLOWER_AT = [3, 10, 21];                   // routine days → up to three flowers
@@ -559,6 +570,35 @@
   };
   const kindIcon = kind => (KIND_ICONS[kind] ? `<svg viewBox="0 0 32 32">${KIND_ICONS[kind]}</svg>` : `<svg viewBox="0 0 24 24">${ICONS[kind] || ICONS.tree}</svg>`);
 
+  const tipHeader = (category, title) => `<p class="garden-tip-eyebrow">${esc(category)}</p><p class="garden-tip-title">${esc(title)}</p>`;
+  const tipFact = (label, value) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
+  const activityCount = n => `${n} qualifying ${n === 1 ? 'activity' : 'activities'}`;
+
+  function tipActivity(record, label) {
+    const meta = [record.detail, record.source, record.on && fmt.date(record.on, {year:true})];
+    return `<div class="garden-tip-activity">
+      <p class="garden-tip-caption">${esc(label)}</p><p><strong>${esc(record.title)}</strong></p>
+      <p class="garden-tip-meta">${[...new Set(meta.filter(Boolean))].map(esc).join(' · ')}</p>
+    </div>`;
+  }
+
+  function treeTip(title, sources, stage, next) {
+    const count = sources.length;
+    const nextStage = STAGE_NAMES[stage + 1];
+    const remaining = (next ?? count) - count;
+    const latest = sources.reduce((current, record) => !current || record.on >= current.on ? record : current, null);
+    return tipHeader('Activity type', title) +
+      `<p class="garden-tip-count"><b>${count}</b> qualifying ${count === 1 ? 'activity' : 'activities'}</p>
+       <dl class="garden-tip-facts">
+         ${tipFact('Current growth stage', STAGE_NAMES[stage])}
+         ${next ? tipFact('Progress to ' + nextStage, `${count} / ${next}`) : ''}
+       </dl>` +
+      (next ? `<progress class="garden-tip-progress" value="${count}" max="${next}" aria-label="Progress to ${esc(nextStage)}"></progress>
+        <p>Complete ${remaining} more qualifying ${remaining === 1 ? 'activity' : 'activities'} to reach ${esc(nextStage)}.</p>`
+        : '<p>All growth stages reached.</p>') +
+      (latest ? tipActivity(latest, 'Latest qualifying activity') : '');
+  }
+
   Account.load().then(async account => {
     const repo = window.DeepSproutRepo;
     const me = repo?.me();
@@ -574,20 +614,26 @@
       const title = recordFor(type).title;
       const sources = sourcesFor(type), n = sources.length, stage = saved ? recordFor(type).stage : stageOf(n), next = TREE_STEPS[stage];
       const fraction = next ? (n - (TREE_STEPS[stage - 1] || 0)) / (next - (TREE_STEPS[stage - 1] || 0)) : 0;
-      const nextLine = next ? `${next - n} more qualifying ${next - n === 1 ? 'record' : 'records'} to ${STAGE_NAMES[stage + 1].toLowerCase()}` : 'Fully grown — it simply stays';
       return { type, title, sources, stage, ...at(TREE_SPOTS[type]), model: practiceTree(type, stage, fraction), delay: 0.7 + index * 0.18,
-        label: `${title} tree: ${STAGE_NAMES[stage]}, from ${n} qualifying ${n === 1 ? 'record' : 'records'}. ${nextLine}.`,
-        tip: `<p class="garden-tip-eyebrow">${esc(title)}</p><p class="garden-tip-title">${esc(STAGE_NAMES[stage])}</p><p>${n ? `${n} qualifying ${n === 1 ? 'record' : 'records'} · ${esc(SPECIES[type].label)}` : 'No practice recorded yet. Nothing has been earned here.'}</p><p class="garden-tip-meta">${esc(nextLine)}</p>` };
+        label: `${title} tree, ${STAGE_NAMES[stage]}, ${activityCount(n)}`,
+        tip: treeTip(title, sources, stage, next) };
     });
     const flowerMilestones = saved ? FLOWER_AT.slice(0, saved.flowers.length) : FLOWER_AT.filter(need => journal.routineDays.length >= need);
     const flowers = flowerMilestones.map((need, index) => ({ kind: 'flower', ...at(DECOR_SPOTS.flower[index]), model: scaled(flower(index + 3), 1.9), delay: 1.6 + index * 0.12,
-      label: `Flower: unlocked by ${need} self-reported Offline Routine days.`, tip: `<p class="garden-tip-eyebrow">Offline Routine</p><p class="garden-tip-title">Flower</p><p>Unlocked at ${need} routine days (self-reported).</p>` }));
+      label: `Flower, ${need}-day Offline Routine milestone`,
+      tip: tipHeader('Offline Routine', 'Flower') + `<dl class="garden-tip-facts">
+        ${tipFact('Unlocked at', `${need} routine days`)}
+        ${tipFact('Days recorded', `${journal.routineDays.length} (self-reported)`)}
+        ${journal.routineDays[need - 1] ? tipFact('Milestone date', fmt.date(journal.routineDays[need - 1], {year:true})) : ''}
+      </dl>` }));
     const attended = saved?.rabbits || shared.filter(e => e.effect === 'rabbit');
     const rabbits = attended.slice(0, MAX_RABBITS).map((e, index) => ({ kind: 'rabbit', ...at(DECOR_SPOTS.rabbit[index]), model: scaled(rabbit(index + 5), 1.7), delay: 1.8 + index * 0.12,
-      label: `Rabbit: ${e.title}, ${e.detail}.`, tip: `<p class="garden-tip-eyebrow">Session attendance</p><p class="garden-tip-title">${esc(e.title)}</p><p>${esc(e.detail)}</p><p class="garden-tip-meta">${esc(fmt.date(e.on, { year: true }))}</p>` }));
+      label: `Rabbit, ${e.title}`,
+      tip: tipHeader('Session attendance', 'Rabbit') + tipActivity({...e, source:e.source || 'Supervisor-confirmed attendance'}, 'Unlocked by') }));
     const camps = saved?.birdhouses || shared.filter(e => e.effect === 'birdhouse');
     const houses = camps.slice(0, 1).map(e => ({ kind: 'birdhouse', ...at(DECOR_SPOTS.birdhouse[0]), model: scaled(birdhouse(9), 1.4), delay: 2,
-      label: `Birdhouse: ${e.title}, ${e.detail}.`, tip: `<p class="garden-tip-eyebrow">Camp completion</p><p class="garden-tip-title">${esc(e.title)}</p><p>${esc(e.detail)}</p>` }));
+      label: `Birdhouse, ${e.title}`,
+      tip: tipHeader('Camp completion', 'Birdhouse') + tipActivity({...e, source:e.source || 'Verified camp completion'}, 'Unlocked by') }));
     trees = [...practice, ...flowers, ...rabbits, ...houses];
     entranceEnd = Math.max(...trees.map(t => t.delay)) + 1;
     trees.forEach(tree => {
@@ -597,10 +643,9 @@
       hits.append(tree.button);
       bindTree(tree);
     });
-    const grown = practice.filter(t => t.stage > 0).length;
     canvas.setAttribute('aria-label', `Four practice trees: ${practice.map(t => `${t.title} ${STAGE_NAMES[t.stage].toLowerCase()}`).join(', ')}. ${flowers.length} flower${flowers.length === 1 ? '' : 's'}, ${rabbits.length} rabbit${rabbits.length === 1 ? '' : 's'}${houses.length ? ', a birdhouse' : ''}.`);
     $('garden-subtitle').textContent = 'Four small trees, one for each kind of practice. They grow only from records — and nothing wilts while you rest.';
-    $('garden-hint').textContent = grown ? 'Hover, tap or tab to a tree or decoration to see exactly what grew it.' : 'All four places are ready. A valid practice — or a Coach-approved task — starts the matching tree.';
+    $('garden-hint').textContent = 'Hover, tap or tab to a tree or decoration to see its details.';
 
     // One summary card per practice type. The space between name and stage keeps "Protected Work Sprout (2)" readable as text.
     const next = $('garden-next');

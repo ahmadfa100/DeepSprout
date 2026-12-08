@@ -23,7 +23,7 @@ export const WIDE=()=>.3;
 export function stationAt(t){let s=STATIONS[0];for(let i=1;i<STATIONS.length;i++)if(t>=STATIONS[i].from)s=STATIONS[i];return s}
 // Copy fades [in-start, in-end, out-start, out-end], and how far below the path each label sits.
 const COPY={assess:[.75,1.05,2.45,2.65],plan:[2.95,3.25,4.15,4.4],activities:[4.75,5.05,6.75,7.0],protect:[7.95,8.25,9.9,10.15],beyond:[11.75,12.05,13.0,13.3],together:[14.5,14.8,15.55,15.85]};
-export const W1_DAYS=7,UNFILLED=[2,5],GATES=4,BAR_HEIGHTS=[.55,.85,.4,.7];
+export const W1_DAYS=7,UNFILLED=[2,5],QUESTIONS=6,ANALYSIS_Y=64;
 const WALL=34,DRIFTERS=18,FIELD_NODES=16,LEVELS=24,BUCKETS=4;
 // Each line's brightness: its section 3 alpha (.10–.22) mapped onto ink at .24–.54, in 24 steps (±.006).
 export const crowdOpacity=alpha=>.24+clamp((alpha-.10)/.12)*.3;
@@ -56,10 +56,10 @@ export function layout(width,mobile){
  // Station spacing compresses on narrow screens; element sizes do not. Weeks compress the most,
  // so the four-week overview still fits at a readable zoom on a phone.
  const k=mobile?.45:1,x=v=>v*k,L=handoffLength(width);
- const gates=[0,1,2,3].map(i=>x(640+i*140)),w1=x(1400),w1Len=mobile?280:840,day=mobile?40:120,futureLen=mobile?110:450;
+ const gates=Array.from({length:QUESTIONS},(_,i)=>x(640+i*84)),w1=x(1400),w1Len=mobile?280:840,day=mobile?40:120,futureLen=mobile?110:450;
  const weeks=[[w1,w1+w1Len]];for(let i=0;i<3;i++){const a=weeks[i][1];weeks.push([a,a+futureLen])}
  const zone=[weeks[3][1]+x(360),weeks[3][1]+x(360)+(mobile?360:800)];
- const g={k,L,x,mobile,start:-L/2,gates,gatesMid:(gates[0]+gates[3])/2,nodes:Array.from({length:W1_DAYS},(_,i)=>w1+(w1Len-day*(W1_DAYS-1))/2+i*day),weeks,zone};
+ const g={k,L,x,mobile,start:-L/2,gates,gatesMid:(gates[0]+gates[QUESTIONS-1])/2,nodes:Array.from({length:W1_DAYS},(_,i)=>w1+(w1Len-day*(W1_DAYS-1))/2+i*day),weeks,zone};
  // Station 5: a wide field of larger nodes off the path; one of them sits by a branch.
  const wide=WIDE(mobile),field=zone[1]+x(1000),focus5=field+x(1700);
  g.wide=wide;g.field=Array.from({length:FIELD_NODES},(_,j)=>({x:field+(j+.5)/FIELD_NODES*x(4200),y:(j%2?1:-1)*(260+((j*.618)%1)*1000)*k,r:34+((j*.381)%1)*26}));
@@ -104,7 +104,7 @@ export function createPath(section,reducedQuery,gardenEntry=()=>null){
  const stations=[...section.querySelectorAll('[data-station]')].map(node=>({node,name:node.dataset.station,window:COPY[node.dataset.station],shown:-1}));
  const isReduced=()=>Boolean(reducedQuery?.matches);
  let g,width=0,height=0,top=0,travel=1,target=0,time=0,visible=false,engaged=null,destroyed=false,dirty=true,frames=0,sizeKey='';
- const view={x:0,y:0,zoom:1};let camera,matrix,clipRect,sweepRect,solid=[],gates=[],bars=[],nodes=[],drifters=[],wall={},px=[],pxOffset=0,shownY=-1,handoffShown=-1,shownStroke=-1;
+ const view={x:0,y:0,zoom:1};let camera,matrix,clipRect,sweepRect,solid=[],gates=[],analysis,orbit,spark,carrier,nodes=[],drifters=[],wall={},px=[],pxOffset=0,shownY=-1,handoffShown=-1,shownStroke=-1;
  let lane,fieldGroup,branch,touch,crowd=[],threads,soil,tail,rootlets,entryKey='',shield=null;
  const weekShown=weekLabels.map(()=>({o:-1,x:null}));
 
@@ -178,16 +178,24 @@ export function createPath(section,reducedQuery,gardenEntry=()=>null){
   el('path',{d:`M${g.weeks[1][0]} 0H${g.weeks[3][1]}`,class:'path-future','clip-path':'url(#path-head)'},camera);
   g.weeks.forEach(([a],i)=>{if(i)el('line',{x1:a,x2:a,y1:-7,y2:7,class:'path-week-tick','clip-path':'url(#path-head)'},camera)});
   el('line',{x1:g.weeks[0][0],x2:g.weeks[0][0],y1:-7,y2:7,class:'path-week-tick','clip-path':'url(#path-head)'},camera);
-  // Station 1: four narrow gates, a tick at each, and four bars below that build a profile. No numbers.
-  gates=g.gates.map((x,i)=>{
+  // Station 1: six question cards on the path. Each is answered as the path reaches it; its answer
+  // drops below and the six answers gather into one analysis node, which hands off towards week 1. No numbers.
+  const mid=g.gatesMid;
+  gates=g.gates.map(x=>{
    const group=el('g',{class:'path-gate'},camera);
-   el('line',{x1:x,x2:x,y1:-22,y2:-8},group);el('line',{x1:x,x2:x,y1:8,y2:22},group);
-   const tick=el('path',{d:`M${x-5} -38L${x-1} -34L${x+6} -43`,pathLength:1,class:'path-tick'},group);
-   const bar=el('rect',{x:x-6,y:76,width:12,height:0,rx:2,class:'path-bar'},camera);
-   bars.push({node:bar,max:42*BAR_HEIGHTS[i]});
-   return{x,group,tick};
+   el('line',{x1:x,x2:x,y1:-22,y2:-8},group);
+   el('rect',{x:x-10,y:-44,width:20,height:20,rx:6,class:'path-question'},group);
+   const ask=el('path',{d:`M${x-3} -37.5a3 3 0 1 1 3 3v2M${x} -29.4v.1`,class:'path-ask'},group);
+   const tick=el('path',{d:`M${x-4.5} -34L${x-1} -30.5L${x+5} -37.5`,pathLength:1,class:'path-tick'},group);
+   const thread=el('path',{d:`M${x} 30Q${x} ${ANALYSIS_Y} ${mid} ${ANALYSIS_Y}`,class:'path-thread-in'},camera);
+   const answer=el('circle',{cx:x,cy:30,r:0,class:'path-answer'},camera);
+   return{x,group,ask,tick,thread,answer,shown:''};
   });
-  el('line',{x1:g.gates[0]-24,x2:g.gates[3]+24,y1:76.5,y2:76.5,class:'path-baseline','clip-path':'url(#path-head)'},camera);
+  analysis=el('g',{class:'path-analysis',transform:`translate(${mid} ${ANALYSIS_Y})`},camera);
+  orbit=el('circle',{r:21,class:'path-analysis-orbit'},analysis);
+  el('circle',{r:15,class:'path-analysis-core'},analysis);
+  spark=el('path',{d:'M0-8C.8-2.4 2.4-.8 8 0 2.4.8.8 2.4 0 8-.8 2.4-2.4.8-8 0-2.4-.8-.8-2.4 0-8Z',class:'path-analysis-spark'},analysis);
+  carrier=el('circle',{cx:mid,cy:ANALYSIS_Y,r:4,class:'path-carrier'},camera);
   // Stations 2–3: seven day nodes on week 1 only; two stay unfilled and the line runs through them.
   nodes=g.nodes.map((x,i)=>({x,skip:UNFILLED.includes(i),fill:el('circle',{cx:x,cy:0,r:0,class:'path-node-fill'},camera),ring:el('circle',{cx:x,cy:0,r:6,class:'path-node'},camera)}));
   // Pre-built pixel strings for the DOM layer, so positions never allocate per frame.
@@ -240,12 +248,7 @@ export function createPath(section,reducedQuery,gardenEntry=()=>null){
   soil.style.opacity=OPACITY[Math.round(ROOT.soilOpacity*smooth(16.5,16.9,t)*100)];
   tail.style.strokeDashoffset=DASH[1000-Math.round(smooth(16.85,17.25,t)*1000)];
   rootlets.style.strokeDashoffset=DASH[1000-Math.round(smooth(17.1,17.4,t)*1000)];
-  for(let i=0;i<gates.length;i++){
-   const gate=gates[i],bar=bars[i],h=bar.max*smooth(gate.x+g.k*10,gate.x+g.k*120,head);
-   gate.group.style.opacity=OPACITY[Math.round(smooth(gate.x-g.k*60,gate.x-4,head)*100)];
-   gate.tick.style.strokeDashoffset=OPACITY[100-Math.round(smooth(gate.x+4,gate.x+g.k*46,head)*100)];
-   bar.node.y.baseVal.value=76-h;bar.node.height.baseVal.value=h;
-  }
+  renderAnswers(t,head);
   // Days fill as the camera passes them in station 3 only; the plan overview shows them empty.
   const cursor=fillCursor(t,g);
   for(let i=0;i<nodes.length;i++){const n=nodes[i];n.ring.style.opacity=OPACITY[Math.round(smooth(n.x-8,n.x+4,head)*100)];n.fill.r.baseVal.value=n.skip?0:5*smooth(n.x-g.k*30,n.x+g.k*10,cursor)}
@@ -264,6 +267,32 @@ export function createPath(section,reducedQuery,gardenEntry=()=>null){
   }
   renderShield(cam.x,rise,dissolve);
   renderCopy(t,cam,head,pathY,zoom);frames++;
+ }
+
+ // Station 1: questions are answered as the path reaches them; the answers then travel (pure in t) into
+ // the analysis node, which pulses once and sends a single dot along the path to week 1.
+ function renderAnswers(t,head){
+  const mid=g.gatesMid,leave=1-smooth(2.9,3.3,t);let gathered=0;
+  for(let i=0;i<gates.length;i++){
+   const gate=gates[i],x=gate.x,shown=Math.round(smooth(x-g.k*60,x-4,head)*leave*100),answered=smooth(x+4,x+g.k*46,head),appear=smooth(x+g.k*20,x+g.k*70,head);
+   const p=smooth(1.98+i*.03,2.22+i*.03,t),q=1-p,key=`${shown},${Math.round(answered*100)},${Math.round(appear*100)},${Math.round(p*1000)}`;
+   gathered+=p/gates.length;
+   if(key===gate.shown)continue;gate.shown=key;
+   gate.group.style.opacity=OPACITY[shown];
+   gate.tick.style.strokeDashoffset=OPACITY[100-Math.round(answered*100)];
+   gate.ask.style.opacity=OPACITY[100-Math.round(answered*100)];
+   gate.answer.cx.baseVal.value=x+p*p*(mid-x);gate.answer.cy.baseVal.value=30+(ANALYSIS_Y-30)*(1-q*q);
+   gate.answer.r.baseVal.value=3.5*appear*(1-smooth(.8,1,p));
+   gate.thread.style.opacity=OPACITY[Math.round(appear*q*.5*100)];
+  }
+  const pulse=1+.12*Math.sin(Math.PI*smooth(2.22,2.42,t));
+  analysis.setAttribute('transform',`translate(${mid} ${ANALYSIS_Y}) scale(${pulse.toFixed(3)})`);
+  analysis.style.opacity=OPACITY[Math.round(smooth(1.85,2.05,t)*leave*100)];
+  orbit.style.strokeDashoffset=String(Math.round(-t*60));
+  spark.style.opacity=OPACITY[Math.round((.25+.75*gathered)*100)];
+  spark.setAttribute('transform',`rotate(${Math.round(gathered*90)})`);
+  carrier.cx.baseVal.value=mix(mid,g.weeks[0][0],smooth(2.5,3.1,t));carrier.cy.baseVal.value=mix(ANALYSIS_Y,0,smooth(2.42,2.62,t));
+  carrier.style.opacity=OPACITY[Math.round(smooth(2.38,2.48,t)*(1-smooth(3.0,3.2,t))*100)];
  }
 
  function renderShield(camX,rise,dissolve){
@@ -306,7 +335,7 @@ export function createPath(section,reducedQuery,gardenEntry=()=>null){
   seek(t){scrollTo({top:top+clamp(t/END)*travel,behavior:'instant'});scroll();time=target;dirty=false;render()},
   get state(){const t=shownTime(time),cam=cameraAt(t,g,width),head=headAt(t,cam,g,width),filled=nodes.map(n=>n.fill.r.baseVal.value>4.9);
    return{time:t,station:stationAt(t).name,camera:cam,head,engaged,visible,frames,reduced:isReduced(),layout:{start:g.start,L:g.L,weeks:g.weeks,nodes:g.nodes,gates:g.gates,zone:g.zone},
-    filled,unfilled:filled.map((f,i)=>f?-1:i).filter(i=>i>=0),ticks:gates.map(gate=>gate.tick.style.strokeDashoffset==='0'),bars:bars.map(b=>b.node.height.baseVal.value),
+    filled,unfilled:filled.map((f,i)=>f?-1:i).filter(i=>i>=0),ticks:gates.map(gate=>gate.tick.style.strokeDashoffset==='0'),answers:gates.map(gate=>[gate.answer.cx.baseVal.value,gate.answer.cy.baseVal.value,gate.answer.r.baseVal.value]),analysis:Number(analysis.style.opacity||0),
     wall:{height:wall.band.height.baseVal.value,opacity:Number(wall.band.style.opacity)},shield:{...shieldState(cam.x,g),sites:shield.sites.map(s=>({color:Number(s.color.style.opacity||0),mono:Number(s.mono.style.opacity||0)}))},
     branch:{d:branch.getAttribute('d'),drawn:1-Number(branch.style.strokeDashoffset)/1000,node:g.branchNode,touched:touch.r.baseVal.value>g.branchNode.r*.6,ends:g.branch},
     crowd:{groups:crowd.length,lines:lineCount(g.mobile)-1,opacity:crowd.map(c=>Number(c.node.style.opacity||0))},entry:g.root.entry,stroke:Number(camera.style.getPropertyValue('--sw')||1),drifters:drifters.map(d=>({top:Math.min(Math.abs(d.node.y1.baseVal.value),Math.abs(d.node.y2.baseVal.value)),opacity:Number(d.node.style.opacity||0)}))}},

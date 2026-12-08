@@ -1,0 +1,45 @@
+@model DeepSprout.Web.Controllers.InitiativeApplicationsController.TermsPage
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Updated participation terms | DeepSprout</title>
+  <link rel="stylesheet" href="/src/pages/auth/login/login.css">
+  <link rel="stylesheet" href="/src/pages/auth/register/experience/experience.css">
+  <link rel="stylesheet" href="/src/pages/auth/shared/centered-auth.css">
+</head>
+<body class="living-register auth-centered">
+  <main class="auth-scene register-scene">
+    <section class="login-card register-card verify-card" aria-labelledby="terms-title">
+      <h1 id="terms-title">@(Model.RequiresAcknowledgment ? "Updated participation terms" : "Accepted participation terms")</h1>
+      <p>@Model.Draft.Title · Revision @Model.Revision</p>
+      @if (Model.Error is not null) { <p class="auth-server-error" role="alert">@Model.Error</p> }
+      <h2>Eligibility and requirements</h2>
+      <p>@Model.Draft.Audience</p>
+      <p>Eligible ages @(Model.Draft.MinAge ?? 1) to @(Model.Draft.MaxAge ?? 120).</p>
+      <p>@Model.Draft.Requirements</p>
+      <p>@Model.Draft.Coverage @Model.Draft.Country @Model.Draft.CountryOther</p>
+      <p>@Model.Draft.Start to @Model.Draft.End · @Model.Draft.DeliveryMode · @Model.Draft.Venue</p>
+      <h2>Participation consent</h2>
+      <p>@Model.Draft.Consent</p>
+      <h2>Participation rules</h2>
+      <p>@Model.Draft.Policies?.Attendance</p>
+      <p>@Model.Draft.Policies?.Privacy</p>
+      <p>@Model.Draft.Policies?.Discipline</p>
+      <p>@Model.Draft.Policies?.Completion</p>
+      <p>@Model.Draft.Withdrawal</p>
+      @if (Model.RequiresAcknowledgment)
+      {
+      <form method="post" action="/account/initiative-terms/@Model.Id">
+        @Html.AntiForgeryToken()
+        <input name="revision" type="hidden" value="@Model.Revision">
+        <div class="form-field"><label for="age">Age</label><div class="input-wrap"><input id="age" name="age" type="number" min="1" max="120" value="@Model.Age" required></div></div>
+        <p><label><input name="acknowledge" value="true" type="checkbox" required> I meet the requirements and agree to the updated participation terms.</label></p>
+        <button class="login-submit" type="submit">Acknowledge updated terms</button>
+      </form>
+      }
+    </section>
+  </main>
+</body>
+</html>

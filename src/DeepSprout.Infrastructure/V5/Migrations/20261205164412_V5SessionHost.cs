@@ -58,6 +58,12 @@ namespace DeepSprout.Infrastructure.V5.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Dropping the host columns would silently discard saved Session host assignments.
+            migrationBuilder.Sql("""
+                IF EXISTS (SELECT 1 FROM [session].[Session] WHERE [HostPersonId] IS NOT NULL OR [HostStaffAppointmentId] IS NOT NULL)
+                    THROW 51000, 'The previous schema cannot preserve saved Session host assignments. Restore a verified pre-migration backup if needed.', 1;
+                """);
+
             migrationBuilder.DropForeignKey(
                 name: "FK_Session_HostPersonId",
                 schema: "session",

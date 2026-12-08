@@ -61,7 +61,8 @@
     baselineMinutes: {
       'under-30': 'Under 30 minutes', '30-60': '30 – 60 minutes', '60-120': '1 – 2 hours',
       '120-180': '2 – 3 hours', 'over-180': 'More than 3 hours', unsure: 'Not sure',
-      'under-60': 'Less than 1 hour', '120-240': '2 – 4 hours', 'over-240': 'More than 4 hours'
+      'under-60': 'Less than 1 hour', '120-240': '2 – 4 hours', 'over-240': 'More than 4 hours',
+      '240-360': '4 – 6 hours', 'over-360': 'More than 6 hours'
     },
     makeTimeFor: {
       'walking-sports': 'Walking / sports', 'reading-learning': 'Reading / learning', 'drawing-creativity': 'Drawing / creativity',
