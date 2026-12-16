@@ -1,4 +1,6 @@
 using System.Data;
+using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using DeepSprout.Domain.V5;
@@ -10,31 +12,135 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DeepSprout.Web.Services;
 
-// Explicit, local graduation fixture. Never invoked by normal application startup.
+// The local graduation fixture runs only during Development startup.
 internal static class GraduationDemoSeed
 {
     private const string Domain = "deepsprout-demo.test";
     private const string Zone = "Asia/Amman";
+    internal const string InstitutionEmail = "institution@" + Domain;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    internal static readonly string[] Emails = new[] { "institution", "supervisor", "coach01", "coach02" }
+        .Concat(Enumerable.Range(1, 20).Select(i => $"student{i:00}")).Select(Email).ToArray();
 
-    internal static async Task Run(WebApplication app)
+    private static string Email(string key) => key + "@" + Domain;
+
+    internal static bool IsDemoEmail(string? email) => Emails.Contains(email, StringComparer.OrdinalIgnoreCase);
+
+    internal static async Task ConfigureDevelopment(WebApplication app)
     {
-        if (!app.Environment.IsDevelopment())
-            throw new InvalidOperationException("The graduation seed is Development-only.");
+        if (!app.Environment.IsDevelopment()) return;
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DeepSproutV5DbContext>();
+        var connection = db.Database.GetDbConnection();
+        var server = connection.DataSource;
+        var database = connection.Database;
+        var build = typeof(GraduationDemoSeed).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var enabled = app.Configuration.GetValue("GraduationDemo:Enabled", true);
+        var state = "disabled";
+        if (enabled)
+        {
+            try
+            {
+                state = await Run(app, scope.ServiceProvider, db);
+            }
+            catch (Exception exception)
+            {
+                state = "failed";
+                app.Logger.LogError(exception, "Graduation demo bootstrap failed.");
+            }
+        }
+
+        app.Logger.LogInformation("Graduation demo state {State}. Build {Build}, PID {Pid}, environment {Environment}, SQL {Server}/{Database}.",
+            state, build, Environment.ProcessId, app.Environment.EnvironmentName, server, database);
+
+        app.Use(async (context, next) =>
+        {
+            if (!HttpMethods.IsGet(context.Request.Method) ||
+                !context.Request.Path.Equals("/__graduation-demo/status", StringComparison.OrdinalIgnoreCase) ||
+                context.Connection.RemoteIpAddress is not { } address || !IPAddress.IsLoopback(address))
+            {
+                await next();
+                return;
+            }
+
+            var status = state;
+            var count = (int?)null;
+            var institutionExists = false;
+            var institutionActive = false;
+            var institutionLocked = false;
+            var institutionVerified = false;
+            if (state is "created" or "existing" or "partialOrConflictingData")
+            {
+                try
+                {
+                    var identity = context.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
+                    var currentDb = context.RequestServices.GetRequiredService<DeepSproutV5DbContext>();
+                    var institution = await identity.FindByEmailAsync(InstitutionEmail);
+                    institutionExists = institution is not null;
+                    if (institution is not null)
+                    {
+                        institutionActive = await currentDb.Person.AnyAsync(person => person.Id == institution.PersonId &&
+                            person.Status == "Active", context.RequestAborted);
+                        institutionLocked = await identity.IsLockedOutAsync(institution);
+                        institutionVerified = await InstitutionAccess.VerifiedInstitutions(currentDb, institution.PersonId)
+                            .AnyAsync(org => org.OfficialContactEmail == InstitutionEmail, context.RequestAborted);
+                    }
+                    var normalized = Emails.Select(email => identity.NormalizeEmail(email)).ToArray();
+                    count = await currentDb.Users.CountAsync(user => normalized.Contains(user.NormalizedEmail), context.RequestAborted);
+                }
+                catch (Microsoft.Data.SqlClient.SqlException exception)
+                {
+                    status = "databaseQueryFailed";
+                    app.Logger.LogWarning(exception, "Graduation demo status could not query SQL Server.");
+                }
+            }
+
+            context.Response.Headers.CacheControl = "no-store";
+            await context.Response.WriteAsJsonAsync(new
+            {
+                runningBuildHasGraduationDemo = true,
+                build,
+                processId = Environment.ProcessId,
+                environment = app.Environment.EnvironmentName,
+                server,
+                database,
+                enabled,
+                seedState = state,
+                status,
+                institutionAccountExists = institutionExists,
+                institutionAccountActive = institutionActive,
+                institutionAccountLocked = institutionLocked,
+                institutionVerified,
+                demoAccountCount = count,
+                expectedDemoAccountCount = Emails.Length
+            }, cancellationToken: context.RequestAborted);
+        });
+    }
+
+    private static async Task<string> Run(WebApplication app, IServiceProvider services, DeepSproutV5DbContext db)
+    {
         // Only this Development-only fixture uses this disposable test password.
         // Visual Studio profile settings are optional; local environment may override it.
         var password = Environment.GetEnvironmentVariable("DEEPSPROUT_DEMO_PASSWORD") ?? "DeepSprout@Demo2026";
         if (string.IsNullOrWhiteSpace(password) || password.Length < 12)
             throw new InvalidOperationException("Set DEEPSPROUT_DEMO_PASSWORD to a strong test-only password.");
 
-        using var scope = app.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<DeepSproutV5DbContext>();
-        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var catalog = scope.ServiceProvider.GetRequiredService<PracticeCatalog>();
+        var users = services.GetRequiredService<UserManager<ApplicationUser>>();
+        var catalog = services.GetRequiredService<PracticeCatalog>();
         var ct = CancellationToken.None;
-        if ((await db.Database.GetPendingMigrationsAsync(ct)).Any())
-            throw new InvalidOperationException("Database has pending migrations. Seed aborted; no schema change performed.");
+        if (!await db.Database.CanConnectAsync(ct)) return "databaseUnavailable";
+        var pending = (await db.Database.GetPendingMigrationsAsync(ct)).ToArray();
+        if (pending.Length > 0)
+        {
+            app.Logger.LogWarning("Graduation demo requires V5 migrations: {Migrations}", string.Join(", ", pending));
+            return "missingMigrations";
+        }
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await db.Database.ExecuteSqlRawAsync(
+            "DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = N'DeepSprout.GraduationDemo', " +
+            "@LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000; " +
+            "IF @result < 0 THROW 51000, 'Graduation demo startup is busy. Restart to retry.', 1;", ct);
         var now = DateTime.UtcNow;
         var today = RecoveryPlanRules.Today(now, Zone);
         var born = now.AddDays(-70);
@@ -42,48 +148,49 @@ internal static class GraduationDemoSeed
         var adminUser = await users.FindByEmailAsync("ahmad100.fa100@gmail.com");
         var admin = adminUser == null ? null : await db.Person.SingleOrDefaultAsync(p =>
             p.Id == adminUser.PersonId && p.Status == "Active" && p.PlatformRole == "Admin", ct);
-        if (admin == null) throw new InvalidOperationException("The existing requested Platform Admin was not found. No accounts changed.");
+        if (admin == null) return "administratorMissingOrInactive";
 
-        string Email(string key) => key + "@" + Domain;
-        var keys = new[] { "institution", "supervisor", "coach01", "coach02" }
-            .Concat(Enumerable.Range(1, 20).Select(i => $"student{i:00}")).ToArray();
-        var emails = keys.Select(k => Email(k).ToUpperInvariant()).ToArray();
-        var existing = await db.Users.CountAsync(u => emails.Contains(u.NormalizedEmail!), ct);
-        var institutionEmail = Email("institution");
-        var marker = await db.Organization.AnyAsync(o => o.OfficialContactEmail == institutionEmail, ct);
-        if (marker && existing == keys.Length)
+        var emails = Emails.Select(email => users.NormalizeEmail(email)).ToArray();
+        var existing = await db.Users.Where(u => emails.Contains(u.NormalizedEmail)).ToListAsync(ct);
+        var institutionIds = await db.Organization.Where(o => o.OfficialContactEmail == InstitutionEmail)
+            .Select(o => o.Id).ToListAsync(ct);
+        var demoPeople = await db.Person.Where(p => emails.Contains(p.NormalizedEmail)).ToListAsync(ct);
+        if (institutionIds.Count == 1 && existing.Count == Emails.Length && demoPeople.Count == Emails.Length)
         {
-            // The seeded .test identities are dedicated demo accounts. A failed prior
-            // login can lock an account; and a prior test run might have used a
-            // different temporary password. Keep ALL learning data but restore the
-            // documented local credentials on each Development startup.
-            foreach (var key in keys)
+            var institutionId = institutionIds[0];
+            var representative = existing.Find(user => user.NormalizedEmail == users.NormalizeEmail(InstitutionEmail));
+            var fixtureRecorded = await db.Set<AuditEvent>().AnyAsync(row => row.ResourceKind == nameof(Organization) &&
+                row.ResourceId == institutionId && row.Action == "GraduationDemoSeeded", ct);
+            if (!fixtureRecorded || representative is null ||
+                !await InstitutionAccess.VerifiedInstitutions(db, representative.PersonId).AnyAsync(org => org.Id == institutionId, ct) ||
+                existing.Any(user => !user.EmailConfirmed || !demoPeople.Exists(person => person.Id == user.PersonId &&
+                    person.NormalizedEmail == user.NormalizedEmail && person.Status == "Active" && person.PlatformRole == null)))
+                return "partialOrConflictingData";
+
+            foreach (var demoUser in existing)
             {
-                var demoUser = await users.FindByEmailAsync(Email(key))
-                    ?? throw new InvalidOperationException("Demo identity missing for " + key);
                 if (!await users.CheckPasswordAsync(demoUser, password))
                 {
                     var resetToken = await users.GeneratePasswordResetTokenAsync(demoUser);
                     var reset = await users.ResetPasswordAsync(demoUser, resetToken, password);
                     if (!reset.Succeeded)
-                        throw new InvalidOperationException("Could not restore a demo password for " + key +
+                        throw new InvalidOperationException("Could not restore a demo password" +
                             ": " + string.Join("; ", reset.Errors.Select(e => e.Code)));
                 }
                 if (await users.IsLockedOutAsync(demoUser))
                 {
                     var unlocked = await users.SetLockoutEndDateAsync(demoUser, null);
                     if (!unlocked.Succeeded)
-                        throw new InvalidOperationException("Could not unlock demo identity for " + key);
+                        throw new InvalidOperationException("Could not unlock a demo identity.");
                 }
-                if (demoUser.AccessFailedCount > 0)
-                    await users.ResetAccessFailedCountAsync(demoUser);
+                if (demoUser.AccessFailedCount > 0 && !(await users.ResetAccessFailedCountAsync(demoUser)).Succeeded)
+                    throw new InvalidOperationException("Could not clear the demo identity's failed sign-in count.");
             }
             await tx.CommitAsync(ct);
-            Console.WriteLine("Graduation demo: 24 accounts verified; documented demo passwords usable. Existing progress preserved.");
-            return;
+            return "existing";
         }
-        if (marker || existing != 0 || await db.Person.AnyAsync(p => p.NormalizedEmail != null && emails.Contains(p.NormalizedEmail), ct))
-            throw new InvalidOperationException("Partial or conflicting demo data exists. Seed aborted without changes.");
+        if (institutionIds.Count > 0 || existing.Count > 0 || demoPeople.Count > 0)
+            return "partialOrConflictingData";
 
         async Task<T> Save<T>(T row) where T : class
         {
@@ -309,9 +416,13 @@ internal static class GraduationDemoSeed
             }
         }
 
-        // One past session and two sessions starting relative to seed time.
+        // Use Amman dates for the same-day workshop, including when setup runs near midnight.
         var sessionTitles = new[] { "Understanding scrolling triggers", "Focus reset workshop", "Building better digital habits" };
-        var times = new[] { now.AddDays(-3), now.AddHours(2), now.AddHours(4) };
+        var amman = TimeZoneInfo.FindSystemTimeZoneById(Zone);
+        var lastSlotToday = TimeZoneInfo.ConvertTimeToUtc(today.ToDateTime(new TimeOnly(23, 45)), amman);
+        var tomorrowWorkshop = TimeZoneInfo.ConvertTimeToUtc(today.AddDays(1).ToDateTime(new TimeOnly(16, 0)), amman);
+        var sameDayWorkshop = now.AddHours(2) < lastSlotToday ? now.AddHours(2) : lastSlotToday;
+        var times = new[] { now.AddDays(-3), sameDayWorkshop, tomorrowWorkshop };
         for (var s = 0; s < times.Length; s++)
         {
             var session = await Save(new Session { PublicId = Guid.NewGuid(), InitiativeId = initiative.Id, Purpose = "Session",
@@ -361,12 +472,14 @@ internal static class GraduationDemoSeed
             new { demo = true, accounts = 24, groups = 2, students = 20 }, now));
         await db.SaveChangesAsync(ct);
         // Verify the exact credentials that the MVC login uses, before committing.
-        // On any failure SQL changes roll back and Development startup reports it.
-        var fixtureUser = await users.FindByEmailAsync(Email("institution"));
-        if (fixtureUser is null || !await users.CheckPasswordAsync(fixtureUser, password))
-            throw new InvalidOperationException("The generated institution login did not pass Identity password verification.");
+        // Verify all new logins before committing the fixture.
+        foreach (var email in Emails)
+        {
+            var fixtureUser = await users.FindByEmailAsync(email);
+            if (fixtureUser is null || !await users.CheckPasswordAsync(fixtureUser, password))
+                throw new InvalidOperationException("A generated login did not pass Identity password verification.");
+        }
         await tx.CommitAsync(ct);
-        Console.WriteLine("Graduation demo created and Identity credentials verified: 24 accounts, 2 groups, 20 students, 60 assignment recipients, 3 sessions and 3 reports.");
-        Console.WriteLine("No existing administrator credentials were changed.");
+        return "created";
     }
 }

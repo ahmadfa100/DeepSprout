@@ -46,26 +46,55 @@ jobs:
           done
           echo "SQL Server smoke fixture could not be prepared"
           exit 1
-      - name: Start real MVC host and check demo status
+      - name: Verify the fixture through MVC, then restart and verify Production safety
         shell: bash
         run: |
-          dotnet run --project src/DeepSprout.Web -c Release --no-build --no-launch-profile --urls http://127.0.0.1:18080 > /tmp/deepsprout-smoke.log 2>&1 &
-          PID=$!
-          ok=0
-          for i in {1..35}; do
-            if ! kill -0 "$PID" 2>/dev/null; then
-              echo "Web host exited early"; cat /tmp/deepsprout-smoke.log; exit 1
+          app=src/DeepSprout.Web
+          smoke=tests/DeepSprout.GraduationDemoSmoke
+          base=https://127.0.0.1:18080
+          export ASPNETCORE_Kestrel__Certificates__Default__Path="$RUNNER_TEMP/graduation-smoke.pfx"
+          export ASPNETCORE_Kestrel__Certificates__Default__Password=DisposableSmokeCertificate
+          dotnet dev-certs https -ep "$ASPNETCORE_Kestrel__Certificates__Default__Path" -p "$ASPNETCORE_Kestrel__Certificates__Default__Password"
+          stop() {
+            if [ -n "${pid:-}" ]; then
+              kill "$pid" 2>/dev/null || true
+              wait "$pid" || true
+              pid=
             fi
-            if curl -fsS http://127.0.0.1:18080/__graduation-demo/status > /tmp/deepsprout-status.json; then
-              ok=1; break
-            fi
-            sleep 2
-          done
-          if [ "$ok" != 1 ]; then cat /tmp/deepsprout-smoke.log; exit 1; fi
-          cat /tmp/deepsprout-status.json
-          python3 -c 'import json; d=json.load(open("/tmp/deepsprout-status.json")); assert d["demoAccountCount"]==24 and d["institutionAccountExists"] and d["institutionAccountActive"] and not d["institutionAccountLocked"], d'
-      - name: Verify all logins, scoped records and existing admin
-        run: dotnet run --project tests/DeepSprout.GraduationDemoSmoke -c Release --no-build -- verify
+          }
+          trap stop EXIT
+          start() {
+            (cd "$app" && exec env ASPNETCORE_ENVIRONMENT="$1" ASPNETCORE_URLS="$base" dotnet bin/Release/net10.0/DeepSprout.Web.dll) >> /tmp/deepsprout-smoke.log 2>&1 &
+            pid=$!
+            for i in {1..35}; do
+              if ! kill -0 "$pid" 2>/dev/null; then return 1; fi
+              if curl -kfsS "$base/src/pages/auth/login/login.html" > /dev/null; then return 0; fi
+              sleep 2
+            done
+            return 1
+          }
+          db() { dotnet "$smoke/bin/Release/net10.0/DeepSprout.GraduationDemoSmoke.dll" "$1"; }
+
+          start Production
+          node "$smoke/http-smoke.mjs" "$base" --production
+          db unseeded
+          stop
+
+          start Development
+          node "$smoke/http-smoke.mjs" "$base" --synthetic-admin
+          db verify
+          before="$(db snapshot)"
+          stop
+
+          start Development
+          curl -kfsS "$base/__graduation-demo/status" | python3 -c 'import json,sys; assert json.load(sys.stdin)["seedState"]=="existing"'
+          db verify
+          test "$before" = "$(db snapshot)"
+          stop
+
+          start Production
+          node "$smoke/http-smoke.mjs" "$base" --production
+          test "$before" = "$(db snapshot)"
       - name: Print host output if smoke fails
         if: failure()
         run: cat /tmp/deepsprout-smoke.log || true

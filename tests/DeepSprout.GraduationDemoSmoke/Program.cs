@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-if (args.Length != 1 || args[0] is not ("prepare" or "verify"))
-    throw new ArgumentException("Expected prepare or verify");
+if (args.Length != 1 || args[0] is not ("prepare" or "verify" or "unseeded" or "snapshot"))
+    throw new ArgumentException("Expected prepare, verify, unseeded or snapshot");
 var connection = Environment.GetEnvironmentVariable("DEEPSPROUT_V5_CONNECTION")
     ?? throw new InvalidOperationException("Set DEEPSPROUT_V5_CONNECTION to a disposable SQL Server test database.");
 // Intentionally refuse any DB that is not the GitHub Actions smoke fixture.
@@ -56,6 +56,28 @@ if (args[0] == "prepare")
     }
     Console.WriteLine("Disposable V5 migration and admin prepared.");
 }
+else if (args[0] == "unseeded")
+{
+    if (await db.Organization.AnyAsync() || await db.Users.CountAsync() != 1)
+        throw new InvalidOperationException("The disposable database should still contain only the original admin.");
+    Console.WriteLine("PASS: Production did not create demo data.");
+}
+else if (args[0] == "snapshot")
+{
+    // Hash persisted fixture identities, progress and the synthetic administrator's credentials
+    // so the restart test can compare values without recording the credentials themselves.
+    var snapshot = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        accounts = await db.Users.OrderBy(row => row.Id).Select(row => new { row.Id, row.PasswordHash, row.SecurityStamp }).ToArrayAsync(),
+        groups = await db.OperationalGroup.OrderBy(row => row.Id).Select(row => row.PublicId).ToArrayAsync(),
+        applications = await db.InitiativeApplication.OrderBy(row => row.Id).Select(row => row.PublicId).ToArrayAsync(),
+        recipients = await db.AssignmentRecipient.OrderBy(row => row.Id).Select(row => new { row.Id, row.Status, row.LastAttemptNo }).ToArrayAsync(),
+        attempts = await db.SubmissionAttempt.OrderBy(row => row.Id).Select(row => new { row.Id, row.SubmittedAtUtc }).ToArrayAsync(),
+        sessions = await db.Session.OrderBy(row => row.Id).Select(row => new { row.PublicId, row.StartsAtUtc }).ToArrayAsync(),
+        reports = await db.OperationalReport.OrderBy(row => row.Id).Select(row => row.PublicId).ToArrayAsync()
+    });
+    Console.WriteLine(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(snapshot)));
+}
 else
 {
     var keys = new[] { "institution", "supervisor", "coach01", "coach02" }
@@ -75,12 +97,21 @@ else
         recipients = await db.AssignmentRecipient.CountAsync(),
         sessions = await db.Session.CountAsync(),
         reports = await db.OperationalReport.CountAsync(),
-        profiles = await db.IndividualProfile.CountAsync();
+        profiles = await db.IndividualProfile.CountAsync(),
+        registrations = await db.SessionRegistration.CountAsync(row => row.Status == "Confirmed"),
+        completions = await (from completion in db.Set<Completion>()
+                             join application in db.InitiativeApplication on completion.ApplicationId equals (long?)application.Id
+                             join initiative in db.Initiative on application.InitiativeId equals initiative.Id
+                             where completion.Kind == "Initiative" && completion.Status == "Completed"
+                                 && application.Status == "Completed" && initiative.Status == "Completed"
+                                 && completion.PersonId == application.PersonId && completion.EvaluatedAtUtc == application.EndedAtUtc
+                             select completion.Id).CountAsync();
     if (groups != 2 || memberships != 20 || applications != 26 || recipients != 60
-        || sessions != 3 || reports != 3 || profiles != 20)
-        throw new InvalidOperationException($"Unexpected seeded counts: groups={groups}, members={memberships}, applications={applications}, recipients={recipients}, sessions={sessions}, reports={reports}, profiles={profiles}.");
+        || sessions != 3 || reports != 3 || profiles != 20 || registrations != 60 || completions != 6)
+        throw new InvalidOperationException($"Unexpected seeded counts: groups={groups}, members={memberships}, applications={applications}, recipients={recipients}, sessions={sessions}, reports={reports}, profiles={profiles}, registrations={registrations}, completions={completions}.");
     var admin = await users.FindByEmailAsync("ahmad100.fa100@gmail.com");
-    if (admin is null || !await db.Person.AnyAsync(p => p.Id == admin.PersonId && p.PlatformRole == "Admin"))
-        throw new InvalidOperationException("Admin role was lost.");
-    Console.WriteLine("PASS: 24 Identity logins, 2 groups, 20 memberships, 26 applications, 60 recipients, 3 sessions, 3 reports, 20 profiles, admin unchanged.");
+    if (admin is null || !await db.Person.AnyAsync(p => p.Id == admin.PersonId && p.PlatformRole == "Admin") ||
+        !await users.CheckPasswordAsync(admin, "AdminSmokePass@2026"))
+        throw new InvalidOperationException("The original smoke administrator cannot authenticate as Admin.");
+    Console.WriteLine("PASS: 24 Identity logins, 2 groups, 20 memberships, 26 applications, 6 linked completions, 60 recipients, 3 sessions, 60 registrations, 3 reports, 20 profiles, original admin login.");
 }

@@ -49,7 +49,9 @@ public sealed partial class AccountController(
         model.ReturnUrl = SafeReturnUrl(model.ReturnUrl, "");
         if (!ModelState.IsValid) return View(LoginView, model);
 
-        var user = await users.FindByEmailAsync(model.Email.Trim());
+        var email = model.Email.Trim();
+        var user = !environment.IsDevelopment() && GraduationDemoSeed.IsDemoEmail(email)
+            ? null : await users.FindByEmailAsync(email);
         if (user is null || await users.IsLockedOutAsync(user))
         {
             ModelState.AddModelError("", "Invalid email or password, or this account is temporarily unavailable.");
