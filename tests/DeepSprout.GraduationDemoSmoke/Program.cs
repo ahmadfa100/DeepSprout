@@ -16,6 +16,7 @@ if (!new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connection).Initial
 
 var services = new ServiceCollection();
 services.AddLogging();
+services.AddDataProtection();
 services.AddDbContext<DeepSproutV5DbContext>(o => o.UseSqlServer(connection));
 services.AddIdentityCore<ApplicationUser>(options =>
 {
