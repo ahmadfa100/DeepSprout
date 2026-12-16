@@ -38,7 +38,7 @@ export function renderLiveGarden(garden, picker = '') {
       <small>Practice ${esc(row.practiceVersion)} · Assignment revision ${esc(row.assignmentRevision)}</small>
       ${row.correctedAtUtc ? `<small>Approval superseded on ${esc(fmtDate(row.correctedAtUtc))}</small>` : ''}</div>
       <time datetime="${esc(row.approvedAtUtc)}">${esc(fmtDate(row.approvedAtUtc))}</time></li>`).join('')}</ul>` :
-    '<p class="iw-muted">No eligible collective evidence has been recorded yet.</p>';
+    '<p class="iw-muted">Scored practice submissions appear here after coach approval.</p>';
   return head({eyebrow:'GROUP GARDEN · '+garden.institution,title:garden.title,lead:'One shared Garden across all Initiative groups.',meta:picker})
     + stats([stat(garden.contributionCount,'Qualifying contributions'),stat(garden.contributorCount,'Contributing students'),
       stat(garden.contributingGroupCount,'Contributing groups')])

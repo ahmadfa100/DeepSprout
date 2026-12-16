@@ -13,10 +13,11 @@ using Microsoft.EntityFrameworkCore;
 namespace DeepSprout.Web.Services;
 
 // The local graduation fixture runs only during Development startup.
-internal static class GraduationDemoSeed
+internal static partial class GraduationDemoSeed
 {
     private const string Domain = "deepsprout-demo.test";
     private const string Zone = "Asia/Amman";
+    private const string CurrentInitiativeTitle = "Focus & Digital Balance (Demo)";
     internal const string InstitutionEmail = "institution@" + Domain;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal static readonly string[] Emails = new[] { "institution", "supervisor", "coach01", "coach02" }
@@ -186,6 +187,7 @@ internal static class GraduationDemoSeed
                 if (demoUser.AccessFailedCount > 0 && !(await users.ResetAccessFailedCountAsync(demoUser)).Succeeded)
                     throw new InvalidOperationException("Could not clear the demo identity's failed sign-in count.");
             }
+            await SeedGardenHistory(db, catalog, institutionId, admin.Id, now, ct);
             await tx.CommitAsync(ct);
             return "existing";
         }
@@ -275,7 +277,7 @@ internal static class GraduationDemoSeed
             await db.SaveChangesAsync(ct);
             return (row, rev);
         }
-        var (initiative, terms) = await MakeInitiative("Focus & Digital Balance (Demo)", started, now.AddDays(16), false);
+        var (initiative, terms) = await MakeInitiative(CurrentInitiativeTitle, started, now.AddDays(16), false);
         var (previous, previousTerms) = await MakeInitiative("Digital Habits Foundations (Demo)", now.AddDays(-55), now.AddDays(-25), true);
 
         async Task<StaffAppointment> Appoint(Initiative target, Person person, string role, DateTime date)
@@ -471,7 +473,7 @@ internal static class GraduationDemoSeed
         db.Add(PersonalRecords.Audit(admin.Id, nameof(Organization), org.Id, "GraduationDemoSeeded",
             new { demo = true, accounts = 24, groups = 2, students = 20 }, now));
         await db.SaveChangesAsync(ct);
-        // Verify the exact credentials that the MVC login uses, before committing.
+        await SeedGardenHistory(db, catalog, org.Id, admin.Id, DateTime.UtcNow, ct);
         // Verify all new logins before committing the fixture.
         foreach (var email in Emails)
         {
