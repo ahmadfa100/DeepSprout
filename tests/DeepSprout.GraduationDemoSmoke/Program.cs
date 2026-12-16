@@ -94,7 +94,10 @@ else
     int groups = await db.OperationalGroup.CountAsync(),
         memberships = await db.GroupMembership.CountAsync(m => m.Status == "Active"),
         applications = await db.InitiativeApplication.CountAsync(),
-        recipients = await db.AssignmentRecipient.CountAsync(),
+        recipients = await (from recipient in db.AssignmentRecipient
+                            join assignment in db.Set<Assignment>() on recipient.AssignmentId equals assignment.Id
+                            where assignment.Status == "Published" select recipient.Id).CountAsync(),
+        gardenAttempts = await db.Set<PracticeAttempt>().CountAsync(row => row.Source == "Assignment" && row.Valid == true),
         sessions = await db.Session.CountAsync(),
         reports = await db.OperationalReport.CountAsync(),
         profiles = await db.IndividualProfile.CountAsync(),
@@ -107,8 +110,8 @@ else
                                  && completion.PersonId == application.PersonId && completion.EvaluatedAtUtc == application.EndedAtUtc
                              select completion.Id).CountAsync();
     if (groups != 2 || memberships != 20 || applications != 26 || recipients != 60
-        || sessions != 3 || reports != 3 || profiles != 20 || registrations != 60 || completions != 6)
-        throw new InvalidOperationException($"Unexpected seeded counts: groups={groups}, members={memberships}, applications={applications}, recipients={recipients}, sessions={sessions}, reports={reports}, profiles={profiles}, registrations={registrations}, completions={completions}.");
+        || sessions != 3 || reports != 3 || profiles != 20 || registrations != 60 || completions != 6 || gardenAttempts != 6)
+        throw new InvalidOperationException($"Unexpected seeded counts: groups={groups}, members={memberships}, applications={applications}, recipients={recipients}, sessions={sessions}, reports={reports}, profiles={profiles}, registrations={registrations}, completions={completions}, gardenAttempts={gardenAttempts}.");
     var admin = await users.FindByEmailAsync("ahmad100.fa100@gmail.com");
     if (admin is null || !await db.Person.AnyAsync(p => p.Id == admin.PersonId && p.PlatformRole == "Admin") ||
         !await users.CheckPasswordAsync(admin, "AdminSmokePass@2026"))

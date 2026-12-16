@@ -86,8 +86,15 @@ if (process.argv.includes('--production')) {
     assert.equal(grouping.groups.length, 2);
     assert.equal(grouping.students.length, 20);
     assert.equal((await json(rep.request, `/api/initiative-reports/Representative/${id}`)).reports.length, 3);
+    const gardenPath = `/api/initiative-gardens/${id}/`;
+    const garden = await json(rep.request, gardenPath+'Representative');
+    assert.equal(garden.contributionCount, 6);
+    assert.equal(garden.contributorCount, 6);
+    assert.equal(garden.contributingGroupCount, 2);
+    assert.equal(garden.history.length, 6);
 
     const supervisor = (await login(demoEmail('supervisor'))).request;
+    assert.deepEqual(await json(supervisor, gardenPath+'Supervisor'), garden);
     const summary = await json(supervisor, `/api/initiative-reports/Supervisor/${id}`);
     assert.equal(summary.groups.length, 2);
     assert.equal(summary.reports.length, 3);
@@ -98,12 +105,17 @@ if (process.argv.includes('--production')) {
 
     for (const [key, index] of [['coach01', 0], ['coach02', 1]]) {
         const coach = (await login(demoEmail(key))).request;
+        assert.deepEqual(await json(coach, gardenPath+'Coach'), garden);
         const work = await json(coach, `/api/initiative-work/coach/${id}`);
         assert.equal(work.groups.length, 1);
         assert.equal(work.groups[0].name, grouping.groups[index].name);
         assert.equal(work.students.length, 10);
-        assert.equal(work.assignments.length, 3);
-        const recipients = work.assignments.flatMap(assignment => assignment.recipients);
+        const published = work.assignments.filter(assignment => assignment.status === 'Published');
+        assert.equal(published.length, 3);
+        const closed = work.assignments.filter(assignment => assignment.status === 'Closed');
+        assert.equal(closed.length, 1);
+        assert.equal(closed[0].recipients.length, 3);
+        const recipients = published.flatMap(assignment => assignment.recipients);
         assert.equal(recipients.length, 30);
         for (const state of ['Approved', 'Submitted', 'NeedsRevision']) {
             assert.ok(recipients.some(row => row.status === state), state);
@@ -123,8 +135,11 @@ if (process.argv.includes('--production')) {
         const history = dashboard.memberships.find(row => row.title === 'Digital Habits Foundations (Demo)');
         assert.equal(history?.status, i <= 6 ? 'Completed' : undefined);
         const tasks = await json(student, `/api/initiative-work/mine?initiative=${id}`);
-        assert.equal(tasks.length, 3);
-        if (i === 1 || i === 11) assert.ok(tasks.some(task => task.attempts.length > 0));
+        assert.equal(tasks.filter(task => task.assignmentStatus === 'Published').length, 3);
+        if (i === 1 || i === 11) {
+            assert.ok(tasks.some(task => task.assignmentStatus === 'Closed' && task.attempts.length > 0));
+            assert.deepEqual(await json(student, gardenPath+'Student'), garden);
+        }
         assert.equal((await json(student, '/api/initiative-sessions/mine')).length, 3);
         await json(student, '/api/recovery-plan');
         await json(student, '/api/personal-garden');
