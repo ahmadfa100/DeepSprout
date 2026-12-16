@@ -21,7 +21,9 @@ internal static class GraduationDemoSeed
     {
         if (!app.Environment.IsDevelopment())
             throw new InvalidOperationException("The graduation seed is Development-only.");
-        var password = Environment.GetEnvironmentVariable("DEEPSPROUT_DEMO_PASSWORD");
+        // Only this Development-only fixture uses this disposable test password.
+        // Visual Studio profile settings are optional; local environment may override it.
+        var password = Environment.GetEnvironmentVariable("DEEPSPROUT_DEMO_PASSWORD") ?? "DeepSprout@Demo2026";
         if (string.IsNullOrWhiteSpace(password) || password.Length < 12)
             throw new InvalidOperationException("Set DEEPSPROUT_DEMO_PASSWORD to a strong test-only password.");
 
