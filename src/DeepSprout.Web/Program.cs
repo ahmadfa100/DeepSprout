@@ -228,6 +228,8 @@ builder.Services.AddAuthorization(options => options.AddPolicy(PersonalRecords.I
     policy => policy.RequireAuthenticatedUser().RequireClaim(PersonalRecords.IndividualClaim, "true")));
 
 var app = builder.Build();
+if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("GraduationDemo:Enabled"))
+    await GraduationDemoSeed.Run(app);
 var pages = app.Services.GetRequiredService<PageCatalog>();
 
 if (!string.IsNullOrEmpty(localProxyHost)) app.UseForwardedHeaders();
