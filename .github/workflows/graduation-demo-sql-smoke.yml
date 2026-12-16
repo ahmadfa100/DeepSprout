@@ -1,0 +1,71 @@
+name: Graduation demo SQL login smoke
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/DeepSprout.GraduationDemoSmoke/**"
+      - ".github/workflows/graduation-demo-sql-smoke.yml"
+  workflow_dispatch:
+
+jobs:
+  sql-login:
+    runs-on: ubuntu-latest
+    services:
+      sql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "Smoke!TestPass2026"
+          MSSQL_PID: "Developer"
+    env:
+      ASPNETCORE_ENVIRONMENT: Development
+      GraduationDemo__Enabled: "true"
+      DEEPSPROUT_DEMO_PASSWORD: "DeepSprout@Demo2026"
+      WorkflowNotifications__Enabled: "false"
+      Jwt__SigningKey: "test-only-smoke-signing-key-not-for-production-2026-XXXXXX"
+      DEEPSPROUT_V5_CONNECTION: "Server=localhost,1433;Database=DeepSprout_GraduationSmoke;User Id=sa;Password=Smoke!TestPass2026;Encrypt=False;TrustServerCertificate=True"
+      ConnectionStrings__DeepSprout: "Server=localhost,1433;Database=DeepSprout_GraduationSmoke;User Id=sa;Password=Smoke!TestPass2026;Encrypt=False;TrustServerCertificate=True"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build smoke harness and web app
+        run: |
+          dotnet build tests/DeepSprout.GraduationDemoSmoke/DeepSprout.GraduationDemoSmoke.csproj -c Release
+          dotnet build src/DeepSprout.Web/DeepSprout.Web.csproj -c Release
+      - name: Create disposable V5 database and original admin
+        shell: bash
+        run: |
+          for i in {1..15}; do
+            if dotnet run --project tests/DeepSprout.GraduationDemoSmoke -c Release --no-build -- prepare; then exit 0; fi
+            sleep 4
+          done
+          echo "SQL Server smoke fixture could not be prepared"
+          exit 1
+      - name: Start real MVC host and check demo status
+        shell: bash
+        run: |
+          dotnet run --project src/DeepSprout.Web -c Release --no-build --no-launch-profile --urls http://127.0.0.1:18080 > /tmp/deepsprout-smoke.log 2>&1 &
+          PID=$!
+          ok=0
+          for i in {1..35}; do
+            if ! kill -0 "$PID" 2>/dev/null; then
+              echo "Web host exited early"; cat /tmp/deepsprout-smoke.log; exit 1
+            fi
+            if curl -fsS http://127.0.0.1:18080/__graduation-demo/status > /tmp/deepsprout-status.json; then
+              ok=1; break
+            fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then cat /tmp/deepsprout-smoke.log; exit 1; fi
+          cat /tmp/deepsprout-status.json
+          python3 -c 'import json; d=json.load(open("/tmp/deepsprout-status.json")); assert d["demoAccountCount"]==24 and d["institutionAccountExists"] and d["institutionAccountActive"] and not d["institutionAccountLocked"], d'
+      - name: Verify all logins, scoped records and existing admin
+        run: dotnet run --project tests/DeepSprout.GraduationDemoSmoke -c Release --no-build -- verify
+      - name: Print host output if smoke fails
+        if: failure()
+        run: cat /tmp/deepsprout-smoke.log || true
