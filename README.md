@@ -187,6 +187,14 @@ Razor views are compiled into the site DLL, while CSS and JavaScript are served 
 
 Publish with `dotnet publish src/DeepSprout.Web/DeepSprout.Web.csproj -c Release`.
 
+### SQL-backed graduation demo
+
+Start `DeepSprout.Web` in Development against the migrated V5 database containing the existing active platform administrator. Development startup creates the fixture once. Restarting verifies the fixture and preserves its progress. Set `GraduationDemo__Enabled=false` to skip bootstrap on a Development launch.
+
+Open [graduation demo status](https://localhost:7443/__graduation-demo/status) from the same machine. Confirm the build revision, process ID, SQL server and database, and a seed state of `created` or `existing`. If you see the custom 404, compare the PID listening on port 7443 and its assembly version with your intended checkout, then confirm the host runs in Development. For `missingMigrations`, `administratorMissingOrInactive`, `partialOrConflictingData` or `failed`, check the startup log before changing the database.
+
+Use the [normal sign-in form](https://localhost:7443/src/pages/auth/login/login.html) with `institution@deepsprout-demo.test`, `supervisor@deepsprout-demo.test`, `coach01@deepsprout-demo.test`, `coach02@deepsprout-demo.test`, or `student01@deepsprout-demo.test` through `student20@deepsprout-demo.test`. The disposable password for those accounts is `DeepSprout@Demo2026`. The automated HTTP smoke check is `node tests/DeepSprout.GraduationDemoSmoke/http-smoke.mjs https://localhost:7443`.
+
 
 ## Status and roadmap
 

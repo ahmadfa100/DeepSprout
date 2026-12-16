@@ -190,6 +190,11 @@ var authentication = builder.Services.AddAuthentication(JwtBearerDefaults.Authen
                 var users = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
                 var db = context.HttpContext.RequestServices.GetRequiredService<DeepSproutV5DbContext>();
                 var user = await users.FindByIdAsync(userId.ToString());
+                if (!builder.Environment.IsDevelopment() && GraduationDemoSeed.IsDemoEmail(user?.Email))
+                {
+                    context.Fail("Invalid account.");
+                    return;
+                }
                 var person = user is null || user.SecurityStamp != stamp ? null : await db.Set<DeepSprout.Domain.V5.Person>()
                     .AsNoTracking().SingleOrDefaultAsync(row => row.Id == user.PersonId && row.Status == "Active");
                 if (person is null)
@@ -228,58 +233,8 @@ builder.Services.AddAuthorization(options => options.AddPolicy(PersonalRecords.I
     policy => policy.RequireAuthenticatedUser().RequireClaim(PersonalRecords.IndividualClaim, "true")));
 
 var app = builder.Build();
-// The graduation fixture is enabled by default ONLY for local Development runs.
- // A launch profile is not required: Visual Studio, dotnet run, and IDE restarts
- // use the same local setup. Set GraduationDemo:Enabled=false to opt out.
-if (app.Environment.IsDevelopment() && app.Configuration.GetValue("GraduationDemo:Enabled", true))
-{
-    app.Logger.LogInformation("Graduation demo bootstrap is enabled for Development.");
-    try
-    {
-        await GraduationDemoSeed.Run(app);
-        app.Logger.LogInformation("Graduation demo bootstrap verified.");
-    }
-    catch (Exception exception)
-    {
-        app.Logger.LogCritical(exception, "Graduation demo bootstrap failed. The demo accounts are NOT ready.");
-        throw;
-    }
-}
+await GraduationDemoSeed.ConfigureDevelopment(app);
 var pages = app.Services.GetRequiredService<PageCatalog>();
-
-// Local diagnostic for the exact Visual Studio server/database being used.
-// No passwords or private user details are returned. This route does not exist in Production.
-if (app.Environment.IsDevelopment())
-{
-    app.Use(async (context, next) =>
-    {
-        if (context.Request.Path.Equals("/__graduation-demo/status", StringComparison.OrdinalIgnoreCase))
-        {
-            using var diagnostics = context.RequestServices.CreateScope();
-            var database = diagnostics.ServiceProvider.GetRequiredService<DeepSproutV5DbContext>();
-            var identity = diagnostics.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            const string demoEmail = "institution@deepsprout-demo.test";
-            var institutionUser = await identity.FindByEmailAsync(demoEmail);
-            var active = institutionUser != null && await database.Person.AnyAsync(p =>
-                p.Id == institutionUser.PersonId && p.Status == "Active");
-            var count = await database.Users.CountAsync(u => u.Email != null &&
-                u.Email.EndsWith("@deepsprout-demo.test"));
-            context.Response.Headers.CacheControl = "no-store";
-            await context.Response.WriteAsJsonAsync(new
-            {
-                runningBuildHasGraduationDemo = true,
-                environment = app.Environment.EnvironmentName,
-                institutionAccountExists = institutionUser != null,
-                institutionAccountActive = active,
-                institutionAccountLocked = institutionUser != null && await identity.IsLockedOutAsync(institutionUser),
-                demoAccountCount = count,
-                expectedDemoAccountCount = 24
-            });
-            return;
-        }
-        await next();
-    });
-}
 
 if (!string.IsNullOrEmpty(localProxyHost)) app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment())

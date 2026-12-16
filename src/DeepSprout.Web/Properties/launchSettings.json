@@ -5,9 +5,7 @@
       "launchBrowser": true,
       "applicationUrl": "https://localhost:7443",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development",
-        "GraduationDemo__Enabled": "true",
-        "DEEPSPROUT_DEMO_PASSWORD": "DeepSprout@Demo2026"
+        "ASPNETCORE_ENVIRONMENT": "Development"
       }
     }
   }
