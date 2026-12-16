@@ -21,7 +21,9 @@ internal static class GraduationDemoSeed
     {
         if (!app.Environment.IsDevelopment())
             throw new InvalidOperationException("The graduation seed is Development-only.");
-        var password = Environment.GetEnvironmentVariable("DEEPSPROUT_DEMO_PASSWORD");
+        // Only this Development-only fixture uses this disposable test password.
+        // Visual Studio profile settings are optional; local environment may override it.
+        var password = Environment.GetEnvironmentVariable("DEEPSPROUT_DEMO_PASSWORD") ?? "DeepSprout@Demo2026";
         if (string.IsNullOrWhiteSpace(password) || password.Length < 12)
             throw new InvalidOperationException("Set DEEPSPROUT_DEMO_PASSWORD to a strong test-only password.");
 
@@ -47,10 +49,37 @@ internal static class GraduationDemoSeed
             .Concat(Enumerable.Range(1, 20).Select(i => $"student{i:00}")).ToArray();
         var emails = keys.Select(k => Email(k).ToUpperInvariant()).ToArray();
         var existing = await db.Users.CountAsync(u => emails.Contains(u.NormalizedEmail!), ct);
-        var marker = await db.Organization.AnyAsync(o => o.OfficialContactEmail == Email("institution"), ct);
+        var institutionEmail = Email("institution");
+        var marker = await db.Organization.AnyAsync(o => o.OfficialContactEmail == institutionEmail, ct);
         if (marker && existing == keys.Length)
         {
-            Console.WriteLine("Graduation demo already exists. Nothing changed; existing progress and passwords preserved.");
+            // The seeded .test identities are dedicated demo accounts. A failed prior
+            // login can lock an account; and a prior test run might have used a
+            // different temporary password. Keep ALL learning data but restore the
+            // documented local credentials on each Development startup.
+            foreach (var key in keys)
+            {
+                var demoUser = await users.FindByEmailAsync(Email(key))
+                    ?? throw new InvalidOperationException("Demo identity missing for " + key);
+                if (!await users.CheckPasswordAsync(demoUser, password))
+                {
+                    var resetToken = await users.GeneratePasswordResetTokenAsync(demoUser);
+                    var reset = await users.ResetPasswordAsync(demoUser, resetToken, password);
+                    if (!reset.Succeeded)
+                        throw new InvalidOperationException("Could not restore a demo password for " + key +
+                            ": " + string.Join("; ", reset.Errors.Select(e => e.Code)));
+                }
+                if (await users.IsLockedOutAsync(demoUser))
+                {
+                    var unlocked = await users.SetLockoutEndDateAsync(demoUser, null);
+                    if (!unlocked.Succeeded)
+                        throw new InvalidOperationException("Could not unlock demo identity for " + key);
+                }
+                if (demoUser.AccessFailedCount > 0)
+                    await users.ResetAccessFailedCountAsync(demoUser);
+            }
+            await tx.CommitAsync(ct);
+            Console.WriteLine("Graduation demo: 24 accounts verified; documented demo passwords usable. Existing progress preserved.");
             return;
         }
         if (marker || existing != 0 || await db.Person.AnyAsync(p => p.NormalizedEmail != null && emails.Contains(p.NormalizedEmail), ct))
@@ -331,8 +360,13 @@ internal static class GraduationDemoSeed
         db.Add(PersonalRecords.Audit(admin.Id, nameof(Organization), org.Id, "GraduationDemoSeeded",
             new { demo = true, accounts = 24, groups = 2, students = 20 }, now));
         await db.SaveChangesAsync(ct);
+        // Verify the exact credentials that the MVC login uses, before committing.
+        // On any failure SQL changes roll back and Development startup reports it.
+        var fixtureUser = await users.FindByEmailAsync(Email("institution"));
+        if (fixtureUser is null || !await users.CheckPasswordAsync(fixtureUser, password))
+            throw new InvalidOperationException("The generated institution login did not pass Identity password verification.");
         await tx.CommitAsync(ct);
-        Console.WriteLine("Graduation demo created: 24 accounts, 2 groups, 20 students, 60 assignment recipients, 3 sessions and 3 reports.");
+        Console.WriteLine("Graduation demo created and Identity credentials verified: 24 accounts, 2 groups, 20 students, 60 assignment recipients, 3 sessions and 3 reports.");
         Console.WriteLine("No existing administrator credentials were changed.");
     }
 }
