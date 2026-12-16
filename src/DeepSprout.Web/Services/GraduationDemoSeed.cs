@@ -47,7 +47,8 @@ internal static class GraduationDemoSeed
             .Concat(Enumerable.Range(1, 20).Select(i => $"student{i:00}")).ToArray();
         var emails = keys.Select(k => Email(k).ToUpperInvariant()).ToArray();
         var existing = await db.Users.CountAsync(u => emails.Contains(u.NormalizedEmail!), ct);
-        var marker = await db.Organization.AnyAsync(o => o.OfficialContactEmail == Email("institution"), ct);
+        var institutionEmail = Email("institution");
+        var marker = await db.Organization.AnyAsync(o => o.OfficialContactEmail == institutionEmail, ct);
         if (marker && existing == keys.Length)
         {
             // The seeded .test identities are dedicated demo accounts. A failed prior
