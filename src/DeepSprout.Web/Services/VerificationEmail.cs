@@ -38,6 +38,14 @@ public sealed class VerificationEmail(IConfiguration configuration, IWebHostEnvi
             "If you did not create a DeepSprout account, you can ignore this email.", ct);
     }
 
+    internal static bool IsReservedDomain(string recipient)
+    {
+        var domain = recipient[(recipient.LastIndexOf('@') + 1)..].TrimEnd('.').ToLowerInvariant();
+        return domain is "test" or "example" or "invalid" or "localhost" || domain.EndsWith(".test") ||
+            domain.EndsWith(".example") || domain.EndsWith(".invalid") || domain.EndsWith(".localhost") ||
+            domain is "example.com" or "example.net" or "example.org";
+    }
+
     internal string? WorkflowLink(string path) => PublicOrigin() is { } origin ? new Uri(origin, path).AbsoluteUri : null;
 
     internal enum Outcome { Sent, Transient, Permanent }
@@ -51,6 +59,12 @@ public sealed class VerificationEmail(IConfiguration configuration, IWebHostEnvi
         Guid? eventId = null, string? html = null)
     {
         if (!IsConfigured) return Outcome.Transient;
+        // Reserved test domains (RFC 2606) never receive mail. Seeded showcase accounts use them.
+        if (IsReservedDomain(recipient))
+        {
+            logger.LogInformation("Email to a reserved test domain was not delivered.");
+            return Outcome.Permanent;
+        }
         using var message = new MimeMessage();
         message.From.Add(new MailboxAddress(Setting("SenderName") ?? "DeepSprout", MailboxAddress.Parse(Setting("SenderEmail")!).Address));
         message.To.Add(new MailboxAddress("", recipient));

@@ -28,7 +28,7 @@ public sealed partial class AccountController(
 {
     private const string LoginView = "~/Views/Auth/Login.cshtml";
     private const string RegisterView = "~/Views/Auth/Register.cshtml";
-    private const string LoginPath = "/src/pages/auth/login/login.html";
+    private const string LoginPath = "/login";
     private const string OnboardingPath = PersonalRecords.OnboardingPath;
     private const string DefaultDestination = PersonalRecords.HomePath;
 
@@ -80,17 +80,17 @@ public sealed partial class AccountController(
         if (returnUrl.Length > 0) return LocalRedirect(returnUrl);
 
         if (await PersonalRecords.PlatformAdmins(db).AnyAsync(person => person.Id == user.PersonId))
-            return LocalRedirect("/admin.html");
+            return LocalRedirect("/admin");
 
         if (!await db.Set<Person>().AnyAsync(person => person.Id == user.PersonId && person.IndividualEnabledAtUtc != null))
         {
             var institution = await InstitutionAccess.VerifiedInstitutions(db, user.PersonId).Select(row => (Guid?)row.PublicId).FirstOrDefaultAsync();
             if (institution is Guid institutionId)
-                return LocalRedirect($"/workspaces.html?partner=live#/organization/dashboard?institution={institutionId}");
+                return LocalRedirect($"/workspaces?partner=live#/organization/dashboard?institution={institutionId}");
             if (await db.StaffAppointment.AnyAsync(row => row.PersonId == user.PersonId && row.Status == "Active"))
-                return LocalRedirect("/workspaces.html?partner=live#/auth/staff-access");
+                return LocalRedirect("/workspaces?partner=live#/auth/staff-access");
             if (await db.InitiativeApplication.AnyAsync(row => row.PersonId == user.PersonId))
-                return LocalRedirect("/workspaces.html?partner=live#/student/dashboard");
+                return LocalRedirect("/workspaces?partner=live#/student/dashboard");
             return LocalRedirect(PartnerController.ApplicationPath);
         }
 
@@ -233,6 +233,8 @@ public sealed partial class AccountController(
             {
                 var result = await users.UpdateSecurityStampAsync(user);
                 if (!result.Succeeded) return StatusCode(StatusCodes.Status500InternalServerError);
+                // This browser stops receiving the person's Web Push notifications once they sign out here.
+                await AzmPush.RevokeOnSignOut(db, Request, Response, user.PersonId, DateTime.UtcNow, HttpContext.RequestAborted);
             }
         }
         await HttpContext.SignOutAsync(GoogleSignIn.External);

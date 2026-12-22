@@ -15,11 +15,13 @@ namespace DeepSprout.Web.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/initiative-attendance")]
-public sealed class InitiativeExcusesController(DeepSproutV5DbContext db, AttendanceQrService attendance, TimeProvider clock) : ControllerBase
+public sealed class InitiativeExcusesController(DeepSproutV5DbContext db, AttendanceQrService attendance, TimeProvider clock,
+    AssignmentFiles files) : ControllerBase
 {
     private const string Resource = "session.AbsenceExcuse";
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record ExcuseInput(Guid RegistrationId, [Required, MaxLength(1000)] string Reason);
+    public sealed record DocumentInput(Guid RegistrationId, [Required, MaxLength(1000)] string Reason);
     public sealed record DecisionInput([Required] string Decision, [Required, MaxLength(1000)] string Reason,
         [Required, MaxLength(30)] string Version);
 
@@ -65,7 +67,7 @@ public sealed class InitiativeExcusesController(DeepSproutV5DbContext db, Attend
                 canSubmit = usable && row.record?.Status == "Absent" && row.excuse is null && target.Status is "Published" or "Completed",
                 excuse = row.excuse is null ? null : new { id = row.excuse.PublicId, row.excuse.Status, row.excuse.Reason,
                     createdAtUtc = Utc(row.excuse.CreatedAtUtc), recommendedAtUtc = Utc(row.excuse.RecommendedAtUtc),
-                    decidedAtUtc = Utc(row.excuse.DecidedAtUtc), row.excuse.DecisionReason }
+                    decidedAtUtc = Utc(row.excuse.DecidedAtUtc), row.excuse.DecisionReason, document = DocumentUrl(row.excuse) }
             };
         }));
     }
@@ -93,7 +95,7 @@ public sealed class InitiativeExcusesController(DeepSproutV5DbContext db, Attend
             recommender = item.Row.RecommendedByPersonId is long recommender ? authors.GetValueOrDefault(recommender) : null,
             decisionMaker = item.Row.DecidedByPersonId is long decider ? authors.GetValueOrDefault(decider) : null,
             item.Row.DecisionReason, createdAtUtc = Utc(item.Row.CreatedAtUtc), recommendedAtUtc = Utc(item.Row.RecommendedAtUtc),
-            decidedAtUtc = Utc(item.Row.DecidedAtUtc), version = Version(item.Row.RowVersion),
+            decidedAtUtc = Utc(item.Row.DecidedAtUtc), version = Version(item.Row.RowVersion), document = DocumentUrl(item.Row),
             canRecommend = role == "Supervisor" && item.Row.PersonId != actor && item.Row.Status == "Submitted" && item.attendanceStatus == "Absent",
             canDecide = role == "Representative" && item.Row.PersonId != actor &&
                 item.Row.Status == "Recommended" && item.attendanceStatus == "Absent"
@@ -101,9 +103,28 @@ public sealed class InitiativeExcusesController(DeepSproutV5DbContext db, Attend
     }
 
     [HttpPost("sessions/{sessionId:guid}/excuse")]
-    public async Task<IActionResult> Submit(Guid sessionId, ExcuseInput input, CancellationToken ct)
+    public Task<IActionResult> Submit(Guid sessionId, ExcuseInput input, CancellationToken ct) =>
+        SubmitExcuse(sessionId, input.RegistrationId, input.Reason, null, ct);
+
+    // A supporting document such as a medical note or travel letter: PDF, PNG or JPEG.
+    [HttpPost("sessions/{sessionId:guid}/excuse/document")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    public async Task<IActionResult> SubmitWithDocument(Guid sessionId, [FromForm] DocumentInput input, IFormFile document,
+        CancellationToken ct)
     {
-        var reason = input.Reason.Trim();
+        if (!new[] { ".pdf", ".png", ".jpg", ".jpeg" }.Contains(Path.GetExtension(document.FileName).ToLowerInvariant()))
+            return BadRequest("Attach a PDF, PNG or JPEG supporting document.");
+        AssignmentFiles.Upload upload;
+        try { upload = await files.Validate(document, false, ct); }
+        catch (InvalidDataException error) { return BadRequest(error.Message); }
+        return await SubmitExcuse(sessionId, input.RegistrationId, input.Reason, upload, ct);
+    }
+
+    private async Task<IActionResult> SubmitExcuse(Guid sessionId, Guid registrationId, string text,
+        AssignmentFiles.Upload? upload, CancellationToken ct)
+    {
+        var reason = text.Trim();
         if (reason.Length == 0) return BadRequest("Enter a reason for the absence.");
         if (await PersonalRecords.PersonId(db, User, ct) is not long actor) return Unauthorized();
         try
@@ -112,7 +133,7 @@ public sealed class InitiativeExcusesController(DeepSproutV5DbContext db, Attend
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var session = await attendance.LockSession(sessionId, parent, ct);
             var registration = await db.SessionRegistration.AsNoTracking().SingleOrDefaultAsync(row => row.SessionId == session.Id &&
-                row.PersonId == actor && row.PublicId == input.RegistrationId && row.Status == "Confirmed", ct);
+                row.PersonId == actor && row.PublicId == registrationId && row.Status == "Confirmed", ct);
             if (registration is null) return NotFound();
             var active = await InitiativeSessions.Read(db).AnyAsync(row => row.Session.Id == session.Id && row.Institution.Status == "Verified" &&
                 row.Institution.Kind == "Institution" && (row.Initiative.Status == "Published" ||
@@ -126,14 +147,21 @@ public sealed class InitiativeExcusesController(DeepSproutV5DbContext db, Attend
             if (existing is not null)
                 return existing.PersonId == actor && reason == existing.Reason ? Ok(Saved(existing)) : Conflict("An excuse is already recorded for this absence.");
             var now = PersonalRecords.Now(clock);
+            using var staged = upload is null ? null : await files.Store(upload, actor, now, ct, AssignmentFiles.ExcusePurpose);
+            if (staged is not null)
+            {
+                db.Add(staged.File);
+                await db.SaveChangesAsync(ct);
+            }
             var excuse = new AbsenceExcuse { PublicId = Guid.NewGuid(), AttendanceId = entry.Id, PersonId = actor,
-                Reason = reason, CreatedAtUtc = now, Status = "Submitted" };
+                Reason = reason, FileId = staged?.File.Id, CreatedAtUtc = now, Status = "Submitted" };
             db.Add(excuse);
             await db.SaveChangesAsync(ct);
             Audit(db, Resource, excuse.Id, actor, "Participant", "ExcuseSubmitted", null, excuse.Status, null, now,
-                new { sessionId, registrationId = registration.PublicId });
+                new { sessionId, registrationId = registration.PublicId, document = upload?.Name });
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            if (staged is not null) staged.Committed = true;
             return Ok(Saved(excuse));
         }
         catch (AttendanceQrException error) { return StatusCode(error.Status, error.Message); }
@@ -214,6 +242,32 @@ public sealed class InitiativeExcusesController(DeepSproutV5DbContext db, Attend
         "Supervisor" => attendance.Supervisors(initiative.Id, now).AnyAsync(row => row.PersonId == actor, ct),
         _ => Task.FromResult(false)
     };
+
+    [HttpGet("excuses/{id:guid}/document")]
+    public async Task<IActionResult> Document(Guid id, CancellationToken ct)
+    {
+        if (await PersonalRecords.PersonId(db, User, ct) is not long actor) return Unauthorized();
+        var row = await (from excuse in db.Set<AbsenceExcuse>().AsNoTracking()
+                         join entry in db.Attendance on excuse.AttendanceId equals entry.Id
+                         join session in InitiativeSessions.Rows(db) on entry.SessionId equals session.Id
+                         join initiative in db.Set<Initiative>() on session.InitiativeId equals (long?)initiative.Id
+                         where excuse.PublicId == id && excuse.FileId != null
+                         select new { excuse, initiative }).SingleOrDefaultAsync(ct);
+        if (row is null) return NotFound();
+        var now = PersonalRecords.Now(clock);
+        if (row.excuse.PersonId != actor && !await Allowed("Supervisor", row.initiative, actor, now, ct) &&
+            !await Allowed("Representative", row.initiative, actor, now, ct)) return NotFound();
+        var file = await db.SecureFile.AsNoTracking().SingleOrDefaultAsync(item => item.Id == row.excuse.FileId &&
+            item.OwnerPersonId == row.excuse.PersonId, ct);
+        if (file is null || files.Open(file) is not { } stream) return NotFound();
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+        var extension = file.MimeType switch { "application/pdf" => ".pdf", "image/png" => ".png", _ => ".jpg" };
+        return File(stream, file.MimeType, "supporting-document" + extension);
+    }
+
+    private static string? DocumentUrl(AbsenceExcuse row) =>
+        row.FileId is null ? null : $"/api/initiative-attendance/excuses/{row.PublicId}/document";
 
     private static object Saved(AbsenceExcuse row) => new { id = row.PublicId, row.Status, version = Version(row.RowVersion) };
 }

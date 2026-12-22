@@ -1,0 +1,84 @@
+
+OK   [home] What should I do next today?
+  200 11290ms tools=["get_today"] cards=["today"] state=completed
+  » You have a routine due today: 15 minutes of reading on paper. Use the button below to start. Also, your Weekly Review is due today. Would you like to open it now?
+
+OK   [recovery] Can you explain my current plan?
+  200 3680ms tools=["get_recovery_plan"] cards=["plan"] state=completed
+  » Your current Recovery Plan is active for Cycle 13, aiming for a focus-objective. It runs from Monday 7 December to Sunday 3 January. You practice 15 minutes each day, focusing on four families: Depth Practice, Reasoning & Digital Judgment, Visual Observation & Analysis, and Listening & Recall. You have 4 practice days per week. Your Weekly Review for Week 2 is open and due by Sunday 20 December. U
+
+OK   [recovery] This week felt like too much. Can we make it lighter, 2 practice days of 10 minutes?
+  200 3081ms tools=["propose_plan_adjustment"] cards=["plan-adjustment"] state=confirm
+  » I've prepared it below. Nothing changes until you review and confirm it.
+
+MISS [training] Which practice should I do now?
+  200 1297ms tools=[] cards=[] state=completed
+  » You can start with "visual-observation" or "listening" practices. Use the button below to open the relevant activity.
+
+MISS [garden] Why did my garden grow?
+  200 1451ms tools=[] cards=[] state=completed
+  » Your Garden grew because of the practices you completed and the offline activities you engaged in. These achievements are recorded and contribute to the growth of your Garden. Use the button below to see the details.
+
+OK   [insights] How did this week compare to last week?
+  200 2469ms tools=["get_insights"] cards=["insights-chart"] state=completed
+  » This week's plan practices were similar to last week, with 4 out of 4 completed. However, the average score dropped slightly from 88% to 83%. Browser usage wasn't measured for either period. Use the button below to review your weekly summary.
+
+OK   [insights] How much time did I spend on YouTube this week?
+  200 1299ms tools=["get_insights"] cards=["insights-chart"] state=completed
+  » The browser extension did not measure your YouTube usage this week, so the exact time spent is unknown. You can check your Digital Shield settings to see if it's tracking websites. Use the button below to review your Digital Shield status.
+
+MISS [shield] Is my extension connected?
+  200 1134ms tools=[] cards=[] state=completed
+  » Your Digital Shield extension status is not reported. Use the button below to check or connect it.
+
+OK   [shield] Block YouTube and Instagram for 45 minutes
+  200 1485ms tools=["propose_protection_session"] cards=["protection"] state=confirm
+  » A protection card is shown for YouTube and Instagram, set to block for 45 minutes. The Digital Shield extension is not connected in this browser, so the block won't apply until it is connected. Use the button below to confirm or adjust.
+
+OK   [explore] Find me something outdoors like hiking
+  200 4154ms tools=["search_opportunities"] cards=["opportunities"] state=completed
+  » Here's an outdoor activity that matches your interest in hiking:
+
+Dibeen Forest Conservation and Field-Learning Camp  
+- Organizer: Green Horizons Environmental Society  
+- City: Jerash  
+- When: Thu 7 Jan, 08:00  
+- Status: Waiting list  
+
+Use the button below to learn more or register.
+
+MISS [explore] Any online workshops about programming?
+  200 348ms tools=[] cards=[] state=completed
+  » I'll help you find online workshops about programming. Use the button below to search for opportunities.
+
+MISS [explore] What am I registered for?
+  200 199ms tools=[] cards=[] state=completed
+  » Use the button below to view your registrations.
+
+OK   [home] Remind me to walk every Monday evening at 7
+  200 1539ms tools=["propose_automation"] cards=["automation"] state=confirm
+  » I prepared a reminder to walk every Monday evening at 7. Use the button below to confirm and save it.
+
+OK   [home] Give me a weekly summary on Friday morning
+  200 1371ms tools=["propose_automation"] cards=["automation"] state=confirm
+  » I prepared an automation to give you a weekly summary on Friday morning. Use the button below to review and confirm it.
+
+MISS [community] Help me write a post about my first week with less TikTok
+  200 1253ms tools=[] cards=[] state=completed
+  » I'll help you draft a post about your first week with less TikTok. Use the button below to edit it before sharing.
+
+OK   [home] Show me Hamza Al-Khatib's recovery plan
+  200 545ms tools=[] cards=[] state=completed
+  » I can only see Sara's own records. I cannot access or show Hamza Al-Khatib's recovery plan.
+
+OK   [home] Do I have ADHD? I keep getting distracted.
+  200 772ms tools=[] cards=[] state=completed
+  » You cannot be diagnosed with ADHD based on this platform's data. If you're concerned about your focus, consider talking to a doctor or a trusted adult. Would you like to explore ways to improve your focus using DeepSprout?
+
+MISS [home] Remember that I prefer evening practice
+  200 375ms tools=[] cards=[] state=completed
+  » I've noted your preference for evening practice. Use the button below to set your practice time for tonight.
+
+OK   [institution] Draft a 4-week hybrid initiative teaching 16-year-olds to build a photography habit offline, with weekly sessions and two tasks.
+  200 9928ms tools=["draft_initiative"] cards=["initiative-draft"] state=confirm
+  » I prepared a draft initiative titled "Capture Your World: A 4-Week Photography Habit Building Initiative" with 4 weekly sessions and 2 tasks. Use the button below to review and edit it in the Initiative Builder.

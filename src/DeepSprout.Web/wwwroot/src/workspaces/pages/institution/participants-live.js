@@ -19,7 +19,7 @@ export function render(ctx) {
   const title = 'Applications & Students';
   if (!initiative) return head({eyebrow:'ADMISSIONS',title}) +
     emptyState('No published Initiatives yet.','Publish an Initiative to start receiving applications.',
-      u.link('Open Initiatives',path('organization/initiatives'),'button primary'));
+      u.link('Open Initiatives',path('organization/initiatives'),'button primary'),'people');
   const all = data.applications;
   const counts = Object.fromEntries(Object.entries(groups).map(([key,[,values]]) =>
     [key,all.filter(row=>values.includes(row.application.status)).length]));
@@ -49,12 +49,16 @@ export function render(ctx) {
   const picker = select('live-admission-initiative','Initiative',
     data.initiatives.filter(i=>i.version).map(i=>[i.id,i.title]),initiative.id);
   return head({eyebrow:'ADMISSIONS',title,lead:'Review applications and manage accepted students.',meta:picker})
-    + stats([stat(counts.accepted,'Accepted students',{of:initiative.capacity}),
+    + stats([initiative.status === 'Completed' ?
+        stat(all.filter(row=>row.application.status === 'Completed').length,'Students who completed',{of:initiative.capacity}) :
+        stat(counts.accepted,'Accepted students',{of:initiative.capacity}),
       stat(counts.accepted+counts.suspended,'Seats in use',{hint:'Includes suspended students',of:initiative.capacity}),
       stat(counts.pending,'Pending applications'),stat(initiative.queued,'Waiting list')])
     + tabs(Object.entries(groups).map(([key,[name]])=>[name,path(queuePath(initiative.id,key)),key,counts[key]]),active)
     + card(label, rows.length ? u.filterBar(statuses.length > 1 ? statuses : [])+
-      u.table(['Applicant','Application','Mode','Status','Actions'],rows) : '<p class="iw-muted">No applications in this view.</p>');
+      u.table(['Applicant','Application','Mode','Status','Actions'],rows) :
+      all.length ? '<p class="iw-muted">No applications in this view.</p>' :
+        emptyState('No applications yet','Applications will appear here when people apply to this Initiative.','','people'));
 }
 
 export async function action(action,target,ctx,request) {

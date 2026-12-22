@@ -5,6 +5,7 @@
  * is disabled under prefers-reduced-motion.
  */
 import * as u from '../../ui.js';
+import {emptyIllustration} from '../../../shared/empty-illustration.js';
 import {seatCap,seatsUsed,acceptedCount,activeGrantsFor,isActiveSupervisor,isActiveCoach,representativeOrg,registrationState,executionPhase,needsSupervisor,MAX_SUPERVISORS,today} from '../../initiative-rules.js';
 
 export const esc = u.esc;
@@ -38,8 +39,9 @@ export function attention(items) {
   if (!items.length) return `<div class="iw-calm">${u.icon('check')}<div><strong>Nothing needs you right now.</strong><p>New applications, staffing gaps and excuses will appear here.</p></div></div>`;
   return `<ul class="iw-attention">${items.map(item => `<li class="is-${item.tone || 'attention'}"><span class="iw-dot" aria-hidden="true"></span><div><strong>${esc(item.title)}</strong>${item.text ? `<p>${esc(item.text)}</p>` : ''}</div>${item.href ? u.link(item.action || 'Open', item.href, 'button quiet small') : ''}</li>`).join('')}</ul>`;
 }
-export function emptyState(title, text, action = '') {
-  return `<div class="iw-empty iw-reveal"><img src="assets/onboarding/bimo-calm.png" alt="" width="96" height="120"><h2>${esc(title)}</h2><p>${esc(text)}</p>${action}</div>`;
+export function emptyState(title, text, action = '', art = '') {
+  const visual = art ? emptyIllustration(art) : '<img src="assets/onboarding/bimo-calm.png" alt="" width="96" height="120">';
+  return `<div class="iw-empty iw-reveal">${visual}<h2>${esc(title)}</h2><p>${esc(text)}</p>${action}</div>`;
 }
 /** Accessible horizontal bars; widths animate in once (CSS), values are the source counts. */
 export function bars(series, {unit = ''} = {}) {

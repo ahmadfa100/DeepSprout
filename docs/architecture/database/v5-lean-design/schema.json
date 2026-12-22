@@ -1,22 +1,22 @@
 {
- "version": "v5-lean-3",
+ "version": "v5-lean-5",
  "generatedFrom": "generator/model.mjs + v4 schema.json (read-only)",
- "tableCount": 61,
+ "tableCount": 63,
  "stats": {
-  "tables": 61,
+  "tables": 63,
   "modules": 19,
-  "columns": 811,
-  "foreignKeys": 152,
-  "uniqueConstraints": 97,
-  "filteredUnique": 42,
-  "checks": 120,
-  "jsonColumns": 42,
+  "columns": 847,
+  "foreignKeys": 156,
+  "uniqueConstraints": 105,
+  "filteredUnique": 49,
+  "checks": 130,
+  "jsonColumns": 44,
   "rowVersionTables": 21,
   "triggers": 0,
   "storedProcedures": 0,
   "mapping": {
    "KEEP": 58,
-   "ADDED": 3,
+   "ADDED": 5,
    "MERGE": 25,
    "REMOVE": 4,
    "DEFER": 9
@@ -29,7 +29,7 @@
   },
   "wide": {
    "v4": 9,
-   "v5": 7
+   "v5": 8
   }
  },
  "tables": [
@@ -4234,6 +4234,13 @@
      "nullable": true,
      "default": null,
      "note": "Earlier versions: title, instructions, due date, reason, time. Recipients keep the version they were assigned."
+    },
+    {
+     "name": "AssessmentJson",
+     "type": "nvarchar(max)",
+     "nullable": true,
+     "default": null,
+     "note": "Learning objectives, required deliverables, rubric criteria with points, maximum grade and Coach resource files. Null means an ungraded task."
     }
    ],
    "primaryKey": [
@@ -4593,6 +4600,20 @@
      "nullable": true,
      "default": null,
      "note": "from v4 ReviewPrivateNote"
+    },
+    {
+     "name": "Score",
+     "type": "decimal(6,2)",
+     "nullable": true,
+     "default": null,
+     "note": "Numeric grade out of the assignment maximum grade. Null for ungraded tasks."
+    },
+    {
+     "name": "RubricScoresJson",
+     "type": "nvarchar(max)",
+     "nullable": true,
+     "default": null,
+     "note": "Points awarded per rubric criterion with an optional comment each."
     }
    ],
    "primaryKey": [
@@ -8555,16 +8576,16 @@
    ],
    "checks": [
     {
-     "name": "CK_SecureFile_Purpose",
-     "expression": "Purpose IN ('VerificationEvidence','ExcuseAttachment','SubmissionAttachment','FormAnswer','IncidentAttachment','PostImage')"
-    },
-    {
      "name": "CK_SecureFile_Status",
      "expression": "Status IN ('Pending','Available','Quarantined','Deleted')"
+    },
+    {
+     "name": "CK_SecureFile_Purpose",
+     "expression": "Purpose IN ('VerificationEvidence','ExcuseAttachment','SubmissionAttachment','AssignmentResource','FormAnswer','IncidentAttachment','PostImage')"
     }
    ],
    "indexes": [],
-   "purpose": "Every uploaded private file (verification proofs, excuses, incident files, submissions, post images).",
+   "purpose": "Every uploaded private file (verification proofs, excuses, incident files, submissions, Coach assignment resources, post images).",
    "absorbs": [],
    "base": "files.SecureFile"
   },
@@ -8587,28 +8608,49 @@
      "type": "bigint",
      "nullable": false,
      "default": null,
-     "note": "The signed-in person who started Checkout. Resolved on the server, never sent by the browser."
+     "note": "The signed-in person who started Checkout (for an organization plan: the Institution Representative who paid). Resolved on the server, never sent by the browser."
+    },
+    {
+     "name": "OrganizationId",
+     "type": "bigint",
+     "nullable": true,
+     "default": null,
+     "note": "Set only for an Organization Growth subscription. Null for a personal Plus subscription."
+    },
+    {
+     "name": "PlanCode",
+     "type": "nvarchar(24)",
+     "nullable": false,
+     "default": "'PersonalPlus'",
+     "note": "Paid plan: PersonalPlus or OrganizationGrowth. Free and Starter have no row."
     },
     {
      "name": "PlanInterval",
      "type": "nvarchar(12)",
      "nullable": false,
      "default": null,
-     "note": "DeepSprout Plus plan: Monthly or Annual."
+     "note": "Billing interval of the paid plan: Monthly or Annual."
+    },
+    {
+     "name": "Provider",
+     "type": "nvarchar(12)",
+     "nullable": false,
+     "default": "'Stripe'",
+     "note": "Stripe (automatic renewal) or JoPACC (CliQ, manual renewal: each period is a separate verified payment)."
     },
     {
      "name": "Status",
      "type": "nvarchar(16)",
      "nullable": false,
      "default": "'Pending'",
-     "note": "Pending = Checkout started. Later values follow the Stripe subscription status (incomplete, active, past_due, unpaid, paused, canceled, incomplete_expired). Expired also covers a Checkout that ended without paying."
+     "note": "Pending = Checkout or a JoPACC payment started. Stripe rows follow the Stripe subscription status (incomplete, active, past_due, unpaid, paused, canceled, incomplete_expired). Expired also covers a Checkout or JoPACC payment that ended without a verified payment, and a JoPACC period that ran out."
     },
     {
      "name": "StripeCustomerId",
      "type": "varchar(255)",
-     "nullable": false,
+     "nullable": true,
      "default": null,
-     "note": "Stripe Customer (cus_...) that DeepSprout created for this person."
+     "note": "Stripe Customer (cus_...) that DeepSprout created for this person or organization. Null for JoPACC."
     },
     {
      "name": "StripeCheckoutSessionId",
@@ -8627,23 +8669,23 @@
     {
      "name": "StripePriceId",
      "type": "varchar(255)",
-     "nullable": false,
+     "nullable": true,
      "default": null,
-     "note": "Configured Stripe Price (price_...) chosen by the server from the plan."
+     "note": "Configured Stripe Price (price_...) chosen by the server from the plan. Null for JoPACC."
     },
     {
      "name": "Currency",
      "type": "char(3)",
      "nullable": false,
      "default": "'USD'",
-     "note": "ISO currency of the price."
+     "note": "ISO currency of the price: USD for Stripe, JOD for JoPACC."
     },
     {
      "name": "UnitAmountMinor",
      "type": "int",
      "nullable": false,
      "default": null,
-     "note": "Price per billing interval in cents (399 monthly, 2999 annual). Integer, never floating point."
+     "note": "Price per billing interval in the minor unit of the currency: cents for USD (399), fils for JOD (2829 = 2.829 JOD). Integer, never floating point."
     },
     {
      "name": "CurrentPeriodStartUtc",
@@ -8709,6 +8751,10 @@
     {
      "column": "PersonId",
      "references": "iam.Person"
+    },
+    {
+     "column": "OrganizationId",
+     "references": "org.Organization"
     }
    ],
    "unique": [
@@ -8728,7 +8774,13 @@
      "columns": [
       "PersonId"
      ],
-     "filter": "Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused')"
+     "filter": "OrganizationId IS NULL AND Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused')"
+    },
+    {
+     "columns": [
+      "OrganizationId"
+     ],
+     "filter": "OrganizationId IS NOT NULL AND Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused')"
     }
    ],
    "checks": [
@@ -8742,7 +8794,7 @@
     },
     {
      "name": "CK_Subscription_Currency",
-     "expression": "Currency IN ('USD')"
+     "expression": "Currency IN ('USD','JOD')"
     },
     {
      "name": "CK_Subscription_Amount",
@@ -8750,7 +8802,15 @@
     },
     {
      "name": "CK_Subscription_Linked",
-     "expression": "Status IN ('Pending','Expired') OR StripeSubscriptionId IS NOT NULL"
+     "expression": "Status IN ('Pending','Expired') OR Provider = 'JoPACC' OR StripeSubscriptionId IS NOT NULL"
+    },
+    {
+     "name": "CK_Subscription_PlanCode",
+     "expression": "(PlanCode = 'PersonalPlus' AND OrganizationId IS NULL) OR (PlanCode = 'OrganizationGrowth' AND OrganizationId IS NOT NULL)"
+    },
+    {
+     "name": "CK_Subscription_Provider",
+     "expression": "(Provider = 'Stripe' AND Currency = 'USD' AND StripeCustomerId IS NOT NULL AND StripePriceId IS NOT NULL) OR (Provider = 'JoPACC' AND Currency = 'JOD' AND StripeCustomerId IS NULL AND StripePriceId IS NULL AND StripeCheckoutSessionId IS NULL AND StripeSubscriptionId IS NULL)"
     }
    ],
    "indexes": [
@@ -8763,12 +8823,19 @@
     },
     {
      "columns": [
+      "OrganizationId",
+      "CreatedAtUtc"
+     ],
+     "filter": null
+    },
+    {
+     "columns": [
       "StripeCustomerId"
      ],
      "filter": null
     }
    ],
-   "purpose": "One DeepSprout Plus subscription of one person in Stripe Sandbox and its lifecycle. Ended subscriptions stay as history; a person has at most one live subscription.",
+   "purpose": "One paid subscription and its lifecycle: DeepSprout Plus of one person, or Organization Growth of one organization, paid through Stripe Sandbox or JoPACC/CliQ Sandbox. Ended subscriptions stay as history; a person has at most one live personal subscription and an organization at most one live organization subscription.",
    "absorbs": [],
    "base": null
   },
@@ -8791,14 +8858,21 @@
      "type": "bigint",
      "nullable": false,
      "default": null,
-     "note": "Subscription the invoice belongs to."
+     "note": "Subscription the payment belongs to."
+    },
+    {
+     "name": "Provider",
+     "type": "nvarchar(12)",
+     "nullable": false,
+     "default": "'Stripe'",
+     "note": "Stripe (one invoice) or JoPACC (one CliQ payment attempt)."
     },
     {
      "name": "StripeInvoiceId",
      "type": "varchar(255)",
-     "nullable": false,
+     "nullable": true,
      "default": null,
-     "note": "Stripe Invoice (in_...). One invoice is one row, whichever events describe it."
+     "note": "Stripe Invoice (in_...). One invoice is one row, whichever events describe it. Null for JoPACC."
     },
     {
      "name": "StripePaymentIntentId",
@@ -8808,46 +8882,95 @@
      "note": "Stripe PaymentIntent (pi_...) when Stripe reports one. No card data is stored."
     },
     {
+     "name": "IdempotencyKey",
+     "type": "uniqueidentifier",
+     "nullable": true,
+     "default": null,
+     "note": "JoPACC only: DeepSprout's stable key for this one payment attempt, created before the provider is called and sent as x-idempotency-key. A retry reuses the stored attempt instead of initiating a second payment."
+    },
+    {
+     "name": "ProviderMessageId",
+     "type": "varchar(64)",
+     "nullable": true,
+     "default": null,
+     "note": "JoPACC messageId returned by payment initiation; the key for server-side status checks."
+    },
+    {
+     "name": "ProviderInstructionId",
+     "type": "varchar(64)",
+     "nullable": true,
+     "default": null,
+     "note": "JoPACC instructionId of the single instruction in the payment."
+    },
+    {
+     "name": "ProviderConfirmationId",
+     "type": "varchar(64)",
+     "nullable": true,
+     "default": null,
+     "note": "JoPACC confirmationId returned by instruction confirmation."
+    },
+    {
+     "name": "ProviderResult",
+     "type": "nvarchar(40)",
+     "nullable": true,
+     "default": null,
+     "note": "Latest result text reported by JoPACC (for example Accepted). Shown for transparency; only a configured final result can mark the payment Paid."
+    },
+    {
      "name": "Status",
      "type": "nvarchar(12)",
      "nullable": false,
      "default": null,
-     "note": "Paid = Stripe marked the invoice paid. Failed = the latest payment attempt failed."
+     "note": "Stripe: Paid or Failed. JoPACC: Pending until server-side verification gives a final result, then Paid, Failed, Cancelled (by the payer) or Expired (no final result in time)."
     },
     {
      "name": "BillingReason",
      "type": "nvarchar(40)",
      "nullable": true,
      "default": null,
-     "note": "Stripe billing reason, for example subscription_create or subscription_cycle (renewal)."
+     "note": "Stripe billing reason (subscription_create, subscription_cycle) or manual_first / manual_renewal for JoPACC."
     },
     {
      "name": "AmountMinor",
      "type": "int",
      "nullable": false,
      "default": null,
-     "note": "Amount in cents: paid amount for Paid, amount due for Failed."
+     "note": "Amount in the minor unit of the currency (cents or fils): paid amount for Paid, amount due otherwise. Always calculated by the server."
     },
     {
      "name": "Currency",
      "type": "char(3)",
      "nullable": false,
      "default": "'USD'",
-     "note": "ISO currency of the invoice."
+     "note": "ISO currency: USD for Stripe, JOD for JoPACC."
     },
     {
      "name": "InvoiceCreatedAtUtc",
      "type": "datetime2(3)",
      "nullable": false,
      "default": null,
-     "note": "When Stripe created the invoice."
+     "note": "When Stripe created the invoice, or when DeepSprout created the JoPACC payment attempt."
     },
     {
      "name": "PaidAtUtc",
      "type": "datetime2(3)",
      "nullable": true,
      "default": null,
-     "note": "When Stripe marked the invoice paid."
+     "note": "When the payment was verified as paid."
+    },
+    {
+     "name": "ExpiresAtUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "JoPACC only: when a Pending attempt stops waiting for a final result and becomes Expired."
+    },
+    {
+     "name": "LastCheckedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "JoPACC only: last server-side status verification."
     },
     {
      "name": "CreatedAtUtc",
@@ -8871,17 +8994,35 @@
      "columns": [
       "StripeInvoiceId"
      ],
-     "filter": null
+     "filter": "StripeInvoiceId IS NOT NULL"
+    },
+    {
+     "columns": [
+      "IdempotencyKey"
+     ],
+     "filter": "IdempotencyKey IS NOT NULL"
+    },
+    {
+     "columns": [
+      "ProviderMessageId"
+     ],
+     "filter": "ProviderMessageId IS NOT NULL"
+    },
+    {
+     "columns": [
+      "SubscriptionId"
+     ],
+     "filter": "Status = 'Pending'"
     }
    ],
    "checks": [
     {
      "name": "CK_Payment_Status",
-     "expression": "Status IN ('Paid','Failed')"
+     "expression": "Status IN ('Pending','Paid','Failed','Cancelled','Expired')"
     },
     {
      "name": "CK_Payment_Currency",
-     "expression": "Currency IN ('USD')"
+     "expression": "Currency IN ('USD','JOD')"
     },
     {
      "name": "CK_Payment_Amount",
@@ -8890,9 +9031,20 @@
     {
      "name": "CK_Payment_Paid",
      "expression": "(Status = 'Paid' AND PaidAtUtc IS NOT NULL) OR (Status <> 'Paid' AND PaidAtUtc IS NULL)"
+    },
+    {
+     "name": "CK_Payment_Provider",
+     "expression": "(Provider = 'Stripe' AND Currency = 'USD' AND StripeInvoiceId IS NOT NULL AND IdempotencyKey IS NULL AND Status IN ('Paid','Failed')) OR (Provider = 'JoPACC' AND Currency = 'JOD' AND StripeInvoiceId IS NULL AND StripePaymentIntentId IS NULL AND IdempotencyKey IS NOT NULL)"
     }
    ],
    "indexes": [
+    {
+     "columns": [
+      "SubscriptionId",
+      "InvoiceCreatedAtUtc"
+     ],
+     "filter": null
+    },
     {
      "columns": [
       "Status",
@@ -8901,7 +9053,7 @@
      "filter": null
     }
    ],
-   "purpose": "One Stripe Sandbox invoice of a subscription: paid or failed. Only Paid rows count as collected demo revenue.",
+   "purpose": "One payment of a subscription: a Stripe Sandbox invoice (paid or failed) or one JoPACC/CliQ Sandbox payment attempt and its verified outcome. Only Paid rows count as collected demo revenue.",
    "absorbs": [],
    "base": null
   },
@@ -9019,6 +9171,272 @@
     }
    ],
    "purpose": "One signed Stripe webhook event and whether DeepSprout processed it. No raw payload or payment details are stored.",
+   "absorbs": [],
+   "base": null
+  },
+  {
+   "table": "billing.UsageCounter",
+   "module": "billing",
+   "rowKind": "mutable",
+   "rv": false,
+   "retired": false,
+   "columns": [
+    {
+     "name": "Id",
+     "type": "bigint",
+     "nullable": false,
+     "default": "IDENTITY(1,1)",
+     "note": ""
+    },
+    {
+     "name": "PersonId",
+     "type": "bigint",
+     "nullable": true,
+     "default": null,
+     "note": "Person whose personal allowance is used. Exactly one of PersonId and OrganizationId is set."
+    },
+    {
+     "name": "OrganizationId",
+     "type": "bigint",
+     "nullable": true,
+     "default": null,
+     "note": "Organization whose shared staff allowance is used."
+    },
+    {
+     "name": "Metric",
+     "type": "nvarchar(24)",
+     "nullable": false,
+     "default": null,
+     "note": "AzmRequest (one Azm answer) or AzmVoiceSeconds (seconds of transcribed or spoken Azm audio)."
+    },
+    {
+     "name": "PeriodStart",
+     "type": "date",
+     "nullable": false,
+     "default": null,
+     "note": "First day (UTC) of the calendar month the usage belongs to. A new month starts a new row, so allowances reset without a job."
+    },
+    {
+     "name": "Used",
+     "type": "int",
+     "nullable": false,
+     "default": "0",
+     "note": "Units used in the month. Changed only by one conditional UPDATE (Used + n <= limit), so concurrent requests cannot pass the limit; a failed request gives its unit back."
+    },
+    {
+     "name": "LastUsedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "Last time a unit was used or returned."
+    },
+    {
+     "name": "CreatedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": false,
+     "default": "SYSUTCDATETIME()",
+     "note": ""
+    }
+   ],
+   "primaryKey": [
+    "Id"
+   ],
+   "foreignKeys": [
+    {
+     "column": "PersonId",
+     "references": "iam.Person"
+    },
+    {
+     "column": "OrganizationId",
+     "references": "org.Organization"
+    }
+   ],
+   "unique": [
+    {
+     "columns": [
+      "PersonId",
+      "Metric",
+      "PeriodStart"
+     ],
+     "filter": "PersonId IS NOT NULL"
+    },
+    {
+     "columns": [
+      "OrganizationId",
+      "Metric",
+      "PeriodStart"
+     ],
+     "filter": "OrganizationId IS NOT NULL"
+    }
+   ],
+   "checks": [
+    {
+     "name": "CK_UsageCounter_Owner",
+     "expression": "(PersonId IS NOT NULL AND OrganizationId IS NULL) OR (PersonId IS NULL AND OrganizationId IS NOT NULL)"
+    },
+    {
+     "name": "CK_UsageCounter_Metric",
+     "expression": "Metric IN ('AzmRequest','AzmVoiceSeconds')"
+    },
+    {
+     "name": "CK_UsageCounter_Used",
+     "expression": "Used >= 0"
+    },
+    {
+     "name": "CK_UsageCounter_PeriodStart",
+     "expression": "DAY(PeriodStart) = 1"
+    }
+   ],
+   "indexes": [],
+   "purpose": "Monthly usage of a metered allowance (Azm requests, Azm voice seconds) by one person or one organization.",
+   "absorbs": [],
+   "base": null
+  },
+  {
+   "table": "ops.PushSubscription",
+   "module": "ops",
+   "rowKind": "mutable",
+   "rv": false,
+   "retired": false,
+   "columns": [
+    {
+     "name": "Id",
+     "type": "bigint",
+     "nullable": false,
+     "default": "IDENTITY(1,1)",
+     "note": ""
+    },
+    {
+     "name": "PublicId",
+     "type": "uniqueidentifier",
+     "nullable": false,
+     "default": "NEWSEQUENTIALID()",
+     "note": "Identifies the device in the person settings list. The internal Id is never sent to the browser."
+    },
+    {
+     "name": "PersonId",
+     "type": "bigint",
+     "nullable": false,
+     "default": null,
+     "note": "Signed-in person who allowed notifications on this browser. Resolved on the server, never sent by the browser."
+    },
+    {
+     "name": "Endpoint",
+     "type": "varchar(800)",
+     "nullable": false,
+     "default": null,
+     "note": "Push service URL of this browser profile (https, allow-listed push service host). A secret capability: never logged or shown."
+    },
+    {
+     "name": "P256dh",
+     "type": "varchar(120)",
+     "nullable": false,
+     "default": null,
+     "note": "Browser public key (base64url) used to encrypt each payload end to end."
+    },
+    {
+     "name": "Auth",
+     "type": "varchar(40)",
+     "nullable": false,
+     "default": null,
+     "note": "Browser authentication secret (base64url) used to encrypt each payload."
+    },
+    {
+     "name": "DeviceLabel",
+     "type": "nvarchar(60)",
+     "nullable": false,
+     "default": null,
+     "note": "Short label derived on the server from the browser, for example \"Chrome on Windows\". Not the full user agent."
+    },
+    {
+     "name": "LastNotificationId",
+     "type": "bigint",
+     "nullable": false,
+     "default": "0",
+     "note": "Highest ops.Notification Id already handled for this device. Claimed with a conditional update before sending, so a notification is pushed at most once per device, across restarts and concurrent workers."
+    },
+    {
+     "name": "FailureCount",
+     "type": "int",
+     "nullable": false,
+     "default": "0",
+     "note": "Consecutive temporary delivery failures. Reset by a successful delivery; delivery waits longer after each failure."
+    },
+    {
+     "name": "LastSuccessAtUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "Last time the push service accepted a message for this device."
+    },
+    {
+     "name": "LastFailureAtUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "Last temporary failure (429 or 5xx from the push service, or a network error)."
+    },
+    {
+     "name": "RevokedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": true,
+     "default": null,
+     "note": "When this device stopped receiving notifications. Null = active."
+    },
+    {
+     "name": "RevokeReason",
+     "type": "nvarchar(16)",
+     "nullable": true,
+     "default": null,
+     "note": "Unsubscribed (person or browser), SignedOut, Expired (push service answered 404/410), Failed (too many temporary failures), Replaced (another person subscribed this browser)."
+    },
+    {
+     "name": "CreatedAtUtc",
+     "type": "datetime2(3)",
+     "nullable": false,
+     "default": "SYSUTCDATETIME()",
+     "note": ""
+    }
+   ],
+   "primaryKey": [
+    "Id"
+   ],
+   "foreignKeys": [
+    {
+     "column": "PersonId",
+     "references": "iam.Person"
+    }
+   ],
+   "unique": [
+    {
+     "columns": [
+      "PublicId"
+     ],
+     "filter": null
+    },
+    {
+     "columns": [
+      "Endpoint"
+     ],
+     "filter": null
+    }
+   ],
+   "checks": [
+    {
+     "name": "CK_PushSubscription_RevokeReason",
+     "expression": "RevokeReason IN ('Unsubscribed','SignedOut','Expired','Failed','Replaced')"
+    },
+    {
+     "name": "CK_PushSubscription_Revoked",
+     "expression": "(RevokedAtUtc IS NULL AND RevokeReason IS NULL) OR (RevokedAtUtc IS NOT NULL AND RevokeReason IS NOT NULL)"
+    },
+    {
+     "name": "CK_PushSubscription_FailureCount",
+     "expression": "FailureCount >= 0"
+    }
+   ],
+   "indexes": [],
+   "purpose": "One browser on one device where a person allowed DeepSprout Web Push notifications. Payloads are generic and end-to-end encrypted; the notification itself stays in ops.Notification.",
    "absorbs": [],
    "base": null
   }

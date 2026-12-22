@@ -12,8 +12,8 @@ internal static class PersonalRecords
 {
     internal const string IndividualPolicy = "IndividualWorkspace";
     internal const string IndividualClaim = "deepsprout:individual-workspace";
-    internal const string OnboardingPath = "/src/pages/member/onboarding/onboarding.html";
-    internal const string HomePath = "/src/pages/member/dashboard/dashboard.html";
+    internal const string OnboardingPath = "/member/onboarding";
+    internal const string HomePath = "/member/dashboard";
     internal const string TermsPurpose = "TermsAndPrivacy";
     internal const string TermsNotice = "2026-11-10";
 

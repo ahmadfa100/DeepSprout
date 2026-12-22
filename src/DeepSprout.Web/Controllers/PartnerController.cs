@@ -21,7 +21,7 @@ public sealed class PartnerController(DeepSproutV5DbContext db, UserManager<Appl
     {
         // Keep the Partner intent for a visitor who still needs an account.
         if (User.Identity?.IsAuthenticated != true)
-            return LocalRedirect("/src/pages/auth/register/register.html?partner=true&returnUrl=" + Uri.EscapeDataString(ApplicationPath));
+            return LocalRedirect("/register?partner=true&returnUrl=" + Uri.EscapeDataString(ApplicationPath));
 
         var userId = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
         var user = userId is null ? null : await users.FindByIdAsync(userId);

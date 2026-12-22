@@ -143,7 +143,7 @@ export default f => ({
         visible: 'Regular Individual Explore and Home; Platform Admin oversight lists it.',
         rules: ['Publication checks verified Institution and Representative, valid dates, eligibility and consent, at least one ready public component where appropriate, lawful ownership and capacity (§15.2).', 'It does not require Supervisor acceptance (D38) or Admin approval (D17).', 'Drafts stay hidden from Explore.'],
         fails: ['A publish blocker names the missing field; the Initiative stays Draft.', 'Admin can later unpublish or suspend; new actions stop and existing participants are notified (§21.3).'],
-        where: ['organization/initiatives', 'explore.html', 'admin/initiatives']
+        where: ['organization/initiatives', 'member/explore', 'admin/initiatives']
       },
       spec: ['§15.2 stage 6', '§21.3', '§21.4 B', 'D17', 'D38'], scenarios: ['B', 'F']
     },

@@ -1,65 +1,3 @@
-.tone-fern { --tone: #bccdb7; --tone-ink: #284f3b; --tone-soft: #e9efe3; }
-.tone-linen { --tone: #e1ceb3; --tone-ink: #694b35; --tone-soft: #f7eee2; }
-
-#training-types .practice-grid { grid-template-columns: 1.08fr 1fr; gap: 1.1rem; }
-#training-types .practice-card {
-  --plate-ease: cubic-bezier(.22,.75,.25,1);
-  border-color: #d8e0d4;
-  background: #fffcf6;
-  box-shadow: 0 5px 12px #25453308;
-  transition: transform .32s var(--plate-ease), box-shadow .32s var(--plate-ease);
-}
-#training-types .practice-card:is(:hover,:focus-within) { transform: translateY(-4px); box-shadow: 0 14px 30px #25453314; }
-#training-types .practice-card .practice-art { background: var(--tone-soft); margin: .42rem; height: clamp(7.3rem, 15vw, 11rem); border-radius: 1.05rem; }
-#training-types .practice-card:is([data-card="visual"],[data-card="judgment"]) .practice-art { height: clamp(9rem, 18vw, 13rem); }
-#training-types .practice-body { padding: .75rem 1.25rem .25rem; }
-#training-types .practice-body h3 { font-size: clamp(1.27rem, 2.05vw, 1.73rem); line-height: 1.15; text-wrap: balance; }
-#training-types .practice-body p { max-width: 39ch; }
-#training-types .practice-actions { padding-inline: 1.25rem; }
-#training-types .practice-start { flex: 0 1 auto; padding-inline: 1.15rem; }
-#training-types .practice-actions .practice-save { margin-inline-start: auto; }
-#training-types .practice-actions :focus-visible { outline-color: #315a43; }
-#training-types.is-visible .practice-card { animation: ip-rise .48s var(--plate-ease) backwards; }
-#training-types.is-visible .practice-card:nth-child(2) { animation-delay: 65ms; }
-#training-types.is-visible .practice-card:nth-child(3) { animation-delay: 125ms; }
-#training-types.is-visible .practice-card:nth-child(4) { animation-delay: 185ms; }
-.practice-plate { width: min(100%, 26rem); height: 100%; color: var(--tone-ink); stroke-width: 1.5; }
-.practice-plate :is(.plate-page,.plate-wave,.plate-form,.plate-source,.plate-check) { transition: transform .48s var(--plate-ease); transform-box: fill-box; transform-origin: center; }
-.practice-plate .plate-shadow { fill: #e2ca9e; stroke: #b2905b; }
-.practice-plate .plate-page rect { fill: #fffbed; }
-.practice-plate .plate-margin { opacity: .35; }
-.practice-plate .plate-mark { fill: #bb8747; }
-.practice-plate .plate-baseline { opacity: .25; }
-.practice-plate .plate-cue { opacity: .52; stroke-dasharray: 3 5; }
-.practice-plate .plate-wave { stroke-width: 3; }
-.practice-plate .plate-grid { opacity: .24; }
-.practice-plate .plate-disc { fill: #a8bd9d; }
-.practice-plate .plate-triangle { fill: #d9b471; }
-.practice-plate .plate-square { fill: #658875; }
-.practice-plate .plate-diamond { fill: #b8806d; }
-.practice-plate .plate-links { opacity: .5; stroke-dasharray: 4 5; }
-.practice-plate .plate-source rect { fill: #fff9ef; }
-.practice-plate .plate-source path { opacity: .66; }
-.practice-plate.plate-evidence circle { fill: #dce7d7; stroke: #54775d; }
-.practice-plate .plate-check { stroke: #315d44; }
-.practice-card:is(:hover,:focus-within) .plate-page { transform: translate(6px,-3px) rotate(4deg); }
-.practice-card:is(:hover,:focus-within) .plate-wave { transform: scaleY(1.16); }
-.practice-card:is(:hover,:focus-within) .plate-triangle { transform: translateX(12px) rotate(12deg); }
-.practice-card:is(:hover,:focus-within) .plate-ring { transform: translateX(-14px); }
-.practice-card:is(:hover,:focus-within) .plate-source { transform: translateX(-6px); }
-.practice-card:is(:hover,:focus-within) .plate-source-two { transform: translate(7px,-3px); }
-.practice-card:is(:hover,:focus-within) .plate-source-three { transform: translate(4px,4px); }
-@media (min-width: 901px) {
-  #training-types [data-card="depth"] {
-    display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
-    grid-template-areas: "copy art" "actions art"; grid-template-rows: 1fr auto;
-  }
-  #training-types [data-card="depth"] .practice-art { grid-area: art; height: auto; margin: .6rem .6rem .6rem 0; }
-  #training-types [data-card="depth"] .practice-body { grid-area: copy; align-self: center; }
-  #training-types [data-card="depth"] .practice-actions { grid-area: actions; }
-  #training-types [data-card="depth"] .practice-plate { width: 100%; transform: scale(1.25); }
-}
-
 #session-dialog:is([data-family="visual-observation"],[data-family="digital-judgment"]) {
   --ip-fg: #203c31;
   --ip-muted: #53655a;
@@ -197,7 +135,7 @@
 .ip-review li p { margin-block-start: .25rem; }
 
 @media (max-width: 700px) {
-  #training-types .practice-grid, .ip-intro, .ip-workspace { grid-template-columns: minmax(0, 1fr); }
+  .ip-intro, .ip-workspace { grid-template-columns: minmax(0, 1fr); }
   #session-dialog:is([data-family="visual-observation"],[data-family="digital-judgment"]) .focus-inner { padding-block-start: 3.2rem; }
   #session-dialog:is([data-family="visual-observation"],[data-family="digital-judgment"]) #session-description { margin-block-end: 1rem; }
   .ip-track { margin-block-end: .85rem; }
@@ -211,10 +149,7 @@
   .ip-example small { font-size: .75rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #training-types .practice-card,
-  #training-types .practice-card:is(:hover,:focus-within),
-  #training-types.is-visible .practice-card,
-  .practice-plate *, .ip-enter, .ip-board td *, .ip-source, .ip-source-body, .ip-explanation, .ip-example, .ip-button, .ip-round-arrow, #practice-player label.ip-option {
+  .ip-enter, .ip-board td *, .ip-source, .ip-source-body, .ip-explanation, .ip-example, .ip-button, .ip-round-arrow, #practice-player label.ip-option {
     animation: none !important; transition: none !important; transform: none !important;
   }
 }

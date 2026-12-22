@@ -10,7 +10,7 @@
  *  - a three-layer hero moving at different speeds on scroll
  *  - cards entering, staggered, as they reach the viewport
  *  - the grid animating between filter states (FLIP via the Web Animations API)
- *  - the detail sheet growing out of the card that opened it
+ *  - the detail dialog settling over the catalog
  */
 (() => {
   if (window.DeepSproutPersonal?.denied()) { try { window.DeepSproutPersonal.requireAccess(); } catch {} return; }
@@ -297,11 +297,8 @@
     });
     cards.forEach((card, id) => { if (!seen.has(id)) { card.remove(); cards.delete(id); } });
     applyFilters(false);
-    const registered = account.allRegistrations().filter(entry => entry.status !== 'cancelled' &&
-      (demoApplications || !['initiative','session'].includes(entry.listing?.kind))).length
-      + myApplications.filter(entry => entry.status === 'Accepted').length + mySessions.filter(row=>row.registration.status==='Confirmed').length;
     const live = publishedInitiatives.length + publishedSessions.length;
-    $('ex-hero-meta').innerHTML = `<span>${icon('i-compass')}${items.length} listings</span><span>${icon('i-shield-check')}${live} live from verified institutions</span>${registered ? `<span>${icon('i-check')}${registered} you’re registered for</span>` : ''}`;
+    $('ex-hero-meta').innerHTML = `<span>${icon('i-layers')}${items.length} listings</span><span>${icon('i-shield-check')}${live} live from verified institutions</span>`;
   }
 
   const matches = card => (filters.kind === 'all' || card.dataset.kind === filters.kind)
@@ -321,7 +318,9 @@
     const finish = () => {
       all.forEach(card => { card.hidden = !matches(card); });
       const shown = all.filter(card => !card.hidden);
-      $('ex-count').textContent = `${shown.length} ${shown.length === 1 ? 'listing' : 'listings'}${filters.kind !== 'all' || filters.mode !== 'all' || filters.search ? ' match these filters' : ''}`;
+      // The total is already shown beside it; the count only speaks up once a filter narrows the list.
+      $('ex-count').textContent = filters.kind !== 'all' || filters.mode !== 'all' || filters.search ?
+        `${shown.length} ${shown.length === 1 ? 'listing matches' : 'listings match'} these filters` : '';
       const empty = $('ex-empty');
       empty.hidden = shown.length > 0;
       if (!shown.length) {
@@ -346,13 +345,14 @@
       .then(finish, finish);
   }
 
+  // Cards carry data-kind and data-mode too, so the filter buttons are looked up inside their own groups.
   const setFilter = (group, value) => {
     filters[group] = value;
-    document.querySelectorAll(`[data-${group}]`).forEach(button => button.setAttribute('aria-pressed', String(button.dataset[group] === value)));
+    document.querySelectorAll(`#${group}-filters [data-${group}]`).forEach(button => button.setAttribute('aria-pressed', String(button.dataset[group] === value)));
     applyFilters(true);
   };
-  document.querySelectorAll('[data-kind]').forEach(button => button.addEventListener('click', () => setFilter('kind', button.dataset.kind)));
-  document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => setFilter('mode', button.dataset.mode)));
+  document.querySelectorAll('#kind-filters [data-kind]').forEach(button => button.addEventListener('click', () => setFilter('kind', button.dataset.kind)));
+  document.querySelectorAll('#mode-filters [data-mode]').forEach(button => button.addEventListener('click', () => setFilter('mode', button.dataset.mode)));
   $('ex-clear').addEventListener('click', () => {
     filters.search=''; $('ex-search').value='';
     setFilter('kind', 'all'); setFilter('mode', 'all');
@@ -454,29 +454,25 @@
       if (!demoApplications && current?.kind === 'initiative') return;
     }
     if (!current) return;
-    openedFrom = origin || null;
+    if (!sheet.open || origin && !sheet.contains(origin)) openedFrom = origin || null;
     draft = {};
     showDetail();
     if (!sheet.open) sheet.showModal();
     $('ex-sheet-close').focus();
-    if (reduced() || !origin) return;
-    // Grow out of the card: start at the card's box, end at the sheet's.
-    const from = origin.closest('.ex-card, .ex-mine-item')?.getBoundingClientRect();
-    const to = panel.getBoundingClientRect();
-    if (!from) return;
-    panel.animate([
-      { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`, opacity: 0.4 },
-      { transform: 'none', opacity: 1 }
-    ], { duration: 420, easing: 'cubic-bezier(.2,.7,.2,1)' });
-    body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 160, fill: 'backwards' });
   }
 
   function closeSheet() {
     sheetRequest++;
     if (['sql','sql-session','sql-outdoor'].includes(current?.listing)) history.replaceState(history.state,'',location.pathname+location.search);
-    const done = () => { sheet.close(); openedFrom?.focus?.(); };
+    const done = () => {
+      sheet.close();
+      const opener = openedFrom?.isConnected ? openedFrom :
+        openedFrom && grid.querySelector(`[data-open="${CSS.escape(openedFrom.dataset.open)}"]`);
+      opener?.focus();
+    };
     if (reduced()) { done(); return; }
-    panel.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(24px)' }], { duration: 200, easing: 'ease-in' }).finished.then(done, done);
+    panel.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(8px) scale(.99)' }],
+      { duration: 150, easing: 'cubic-bezier(.4,0,1,1)' }).finished.then(done, done);
   }
   $('ex-sheet-close').addEventListener('click', closeSheet);
   sheet.addEventListener('cancel', event => { event.preventDefault(); closeSheet(); });
@@ -486,33 +482,87 @@
     body.innerHTML = `<div class="ex-view">${html}</div>`;
     body.scrollTop = 0;
   };
-  /**
-   * One detail layout for every kind of listing: a readable article on the
-   * left and a short "at a glance" panel with the single next action on the
-   * right (stacked on narrow screens). Only presentation lives here.
-   */
+  function selectDetailTab(tab, focus = false) {
+    if (!tab) return;
+    for (const button of body.querySelectorAll('[role="tab"]')) {
+      const selected = button === tab;
+      button.setAttribute('aria-selected', selected);
+      button.tabIndex = selected ? 0 : -1;
+      $(button.getAttribute('aria-controls')).hidden = !selected;
+    }
+    body.querySelector('.exd-content').scrollTop = 0;
+    if (focus) tab.focus();
+  }
+  body.addEventListener('click', event => {
+    const tab = event.target.closest('[role="tab"]');
+    if (tab) selectDetailTab(tab);
+    if (event.target.closest('[data-show-booking]')) revealBooking();
+  });
+  body.addEventListener('keydown', event => {
+    const tab = event.target.closest('[role="tab"]');
+    if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')];
+    const offset = event.key === 'ArrowRight' ? 1 : -1;
+    const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+      (tabs.indexOf(tab) + offset + tabs.length) % tabs.length;
+    selectDetailTab(tabs[index], true);
+  });
+  function revealBooking() {
+    selectDetailTab($('exd-tab-0'));
+    const booking = body.querySelector('[data-detail-booking]');
+    booking?.focus();
+    booking?.scrollIntoView({ block: 'start', inline: 'nearest' });
+  }
+
   const fmtDay = key => key ? fmt.date(Account.parse(key), { weekday: true }) : '';
-  const dateRange = (from, to) => !from ? '' : !to || to === from ? fmt.date(Account.parse(from), { weekday: true, year: true }) : `${fmt.date(Account.parse(from))} – ${fmt.date(Account.parse(to), { year: true })}`;
+  const fullDate = key => key ? fmt.date(Account.parse(key), { year: true }) : '';
+  const rangeFormat = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'});
+  const dateRange = (from, to) => {
+    if (!from) return '';
+    if (!to || to === from) return fmt.date(Account.parse(from),{weekday:true,year:true});
+    return rangeFormat.formatRange(Account.parse(from),Account.parse(to));
+  };
   const tip = (label, text) => window.DeepSproutUI ? window.DeepSproutUI.help(label, text) : '';
-  const frame = ({ wrap, media, kind, badge, title, by, lead, facts, action, sections, foot }) => `<div ${wrap}>
-      <header class="exd-hero${media ? ' has-media' : ''}">${media ? `<img src="${media.src}" alt="${esc(media.alt || '')}">` : `<span class="exd-hero-glyph" aria-hidden="true">${icon(kind.icon)}</span>`}</header>
-      <div class="exd-head">
-        <div class="exd-tags"><span class="ex-kind">${icon(kind.icon)}${esc(kind.label)}</span>${badge || ''}</div>
-        <h2 id="sheet-title">${esc(title)}</h2>
-        <p class="exd-by">${by}</p>
-      </div>
-      <div class="exd-grid">
-        <div class="exd-main">
-          ${lead ? `<p class="exd-lead">${esc(lead)}</p>` : ''}
-          ${sections.filter(Boolean).join('')}
-          ${foot ? `<p class="exd-foot">${foot}</p>` : ''}
+  const paragraphs = (...values) => values.filter(value => value?.trim()).map(value => `<p>${esc(value)}</p>`).join('');
+  const detailFacts = facts => facts.filter(([, value]) => value).map(([label, value, glyph]) =>
+    `<div><dt>${glyph ? icon(glyph) : ''}${esc(label)}</dt><dd>${value}</dd></div>`).join('');
+  const detailRows = facts => {
+    const content = detailFacts(facts.map(([label, value]) => [label, esc(value)]));
+    return content ? `<dl class="exd-rows">${content}</dl>` : '';
+  };
+  const agesText = (min, max) => min > 0 && max != null ? `Ages ${min}–${max}` :
+    min > 0 ? `Ages ${min}+` : max != null ? `Up to age ${max}` : '';
+  const detailButton = (label, attrs) => `<button type="button" class="ex-button exd-primary" ${attrs}>${esc(label)}<span>${icon('i-arrow')}</span></button>`;
+  const deadline = (label, date) => date ? `<p class="exd-deadline">${icon('i-calendar')}<span>${esc(label)} <strong>${esc(date)}</strong></span></p>` : '';
+  const detailNote = text => text ? `<p class="exd-note">${icon('i-info')}<span>${esc(text)}</span></p>` : '';
+  const frame = ({ wrap, media, kind, badge, title, by, lead, facts, action, sections = [], tabs = [], foot, due }) => {
+    const overview = (lead ? `<p class="exd-lead">${esc(lead)}</p>` : '') + sections.join('') +
+      (foot ? `<p class="exd-note">${foot}</p>` : '');
+    const views = [['Overview', overview], ...tabs];
+    return `<article class="exd" ${wrap}>
+      <div class="exd-scroll">
+        <header class="exd-head">
+          <div class="exd-cover${media ? ' has-media' : ''}">${media ? `<img src="${esc(media.src)}" alt="${esc(media.alt || '')}">` : icon(kind.icon)}</div>
+          <div class="exd-title">
+            <p class="exd-kind">${icon(kind.icon)}${esc(kind.label)}</p>
+            <h2 id="sheet-title">${esc(title)}</h2>
+            <div class="exd-by"><span>${by}</span>${badge || ''}</div>
+          </div>
+        </header>
+        <dl class="exd-facts">${detailFacts(facts)}</dl>
+        ${tabs.length ? `<div class="exd-tabs" role="tablist" aria-label="Listing details">${views.map(([label], index) =>
+          `<button type="button" role="tab" id="exd-tab-${index}" aria-controls="exd-pane-${index}" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}">${esc(label)}</button>`).join('')}</div>` : ''}
+        <div class="exd-content">
+          ${tabs.length ? views.map(([, content], index) => `<div class="exd-tab-panel" id="exd-pane-${index}" role="tabpanel" aria-labelledby="exd-tab-${index}" tabindex="0"${index ? ' hidden' : ''}>${content}</div>`).join('') :
+          `<div class="exd-tab-panel" tabindex="0" role="region" aria-label="Listing details">${overview}</div>`}
         </div>
-        <aside class="exd-aside" aria-label="At a glance">
-          <dl class="exd-facts">${facts.filter(([, v]) => v).map(([k, v, i]) => `<div><dt>${i ? icon(i) : ''}${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>
-          <div class="ex-sheet-actions exd-action">${action}</div>
-        </aside>
       </div>
-    </div>`;
+      ${action || due ? `<footer class="exd-footer">${due || ''}${action ? `<div class="exd-action">${action}</div>` : ''}</footer>` : ''}
+    </article>`;
+  };
+  const listingCover = item => item.image ? {src:root+item.image,alt:item.imageAlt} : null;
+  const organizer = item => `Organized by <strong>${esc(item.organizer)}</strong>`;
   const section = (heading, html, extra = '') => html ? `<section class="exd-section"><h3>${esc(heading)}${extra}</h3>${html}</section>` : '';
 
   const steps = stage => `<ol class="ex-steps" aria-label="Registration steps">${['Your details', 'Review', 'Done'].map((label, index) =>
@@ -528,10 +578,6 @@
     const place = places(item);
     const outcome = account.registrationOutcome(item.id);
     const mine = item.mine;
-    const parts = item.components.length
-      ? `<h3>Its parts — each registered separately</h3><ul class="ex-parts">${item.components.map(part =>
-        `<li><span>${esc(part.title)}<br><small>${esc(part.type)}</small></span><small>${esc(fmt.date(part.date, { weekday: true }))}</small></li>`).join('')}</ul>`
-      : '';
     let action;
     if (mine) {
       action = `${statusChip(mine.status)}<span class="ex-muted">You registered ${esc(fmt.date(mine.registeredOn))}${mine.reference ? ` · ${esc(mine.reference)}` : ''}</span>
@@ -545,11 +591,11 @@
     }
     view(frame({
       wrap: 'data-listing-view="detail"',
-      media: item.image ? { src: `${root}${esc(item.image)}`, alt: item.imageAlt } : null,
+      media: listingCover(item),
       kind: { icon: KIND_ICON[item.kind], label: item.kindLabel },
       badge: trust(item),
       title: item.title,
-      by: `Organized by <strong>${esc(item.organizer)}</strong>${item.listing === 'verified' ? ' · organiser verified by DeepSprout' : ' · sample listing in this preview'}`,
+      by: organizer(item),
       lead: item.summary,
       facts: [
         ['When', esc(when(item)), 'i-calendar'],
@@ -557,14 +603,15 @@
         ['Places', esc(place.text), 'i-users'],
         ['Confirmation', item.approval === 'organiser' ? 'The organiser approves places' : 'Automatic', 'i-check']
       ],
-      action: `<div class="exd-action-row">${action}</div>`,
-      sections: [
-        section('What it’s for', `<ul class="exd-list">${item.objectives.map(objective => `<li>${esc(objective)}</li>`).join('')}</ul>`),
-        section('Who can join', `<p>${esc(item.eligibility)}</p>`),
-        item.components.length ? section('Its parts', `<ol class="exd-timeline">${item.components.map(part => `<li><span class="exd-when">${esc(fmtDay(part.date))}</span><strong>${esc(part.title)}</strong><small>${esc(part.type)}</small></li>`).join('')}</ol>`, tip('parts', 'Each part is registered separately, with its own date and places.')) : '',
-        `<div class="ex-commit exd-commit"><p><strong>What registering commits you to.</strong> ${esc(item.commitment)}</p></div>`
+      action,
+      sections: [section('What it’s for', item.objectives.length ? `<ul class="exd-list">${item.objectives.map(objective => `<li>${esc(objective)}</li>`).join('')}</ul>` : '')],
+      tabs: [
+        ...(item.components.length ? [['Sessions & activities', section('What’s included', `<ol class="exd-timeline">${item.components.map(part => `<li><span class="exd-when">${esc(fmtDay(part.date))}</span><strong>${esc(part.title)}</strong><small>${esc(part.type)}</small></li>`).join('')}</ol>`)+
+          detailNote('Each part has its own registration and places.')]] : []),
+        ['Eligibility', section('Who can join', paragraphs(item.eligibility))],
+        ['Participation policies', section('What registering commits you to', paragraphs(item.commitment))]
       ],
-      foot: `Times in ${esc(item.timezone)}`
+      foot: item.timezone ? `Times shown in ${esc(item.timezone)}` : ''
     }));
     body.querySelector('[data-act="start"]')?.addEventListener('click', showForm);
     const cancel = body.querySelector('[data-act="cancel"]');
@@ -592,40 +639,55 @@
   }
 
   function showSqlInitiative() {
-    const item=current;
-    const ages = item.minAge != null || item.maxAge != null
-      ? ' · Ages '+(item.minAge ?? 'any')+'–'+(item.maxAge ?? 'any') : '';
-    const delivery = sessionApi?.sessionMode(item.participationMode) || item.participationMode;
-    const dates = [item.registrationOpen,item.registrationClose].map(fmtDay).filter(Boolean).join(' – ');
+    const item = current;
+    const audience = [item.audience, agesText(item.minAge,item.maxAge)].filter(Boolean).join(' · ');
+    const country = item.country === 'Other' ? item.countryOther : item.country;
+    const coverage = country && item.city?.split(',').some(part=>part.trim().toLowerCase() === country.toLowerCase()) ?
+      item.city : [item.city,country].filter(Boolean).join(', ');
+    const delivery = ({InPerson:'In person',Online:'Online',Hybrid:'Hybrid'})[item.participationMode];
     const mine = myApplication(item.id);
     const canApply = signedIn && !applicationsError && item.applicationFormAvailable && item.registration === 'InWindow'
       && !cannotReapply.includes(mine?.status);
+    const activities = [
+      section('Sessions & workshops', initiativeSessions(item.id)),
+      section('Programme activities',item.components?.length ? '<ul class="exd-timeline">'+item.components.map(component=>
+        `<li><strong>${esc(component.title)}</strong><small>${esc(component.type)}${component.date ?
+          ' · '+esc([fmtDay(component.date),[component.time,component.endTime].filter(Boolean).join('–'),component.format].filter(Boolean).join(' · ')) : ''}</small>
+          ${paragraphs(component.description)}</li>`).join('')+'</ul>' : ''),
+      section('Outdoor Activities',item.activities?.length ? '<ul class="ex-session-list">'+item.activities.map(activity=>
+        `<li class="ex-session"><strong>${esc(activity.title)}</strong><button type="button" class="ex-button is-quiet ex-small"
+          data-open="${esc(activity.id)}" data-sql-outdoor-link>View activity</button></li>`).join('')+'</ul>' : '')
+    ].join('');
+    const eligibility = section('Who can apply', paragraphs(audience)) +
+      section('Geographical eligibility', paragraphs(country)) +
+      section('Participation requirements', paragraphs(item.requirements));
+    const policies = section('Completion', paragraphs(item.completion)) +
+      section('Withdrawal', paragraphs(item.withdrawal)) +
+      section('Participation consent', paragraphs(item.consent));
+    const open = item.registration === 'InWindow' && item.status !== 'Suspended';
+    const availability = open ? sqlAvailability(item) : item.historical ? 'Historical initiative' : sqlAvailability(item);
+    const sessionZone = item.timezone && activities ? detailNote(`Times shown in ${item.timezone}.`) : '';
     view(frame({
-      wrap:'data-sql-initiative="'+esc(item.id)+'"',
-      media:item.image ? {src:root+item.image,alt:item.imageAlt} : null,
-      kind:{icon:'i-flag',label:'Initiative'},badge:item.historical ? 'Historical Initiative' : trust(item),
-      title:item.title,by:'Organized by <strong>'+esc(item.organizer)+'</strong>',lead:item.summary,
-      facts:[['When',esc(when(item)),'i-calendar'],['Initiative Delivery Mode',esc(delivery),'i-globe'],
-        ['Capacity',esc(item.capacity)+' students','i-users'],['Application window',esc(dates || 'No dates listed'),'i-clock']],
-      action:`<p class="ex-muted">${esc(sqlAvailability(item))}</p>${mine ? appChip(mine.status) : ''}
-        ${canApply ? '<button type="button" class="ex-button" data-act="apply">Apply to join '+icon('i-arrow')+'</button>' : ''}
+      wrap:'data-sql-initiative="'+esc(item.id)+'"', media:listingCover(item),
+      kind:{icon:'i-flag',label:item.topic || 'Initiative'}, badge:item.historical ? '<span class="ex-trust is-demo">Historical initiative</span>' : trust(item),
+      title:item.title, by:organizer(item), lead:item.summary,
+      facts:[['Programme dates',esc(dateRange(item.startDate,item.endDate)),'i-calendar'],
+        ['Delivery',esc(delivery),'i-laptop'],['Coverage',esc(coverage),'i-pin'],
+        ['Audience',esc(audience),'i-users'],['Availability',esc(availability),'i-layers']],
+      due: open ? deadline('Apply by', fullDate(item.registrationClose)) :
+        item.registration === 'Upcoming' ? deadline('Applications open',fullDate(item.registrationOpen)) : '',
+      action:`${applicationsError ? '<p class="ex-error" role="alert">'+esc(applicationsError)+'</p>' : ''}
+        ${mine ? appChip(mine.status) : ''}
+        ${!item.applicationFormAvailable ? '<p class="ex-muted">This initiative’s application form is unavailable here.</p>' : ''}
+        ${canApply ? '<p class="ex-muted exd-action-hint">The institution reviews applications before admission.</p>'+detailButton('Apply to initiative','data-act="apply"') : ''}
         ${mine ? '<button type="button" class="ex-button is-quiet" data-act="my-initiatives">See My Initiatives</button>' : ''}
-        ${applicationsError ? '<p class="ex-error" role="alert">'+esc(applicationsError)+'</p>' : ''}
-        ${!item.applicationFormAvailable ? '<p class="ex-muted">This Initiative’s registration form is unavailable here.</p>' : ''}`,
-      sections:[
-        section('What it’s for',[item.objective,item.description].filter(Boolean).map(text=>'<p>'+esc(text)+'</p>').join('')),
-        section('Who can join','<p>'+esc(item.audience+ages)+'</p>'+
-          [item.country==='Other'?item.countryOther:item.country,item.requirements].filter(Boolean).map(text=>'<p>'+esc(text)+'</p>').join('')),
-        section('Components',item.components?.length ? '<ul class="exd-list">'+item.components.map(component=>
-          '<li><strong>'+esc(component.title)+'</strong> · '+esc(component.type)+
-          (component.date?' · '+esc(fmtDay(component.date)+' · '+component.time+'–'+component.endTime+' · '+component.format):'')+
-          (component.description?'<p>'+esc(component.description)+'</p>':'')+'</li>').join('')+'</ul>' : ''),
-        section('Sessions & workshops',initiativeSessions(item.id)),
-        section('Outdoor Activities',item.activities?.length ? '<ul class="ex-session-list">'+item.activities.map(activity=>
-          `<li class="ex-session"><strong>${esc(activity.title)}</strong><button type="button" class="ex-button is-quiet ex-small"
-            data-open="${esc(activity.id)}" data-sql-outdoor-link>View activity</button></li>`).join('')+'</ul>' : ''),
-        section('Participation rules',[item.consent,item.completion,item.withdrawal].filter(Boolean).map(text=>'<p>'+esc(text)+'</p>').join(''))
-      ],foot:'Times in '+esc(item.timezone)
+        <p class="ex-error" data-apply-error role="alert" hidden></p>`,
+      sections:[section('What you’ll work on', paragraphs(...new Set([item.objective,item.description].filter(text=>text !== item.summary))))],
+      tabs:[
+        ['Sessions & activities', activities ? sessionZone+activities : detailNote('No sessions or activities have been published yet.')],
+        ['Eligibility', eligibility || detailNote('The institution has not published eligibility requirements.')],
+        ['Participation policies', policies || detailNote('The institution has not published participation policies.')]
+      ]
     }));
     body.querySelector('[data-act="apply"]')?.addEventListener('click', showLiveForm);
     body.querySelector('[data-act="my-initiatives"]')?.addEventListener('click', goToMyInitiatives);
@@ -643,7 +705,7 @@
     const {session,registration,eligible,consent,meetingLink} = item.details;
     const fact = myAttendance.find(row=>row.registrationId === registration?.id);
     const modes = sessionApi.sessionModes(session).filter(row=>row.remaining !== 0);
-    const signIn = '/src/pages/auth/login/login.html?returnUrl='+encodeURIComponent(location.pathname+location.search+'#session='+session.id);
+    const signIn = '/login?returnUrl='+encodeURIComponent(location.pathname+location.search+'#session='+session.id);
     const registrationForm = !signedIn ? `<a class="ex-button" href="${esc(signIn)}">Sign in to register</a>` :
       !eligible ? '<p class="ex-muted">Your Initiative application must be accepted before you can register.</p>' :
       session.registrationState !== 'Open' ? '' :
@@ -652,6 +714,11 @@
           `<option value="${mode}">${esc(sessionApi.sessionMode(mode))}</option>`).join('')}</select></label>
         <label class="ex-consent"><input type="checkbox" name="consent" required><span>${esc(consent)}</span></label>
         <button type="submit" class="ex-button">Register for this session</button></form>`;
+    const registrationDetails = (registration ? '<div>'+appChip(registration.status)+' · '+esc(sessionApi.sessionMode(registration.mode))+'</div>' : '')+
+      paragraphs(sessionApi.sessionAccessStatus(item.details))+
+      (meetingLink ? `<a class="ex-button" href="${sessionApi.joinSession(session.id)}" target="_blank" rel="noopener noreferrer">Join Session</a>` : '')+
+      (registration?.canCancel ? '<button type="button" class="ex-button is-quiet" data-live-session-cancel>Cancel registration</button>' : '')+
+      (!registration || registration.status === 'Cancelled' ? registrationForm : '');
     view(frame({wrap:'data-sql-session="'+esc(session.id)+'"',kind:{icon:'i-calendar',label:'Session / Workshop'},badge:trust(item),
       title:session.title,by:'Organized by <strong>'+esc(session.organizer)+'</strong>',
       lead:session.description,
@@ -663,13 +730,8 @@
         session.cancelReason ? section('Cancellation','<p>'+esc(session.cancelReason)+'</p>') : '',
         fact?.attendanceRequired ? section('Attendance and excuse','<div data-live-participant-attendance>'+
           attendanceApi.participantAttendance(fact,'ex-button')+'</div>') :
-          registration && attendanceError ? section('Attendance','<p class="ex-error" role="alert">'+esc(attendanceError)+'</p>') : ''],
-      action:(registration ? '<div>'+appChip(registration.status)+' · '+esc(sessionApi.sessionMode(registration.mode))+'</div>' : '')+
-        (sessionApi.sessionAccessStatus(item.details) ? '<p>'+esc(sessionApi.sessionAccessStatus(item.details))+'</p>' : '')+
-        (meetingLink ? `<a class="ex-button" href="${sessionApi.joinSession(session.id)}" target="_blank" rel="noopener noreferrer">Join Session</a>` : '')+
-        (registration?.canCancel ? '<button type="button" class="ex-button is-quiet" data-live-session-cancel>Cancel registration</button>' : '')+
-        (!registration || registration.status === 'Cancelled' ? registrationForm : '')+
-        '<p class="ex-error" role="alert" data-live-session-error hidden></p>'}));
+        registration && attendanceError ? section('Attendance','<p class="ex-error" role="alert">'+esc(attendanceError)+'</p>') : '',
+        registrationDetails ? section('Your registration',registrationDetails+'<p class="ex-error" role="alert" data-live-session-error hidden></p>') : '']}));
     body.querySelector('[data-live-session-register]')?.addEventListener('submit',event=>{
       event.preventDefault();
       const form = event.currentTarget;
@@ -722,7 +784,10 @@
       </form>`);
     const form = $('ex-form');
     form.elements.namedItem('name').focus();
-    body.querySelector('[data-act="back"]').addEventListener('click', showDetail);
+    body.querySelector('[data-act="back"]').addEventListener('click', () => {
+      showDetail();
+      body.querySelector('[data-act="start"]')?.focus();
+    });
     form.addEventListener('submit', event => {
       event.preventDefault();
       const fields = form.elements;
@@ -837,6 +902,46 @@
   const outdoorMode = mode => ({InPerson:'In person',Online:'Online',Hybrid:'In person and online'})[mode] || mode;
   const outdoorTime = (iso, zone = 'Asia/Amman') => iso ?
     new Date(iso).toLocaleString('en-GB',{timeZone:zone,dateStyle:'medium',timeStyle:'short'})+' · '+zone : '';
+  const outdoorDate = (iso, zone) => iso ? new Date(iso).toLocaleDateString('en-GB',{timeZone:zone,dateStyle:'medium'}) : '';
+
+  function scheduleRows(sessions) {
+    const days = new Map();
+    for (const session of sessions) {
+      const key = session.date || '';
+      if (!days.has(key)) days.set(key, []);
+      days.get(key).push(session);
+    }
+    return [...days].sort(([first],[second]) => first.localeCompare(second)).map(([date, rows]) =>
+      section(date ? fmtDay(date) : 'Date to be announced', `<ol class="exd-schedule">${rows
+        .sort((first,second) => (first.time || '').localeCompare(second.time || '')).map(row =>
+          `<li><span class="exd-time">${esc([row.time,row.endTime].filter(Boolean).join('–'))}</span>
+            <div><h4>${esc(row.title)}</h4><small>${esc([row.format,row.venue,row.needsSupervisor && 'Supervisor attends'].filter(Boolean).join(' · '))}</small></div>
+            ${row.criteria ? `<div class="exd-criteria"><strong>Completion criterion</strong>${paragraphs(row.criteria)}</div>` : ''}</li>`).join('')}</ol>`)).join('');
+  }
+
+  function outdoorSchedule(sessions, zone) {
+    if (!sessions.length) return detailNote('No schedule has been published yet.');
+    return (zone ? detailNote(`Times shown in ${zone}.`) : '') + scheduleRows(sessions);
+  }
+
+  function outdoorLocation(item) {
+    const meeting = detailRows([['Venue',item.venue],['Meeting point',item.meetingPoint],['Address',item.address],
+      ['Area',[item.city,item.country].filter(Boolean).join(', ')]]);
+    return section('Meeting location',meeting)+section('Transport & return',paragraphs(item.transport))+
+      section('Accessibility',paragraphs(item.accessibility)) || detailNote('No location or travel details have been published.');
+  }
+
+  function outdoorEligibility(item, audience, ages) {
+    const requirements = detailRows([['Audience',audience],['Age range',ages],['Eligibility',item.eligibility],['Conditions',item.conditions]]);
+    return section('Participation requirements',requirements)+
+      (item.safety ? `<div class="exd-safety">${icon('i-warning')}<div><h3>Safety instructions</h3>${paragraphs(item.safety)}</div></div>` : '')+
+      section('On-the-day safety contact',paragraphs(item.contact))+
+      section('Participation consent',paragraphs(item.consent)) || detailNote('No eligibility or safety details have been published.');
+  }
+
+  function outdoorBookingContent(booking, form) {
+    return booking || form ? `<div class="exd-booking-content" data-detail-booking tabindex="-1" role="region" aria-label="Activity booking">${booking}${form}</div>` : '';
+  }
 
   function renderOutdoorBookings() {
     const list = $('ex-outdoor-bookings'), notices = $('ex-outdoor-notices');
@@ -882,8 +987,12 @@
     const active = data.bookings.some(row=>['Pending','Queued','Offered','Confirmed'].includes(row.status));
     const wait = item.window === 'Waiting list';
     const cost = outdoorPrice(item);
-    const scheduled = (details.sessions || []).map(row=>`<li><span class="exd-when">${esc(fmtDay(row.date))} ·
-      ${esc(row.time)}–${esc(row.endTime)}</span><strong>${esc(row.title)}</strong><small>${esc(row.format)}</small></li>`).join('');
+    const sessions = details.sessions || [];
+    const day = item.startDate === item.endDate;
+    const times = sessions.flatMap(row=>[row.time,row.endTime]).filter(Boolean).sort();
+    const ages = agesText(item.minAge,item.maxAge);
+    const area = [item.city,details.country].filter(Boolean).join(', ');
+    const location = [item.mode === 'online' ? '' : area || item.venue, outdoorMode(item.mode === 'hybrid' ? 'Hybrid' : item.modes[0])].filter(Boolean).join(' · ');
     const form = data.canParticipate && !item.bookingId && !active && (item.window === 'Open' || wait) ?
       `<form class="ex-form" data-live-outdoor-book data-request-id="${crypto.randomUUID()}">
         <h3>${wait ? 'Join the waiting list' : 'Book a place'}</h3>
@@ -905,27 +1014,36 @@
       ${booking.canCancel && !booking.canDecline ? `<button class="ex-button is-quiet" type="button" data-live-outdoor-action="cancel">${booking.status === 'Queued' ? 'Leave waiting list' : 'Cancel booking'}</button>` : ''}
       ${booking.cancelReason ? `<p>${esc(booking.cancelReason)}</p>` : ''}</section>` :
       item.bookingId ? '<p>This booking is unavailable to your account.</p>' : '';
-    view(frame({wrap:'data-sql-outdoor="'+esc(item.id)+'"',kind:{icon:'i-tent',label:item.kindLabel},badge:trust(item),
-      title:item.title,by:'Organized by <strong>'+esc(item.organizer)+'</strong>',summary:item.summary,
-      facts:[['When',esc(when(item)+' · '+item.timeZoneId),'i-calendar'],['Where',esc(where(item)),'i-pin'],
-        ['Availability',esc(outdoorAvailability(item)),'i-users'],['Price',esc(cost),'i-ticket']],
+    const terms = section('Booking policy', paragraphs(cost,item.waitlistEnabled ? 'If the activity fills up, you can join the waiting list while booking is open.' : '')+
+      (item.window === 'Upcoming' && item.bookingOpensAtUtc ? paragraphs('Booking opens '+outdoorTime(item.bookingOpensAtUtc,item.timeZoneId)) : '')+
+      (item.bookingClosesAtUtc ? paragraphs('Booking closes '+outdoorTime(item.bookingClosesAtUtc,item.timeZoneId)) : ''))+
+      section('Cancellation', paragraphs(details.cancellation || item.cancellationPolicyRef,item.cancellationReason))+
+      section('Completion requirements', paragraphs(details.completion,details.completionRule?.conditions));
+    view(frame({wrap:'data-sql-outdoor="'+esc(item.id)+'"',media:listingCover(item),
+      kind:{icon:'i-tent',label:details.category || item.kindLabel},badge:trust(item),
+      title:item.title,by:organizer(item),lead:item.summary,
+      facts:[[day ? 'Date' : 'Dates',esc(dateRange(item.startDate,item.endDate)),'i-calendar'],
+        ['Time',day && times.length > 1 ? esc(times[0]+'–'+times.at(-1)) : '', 'i-clock'],
+        ['Location',esc(location),'i-pin'],['Eligibility',esc(ages || details.audience || item.audienceCode),'i-users'],
+        ['Availability',esc(outdoorAvailability(item)),'i-layers']],
       sections:[
+        section('What you’ll do', details.objective === item.summary ? '' : paragraphs(details.objective)),
         item.initiativeId ? section('Linked Initiative',`<button type="button" class="ex-button is-quiet ex-small"
           data-open="${esc(item.initiativeId)}">View Initiative</button>`) : '',
         item.costKind === 'Paid' || booking?.costKind === 'Paid' ? '<p class="ex-muted">DeepSprout does not collect payment for this booking.</p>' : '',
-        scheduled ? section('Schedule',`<ol class="exd-timeline">${scheduled}</ol>`) : '',
-        section('Eligibility and consent',`<p>${esc(details.eligibility || item.audienceCode)}</p>
-          <p>${esc(details.consent || '')}</p>${details.conditions ? `<p>${esc(details.conditions)}</p>` : ''}
-          ${item.minAge > 0 || item.maxAge != null ? `<p>Eligible ages ${esc(item.minAge || 0)}–${esc(item.maxAge ?? 'any')}</p>` : ''}`),
-        section('Safety and logistics',`<p>${esc(details.safety || '')}</p><p>${esc(details.contact || '')}</p>
-          <p>${esc([details.meetingPoint,details.address,details.transport,details.accessibility].filter(Boolean).join(' · '))}</p>`),
-        section('Booking terms',`<p>${esc(item.cancellationPolicyRef || '')}</p>
-          ${item.window === 'Upcoming' && item.bookingOpensAtUtc ? `<p>Booking opens ${esc(outdoorTime(item.bookingOpensAtUtc,item.timeZoneId))}</p>` : ''}
-          ${item.bookingClosesAtUtc ? `<p>Booking closes ${esc(outdoorTime(item.bookingClosesAtUtc,item.timeZoneId))}</p>` : ''}
-          ${item.cancellationReason ? `<p>${esc(item.cancellationReason)}</p>` : ''}`),
+        outdoorBookingContent(bookingView,form),
         outdoorEvidence(item)
-      ],action:bookingView+form+(!signedIn ? signInNote() : !data.canParticipate ? '<p>Individual access is required to book.</p>' : '')+
-        '<p class="ex-error" data-live-outdoor-error role="alert" hidden></p>'}));
+      ],
+      tabs:[['Schedule',outdoorSchedule(sessions,item.timeZoneId)],
+        ['Location & travel',outdoorLocation({...details,venue:item.venue,city:item.city})],
+        ['Eligibility & safety',outdoorEligibility(details,details.audience || item.audienceCode,ages)],
+        ['Booking terms',terms]],
+      due: item.window === 'Upcoming' ? deadline('Booking opens',outdoorDate(item.bookingOpensAtUtc,item.timeZoneId)) :
+        item.window === 'Open' || wait ? deadline('Booking closes',outdoorDate(item.bookingClosesAtUtc,item.timeZoneId)) : '',
+      action: (form ? '<p class="ex-muted exd-action-hint">Eligibility and consent required.</p>'+detailButton(wait ? 'Join the waiting list' : 'Book a place','data-show-booking') :
+        booking ? appChip(booking.status)+detailButton('View your booking','data-show-booking') :
+          !signedIn ? signInNote('book') : !data.canParticipate ? '<p>Individual access is required to book.</p>' : '')+
+        ((form || booking) ? '<p class="ex-error" data-live-outdoor-error role="alert" hidden></p>' : '')}));
     body.querySelectorAll('[data-outdoor-pass]').forEach(button=>button.addEventListener('click',async ()=>{
       const row = button.closest('[data-outdoor-attendance]');
       const error = row.querySelector('[data-outdoor-pass-error]');
@@ -965,6 +1083,7 @@
       await openSheet(item.id,null,false,true,item.bookingId);
       const alert = body.querySelector('[data-live-outdoor-error]');
       if (alert && message) { alert.textContent = message; alert.hidden = false; }
+      if (sheet.open && current?.id === item.id) revealBooking();
     }
   }
 
@@ -983,31 +1102,37 @@
       ${b.attendance.length?`<ul class="exd-list">${b.attendance.map(a=>`<li>${esc(e.sessions.find(ss=>ss.id===a.sessionId)?.title||a.sessionId)}: ${esc(a.status)} · ${esc(a.method)}</li>`).join('')}</ul>`:''}
       ${b.completion?`<p>Camp completion: ${esc(b.completion.status)} · ${esc(b.completion.id)}</p>`:''}
       ${b.canCancel?'<button class="ex-button is-quiet" data-activity-action="cancel">Cancel booking</button>':''}</section>`:'';
-    const formHtml=(!registered||needsReconfirmation)&&e.canBook&&me?`<form class="ex-form" data-activity-book><h3>${needsReconfirmation?'Reconfirm updated terms':e.remaining?'Book a place':'Join the waiting list'}</h3><label class="ex-field">Your age<input name="age" type="number" min="1" max="120" required></label><label class="ex-field">Participation mode<select name="mode">${(e.modes.includes('Hybrid')?['In-person','Online']:e.modes).map(m=>`<option>${esc(m)}</option>`).join('')}</select></label>${e.sessions.filter(ss=>ss.format==='Hybrid').map(ss=>`<label class="ex-field">${esc(ss.title)} mode<select name="mode-${esc(ss.id)}"><option>In-person</option><option>Online</option></select></label>`).join('')}${(e.participantForm?.questions||[]).map(q=>`<label class="ex-field">${esc(q.label)}${q.type==='choice'?`<select name="q-${esc(q.id)}" ${q.required?'required':''}><option value="">Choose</option>${q.options.map(o=>`<option>${esc(o)}</option>`).join('')}</select>`:`<input name="q-${esc(q.id)}" ${q.required?'required':''}>`}</label>`).join('')}<label class="ex-consent"><input name="consent" type="checkbox" required><span>${esc(e.consent)} · form/consent version ${e.participantForm?.version||1}</span></label>${e.cost?.type==='Paid'?`<label class="ex-consent"><input name="payment" type="checkbox" required><span>I understand the ${esc(costText(e))}.</span></label>`:''}<p class="ex-error" role="alert" hidden></p><button class="ex-button">${needsReconfirmation?'Reconfirm this booking':e.remaining?'Confirm booking':'Join waiting list'}</button></form>`:!me?signInNote():'';
-    const completion=`${e.completion}${e.completionRule?.kind==='minimum'?` · at least ${e.completionRule.minimum} qualifying sessions`:''}${e.completionRule?.conditions?` · ${e.completionRule.conditions}`:''}`;
+    const bookingLabel = needsReconfirmation ? 'Reconfirm updated terms' : e.remaining ? 'Book a place' : 'Join the waiting list';
+    const formHtml=(!registered||needsReconfirmation)&&e.canBook&&me?`<form class="ex-form" data-activity-book><h3>${bookingLabel}</h3><label class="ex-field">Your age<input name="age" type="number" min="1" max="120" required></label><label class="ex-field">Participation mode<select name="mode">${(e.modes.includes('Hybrid')?['In-person','Online']:e.modes).map(m=>`<option>${esc(m)}</option>`).join('')}</select></label>${e.sessions.filter(ss=>ss.format==='Hybrid').map(ss=>`<label class="ex-field">${esc(ss.title)} mode<select name="mode-${esc(ss.id)}"><option>In-person</option><option>Online</option></select></label>`).join('')}${(e.participantForm?.questions||[]).map(q=>`<label class="ex-field">${esc(q.label)}${q.type==='choice'?`<select name="q-${esc(q.id)}" ${q.required?'required':''}><option value="">Choose</option>${q.options.map(o=>`<option>${esc(o)}</option>`).join('')}</select>`:`<input name="q-${esc(q.id)}" ${q.required?'required':''}>`}</label>`).join('')}<label class="ex-consent"><input name="consent" type="checkbox" required><span>${esc(e.consent)} · form/consent version ${e.participantForm?.version||1}</span></label>${e.cost?.type==='Paid'?`<label class="ex-consent"><input name="payment" type="checkbox" required><span>I understand the ${esc(costText(e))}.</span></label>`:''}<p class="ex-error" role="alert" hidden></p><button class="ex-button">${needsReconfirmation?'Reconfirm this booking':e.remaining?'Confirm booking':'Join waiting list'}</button></form>`:'';
+    const completion = [e.completion,e.completionRule?.kind==='minimum' ? `At least ${e.completionRule.minimum} qualifying sessions.` : '',e.completionRule?.conditions];
     view(frame({
       wrap:'data-activity-view="detail"',
-      media:e.image?{src:`${root}${e.image}`,alt:e.imageAlt}:null,
-      kind:{icon:'i-tent',label:e.kindLabel||'Outdoor Activity'},
+      media:listingCover(e),
+      kind:{icon:'i-tent',label:e.category || e.kindLabel || 'Outdoor Activity'},
       badge:trust(e),
       title:e.title,
-      by:`Organized by <strong>${esc(e.organizer)}</strong> · verified institution`,
+      by:organizer(e),
       lead:e.description,
       facts:[
-        ['When',esc(dateRange(e.startDate,e.endDate)),'i-calendar'],
-        ['Where',esc([e.venue,e.city].filter(Boolean).join(' · ')),'i-pin'],
-        ['How',esc(e.modes.join(' · ')),'i-globe'],
-        ['Places',e.canBook?`${e.remaining?`${esc(e.remaining)} ${e.remaining===1?'place':'places'} left`:'Full'}${e.waitlist?' · waiting list open':''}`:'Booking unavailable','i-users'],
-        ['Cost',esc(costText(e)),'i-ticket']
+        ['Dates',esc(dateRange(e.startDate,e.endDate)),'i-calendar'],
+        ['Delivery',esc(e.modes.join(' · ')),'i-laptop'],
+        ['Location',esc([e.city,e.country].filter(Boolean).join(', ')),'i-pin'],
+        ['Eligibility',esc(agesText(e.minAge,e.maxAge) || e.audience),'i-users'],
+        ['Availability',e.canBook?`${e.remaining?`${esc(e.remaining)} ${e.remaining===1?'place':'places'} left`:'Full'}${!e.remaining && e.waitlist?' · waiting list open':''}`:'Booking unavailable','i-layers']
       ],
-      action:`${bookingHtml}${formHtml}<p class="ex-error" data-activity-error role="alert" hidden></p>`,
-      sections:[
-        section('Schedule',`<ol class="exd-timeline">${e.sessions.map(ss=>`<li><span class="exd-when">${esc(fmtDay(ss.date))} · ${esc(ss.time)}–${esc(ss.endTime)}</span><strong>${esc(ss.title)}</strong><small>${esc(ss.format)}${ss.needsSupervisor?' · Supervisor attends':''}</small></li>`).join('')}</ol>`),
-        section('Who can join',`<p>${esc(e.eligibility||'Not specified')}</p>${e.accessibility?`<p class="ex-muted">Accessibility: ${esc(e.accessibility)}</p>`:''}`),
-        `<div class="exd-safety"><h3>${icon('i-shield-check')}Safety and consent</h3><p>${esc(e.safety||'Not specified')}</p><p><strong>You agree:</strong> ${esc(e.consent||'Not specified')}</p>${e.contact?`<p class="ex-muted">Contact: ${esc(e.contact)}</p>`:''}</div>`,
-        `<dl class="ex-review exd-terms-list"><div><dt>Address</dt><dd>${esc([e.venue,e.address,e.city].filter(Boolean).join(' · ')||'Not specified')}</dd></div><div><dt>Cancellation</dt><dd>${esc(e.cancellation||'Not specified')}</dd></div><div><dt>Completion ${tip('Garden growth from this experience','Verified Present or Late attendance may add one bounded rabbit to your Garden; verified Camp completion may add one bounded birdhouse. Booking and the QR code alone earn neither. Corrections update eligibility while keeping the original evidence.')}</dt><dd>${esc(completion)}</dd></div></dl>`
+      due: e.canBook ? deadline('Booking closes',fullDate(e.registrationClose)) : '',
+      action: (formHtml ? detailButton(bookingLabel,'data-show-booking') :
+        bookingHtml ? detailButton('View your booking','data-show-booking') : !me ? signInNote('book') : '')+
+        (bookingHtml ? '<p class="ex-error" data-activity-error role="alert" hidden></p>' : ''),
+      sections:[section('What you’ll do',paragraphs(e.objective)),outdoorBookingContent(bookingHtml,formHtml)],
+      tabs:[
+        ['Schedule',outdoorSchedule(e.sessions,e.timezone)],
+        ['Location & travel',outdoorLocation(e)],
+        ['Eligibility & safety',outdoorEligibility(e,e.audience,agesText(e.minAge,e.maxAge))],
+        ['Booking terms',section('Booking policy',paragraphs(costText(e)))+section('Cancellation',paragraphs(e.cancellation))+
+          section('Completion requirements',paragraphs(...completion),tip('Garden growth from this experience','Verified Present or Late attendance may add one bounded rabbit to your Garden; verified Camp completion may add one bounded birdhouse. Booking and the QR code alone earn neither. Corrections update eligibility while keeping the original evidence.'))]
       ],
-      foot:`Times in ${esc(e.timezone||'Asia/Amman')} · listing version ${e.version||1}`
+      foot:`Listing version ${e.version||1}`
     }));
     body.querySelector('[data-activity-book]')?.addEventListener('submit',event=>{
       event.preventDefault();const f=event.currentTarget;
@@ -1025,7 +1150,7 @@
   const costText = item => item.cost?.type === 'Paid' ? `${item.cost.price} ${item.cost.currency} · payment is simulated in this demo — nothing is charged` : 'Free';
   const modesText = item => item.modes.join(' · ');
   const liveRun = (action, payload) => Repo().run(action, payload);
-  const signInNote = () => `<p class="ex-muted">You need a DeepSprout account to apply. <a class="ex-inline-link" href="${root}login.html">Log in</a> or <a class="ex-inline-link" href="${root}register.html">create an account</a>.</p>`;
+  const signInNote = (action = 'apply') => `<p class="ex-muted"><a class="ex-inline-link" href="${root}login">Log in</a> or <a class="ex-inline-link" href="${root}register">create an account</a> to ${action}.</p>`;
 
   function showLiveDetail() {
     const item = current;
@@ -1042,39 +1167,46 @@
     } else if (item.registration !== 'Open') {
       action = `<span class="ex-muted">${item.registration === 'Opens soon' ? `Applications open on ${esc(fmt.date(Account.parse(item.registrationOpen), { year: true }))}.` : 'Applications are closed for this initiative.'}</span>`;
     } else {
-      action = `<button type="button" class="ex-button" data-act="apply">${item.full ? 'Apply — waiting list' : 'Apply to join'} ${icon('i-arrow')}</button>
-        <span class="ex-muted">${item.full ? 'All seats are taken. Eligible applicants wait in order and are offered a seat when one opens.' : 'The institution reviews every application once.'}</span>`;
+      action = `<span class="ex-muted exd-action-hint">${item.full ? 'Eligible applicants are offered seats in waiting-list order.' : 'The institution reviews applications before admission.'}</span>
+        ${detailButton(item.full ? 'Apply for the waiting list' : 'Apply to initiative','data-act="apply"')}`;
       if (mine) action += `<span class="ex-muted">Your previous application ${esc(mine.code)} is ${esc(APP_STATUS[mine.status]?.label.toLowerCase() || mine.status)}.</span>`;
     }
     const sessions = item.sessions.filter(ss => ss.status === 'Published');
-    const policies = [['Admission', item.policies.admission], ['Waiting list', item.waitlist ? item.offerManual ? 'Seats are offered in order. The institution decides when an unaccepted offer ends.' : `Seats are offered in order and held for ${item.offerHours} hours.` : 'No waiting list.'], ['Withdrawal', item.withdrawal], ['Attendance', item.policies.attendance], ['Excuses', item.policies.excuse], ['Conduct', item.policies.discipline], ['Privacy', item.policies.privacy], ['Notices', item.policies.notifications]].filter(([, v]) => v);
+    const policies = [['Attendance', item.policies.attendance], ['Completion', item.policies.completion],
+      ['Withdrawal', item.withdrawal], ['Participation consent', item.consent], ['Admission', item.policies.admission],
+      ['Waiting list', item.waitlist ? item.offerManual ? 'Seats are offered in order. The institution decides when an unaccepted offer ends.' : `Seats are offered in order and held for ${item.offerHours} hours.` : 'No waiting list.'],
+      ['Excuses', item.policies.excuse], ['Conduct', item.policies.discipline], ['Privacy', item.policies.privacy], ['Notices', item.policies.notifications]];
+    const activities = item.components.length || sessions.length ? section('What’s included',`<ol class="exd-timeline">${item.components.map(part => `<li><span class="exd-when">${part.planned ? 'Planned' : 'Anytime'}</span><strong>${esc(part.title)}</strong><small>${esc(part.type)}${part.planned ? ' · details to follow' : ''}</small>${paragraphs(part.description)}</li>`).join('')}${sessions.map(ss => `<li><span class="exd-when">${esc(fmtDay(ss.date))} · ${esc(ss.time)}</span><strong>${esc(ss.title)}</strong><small>Session · ${esc(ss.format)}</small></li>`).join('')}</ol>`)+
+      detailNote('Published sessions have their own registration and places.') : detailNote('No sessions or activities have been published yet.');
     view(frame({
       wrap: 'data-live-view="detail"',
-      media: item.image ? { src: `${root}${esc(item.image)}`, alt: item.imageAlt } : null,
-      kind: { icon: 'i-flag', label: `Initiative · ${item.topic}` },
+      media: listingCover(item),
+      kind: { icon: 'i-flag', label: item.topic || 'Initiative' },
       badge: trust(item),
       title: item.title,
-      by: `Organized by <strong>${esc(item.organizer)}</strong> · institution verified by DeepSprout`,
+      by: organizer(item),
       lead: item.summary,
       facts: [
-        ['When', esc(when(item)), 'i-calendar'],
-        ['How', esc(modesText(item)), 'i-globe'],
-        ['Where', esc([item.venue, item.modes.includes('Online') ? 'online' : ''].filter(Boolean).join(' · ') || 'Online'), 'i-pin'],
-        ['Seats', esc(place.text), 'i-users'],
-        ['Cost', esc(costText(item)), 'i-ticket'],
-        ['Applications', `${esc(item.registration)}${item.registrationClose ? ` · close ${esc(fmt.date(Account.parse(item.registrationClose)))}` : ''}`, 'i-clock']
+        ['Programme dates', esc(dateRange(item.startDate,item.endDate)), 'i-calendar'],
+        ['Delivery', esc(modesText(item)), 'i-laptop'],
+        ['Coverage', esc(item.coverage || item.country || item.venue), 'i-pin'],
+        ['Audience', esc([item.audience,agesText(item.minAge,item.maxAge)].filter(Boolean).join(' · ')), 'i-users'],
+        ['Availability', esc(item.registration === 'Open' ? place.text : item.registration), 'i-layers']
       ],
-      action: `<div class="exd-action-row">${action}</div>`,
+      action,
+      due: item.registration === 'Open' ? deadline('Apply by',fullDate(item.registrationClose)) : '',
       sections: [
-        section('What it’s for', `<p>${esc(item.objective)}</p>${item.description ? `<p>${esc(item.description)}</p>` : ''}`),
-        section('Who can join', `<p>${esc(item.eligibility)}</p><p class="ex-muted">Eligible area: ${esc(item.coverage || item.country)}</p>`),
-        item.requirements ? section('What it asks of you', `<p>${esc(item.requirements)}</p>`) : '',
-        section('Its parts', `<ol class="exd-timeline">${item.components.map(part => `<li><span class="exd-when">${part.planned ? 'Planned' : 'Anytime'}</span><strong>${esc(part.title)}</strong><small>${esc(part.type)}${part.planned ? ' · details to follow' : ''}</small></li>`).join('')}${sessions.map(ss => `<li><span class="exd-when">${esc(fmtDay(ss.date))} · ${esc(ss.time)}</span><strong>${esc(ss.title)}</strong><small>Session · ${esc(ss.format)}</small></li>`).join('')}</ol>`, tip('initiative parts', 'Published sessions have their own registration and places. Planned parts will receive details later.')),
-        outdoorLinks(item),
-        `<div class="ex-commit exd-commit"><p><strong>Joining is not booking.</strong> Attendance is confirmed by a Supervisor on the day, and completion follows the published criteria: ${esc(item.policies.completion || 'see the institution’s rules')}.</p></div>`,
-        `<details class="ex-policy ds-disclosure"><summary>Participation rules &amp; privacy</summary><dl class="ex-review">${policies.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></details>`
+        section('What you’ll work on', paragraphs(item.objective,item.description)),
+        section('Cost', paragraphs(costText(item)))
       ],
-      foot: `Times in ${esc(item.timezone)} · listing version ${esc(item.version)}`
+      tabs: [
+        ['Sessions & activities',detailNote(`Times shown in ${item.timezone}.`)+activities+outdoorLinks(item)],
+        ['Eligibility',section('Who can apply',paragraphs([item.audience,agesText(item.minAge,item.maxAge)].filter(Boolean).join(' · ')))+
+          section('Geographical eligibility',paragraphs(item.coverage || item.country))+section('Participation requirements',paragraphs(item.requirements))],
+        ['Participation policies',policies.map(([heading,value]) => section(heading,paragraphs(value))).join('')+
+          detailNote('A supervisor confirms attendance on the day.')]
+      ],
+      foot: `Listing version ${esc(item.version)}`
     }));
     body.querySelector('[data-act="apply"]')?.addEventListener('click', showLiveForm);
     body.querySelector('[data-act="my-initiatives"]')?.addEventListener('click', () => { closeSheet(); setTimeout(() => $('my-initiatives').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' }), 220); });
@@ -1087,7 +1219,11 @@
     let me = Repo()?.me();
     if (sql) {
       try { me = await memberSession(); }
-      catch (error) { if (operation === sheetRequest) initiativeError(error.message); return; }
+      catch (error) {
+        const alert = body.querySelector('[data-apply-error]');
+        if (operation === sheetRequest && alert) { alert.textContent = error.message; alert.hidden = false; }
+        return;
+      }
       if (operation !== sheetRequest) return;
     }
     view(`<div style="height:var(--space-22)"></div>
@@ -1110,7 +1246,10 @@
       </form>`);
     const form = $('ex-live-form');
     form.elements.namedItem('age').focus();
-    body.querySelector('[data-act="back"]').addEventListener('click', showDetail);
+    body.querySelector('[data-act="back"]').addEventListener('click', () => {
+      showDetail();
+      body.querySelector('[data-act="apply"]')?.focus();
+    });
     form.addEventListener('submit', event => {
       event.preventDefault();
       const f = form.elements;
@@ -1326,7 +1465,7 @@
           ${flash.has(a.id) ? `<p class="ex-flash" role="status">${icon('i-check')}${esc(flash.get(a.id))}</p>` : ''}
           <div class="ex-sheet-actions">
             <button type="button" class="ex-card-link" data-open="${esc(a.initiativeId)}">View Initiative</button>
-            ${a.status === 'Accepted' && a.operational ? `<a class="ex-card-link" href="/workspaces.html?partner=live#/student/dashboard?initiative=${esc(a.initiativeId)}">Open Student workspace</a>` : ''}
+            ${a.status === 'Accepted' && a.operational ? `<a class="ex-card-link" href="/workspaces?partner=live#/student/dashboard?initiative=${esc(a.initiativeId)}">Open Student workspace</a>` : ''}
             ${a.status === 'Offered' ? `<button type="button" class="ex-button ex-small" data-sql-offer="accept" data-application="${esc(a.id)}">Accept seat</button><button type="button" class="ex-button is-quiet ex-small" data-sql-offer="decline" data-application="${esc(a.id)}">Decline offer</button>` : ''}
             ${['Pending','Queued','Offered'].includes(a.status) ? `<a class="ex-button is-quiet ex-small" href="/account/initiative-terms/${esc(a.id)}">Review participation terms</a>` : ''}
             ${a.canWithdraw ? `<button type="button" class="ex-button is-danger ex-small" data-sql-withdraw="${esc(a.id)}">Withdraw application</button>` : ''}
@@ -1368,7 +1507,7 @@
         ${a.status === 'Offered' ? `<div class="ex-sheet-actions"><button type="button" class="ex-button" data-offer-accept="${a.id}">Accept seat ${icon('i-check')}</button><button type="button" class="ex-button is-quiet" data-offer-decline="${a.id}">Decline</button></div>` : ''}
         <details class="ex-initiative-body" data-details="${a.id}"${open ? ' open' : ''}><summary>Sessions, tasks and history</summary>
           ${entry.sessions.length ? `<h4>Sessions</h4><ol class="ex-session-list">${entry.sessions.map(ss => sessionBlock(entry, ss)).join('')}</ol>` : '<p class="ex-muted">No published sessions yet.</p>'}
-          <h4>Coach tasks</h4>${tasks.length ? `<p>${tasks.filter(t => t.status === 'Approved').length} of ${tasks.length} approved · ${tasks.filter(t => ['Assigned', 'In Progress', 'Needs Revision'].includes(t.status)).length} to do. <a class="ex-inline-link" href="${root}src/pages/member/training/training.html#assigned">Open Activities → Assigned</a></p>` : '<p class="ex-muted">No tasks assigned yet.</p>'}
+          <h4>Coach tasks</h4>${tasks.length ? `<p>${tasks.filter(t => t.status === 'Approved').length} of ${tasks.length} approved · ${tasks.filter(t => ['Assigned', 'In Progress', 'Needs Revision'].includes(t.status)).length} to do. <a class="ex-inline-link" href="${root}member/activities#assigned">Open Activities → Assigned</a></p>` : '<p class="ex-muted">No tasks assigned yet.</p>'}
           ${outdoorLinks(item)}${formsBlock(entry)}${competitionsBlock(entry)}
           ${entry.completion ? `<p class="ex-complete">${icon('i-check')} ${entry.completion.status} · ${esc(fmt.date(Account.parse(entry.completion.at.slice(0, 10)), { year: true }))}. Completion is recorded in your history and Insights; it doesn’t add a Garden object.</p>` : ''}
           <h4>Decision history</h4><ol class="ex-history">${a.history.map(h => `<li><span>${esc(fmt.date(Account.parse(String(h.at).slice(0, 10))))}</span><span>${esc(h.to || '')}${h.reason ? ` — ${esc(h.reason)}` : ''}</span></li>`).join('')}</ol>
@@ -1514,18 +1653,10 @@
     if (opener) openSheet(opener.dataset.open, opener);
   });
 
-  /* ------------------------------------------------------- hero parallax */
+  /* ------------------------------------------------------------- ask Azm */
 
-  const layers = [...document.querySelectorAll('.ex-hero-layer[data-depth]')];
-  let ticking = false;
-  const parallax = () => {
-    ticking = false;
-    const y = Math.min(window.scrollY, 700);
-    layers.forEach(layer => { layer.style.transform = `translate3d(0, ${(y * Number(layer.dataset.depth)).toFixed(1)}px, 0)`; });
-  };
-  if (!reduced() && media('(min-width: 761px)')) {
-    window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(parallax); } }, { passive: true });
-  }
+  // The sidebar link opens the same Azm conversation as the header button.
+  $('ex-ask-azm').addEventListener('click', () => document.querySelector('.azm-trigger')?.click());
 
   /* ---------------------------------------------------------------- start */
 
@@ -1565,7 +1696,7 @@
         else showUnavailableSource('my-registrations');
       }
     }
-    // Notification links open a live quiz directly: explore.html#competition=<id>
+    // Notification links open a live quiz directly: /member/explore#competition=<id>
     const requestedQuiz = new URLSearchParams(location.hash.slice(1)).get('competition');
     if (requestedQuiz && Repo()?.read().competitions.some(c => c.id === requestedQuiz)) { $('my-initiatives')?.scrollIntoView({ block: 'start' }); Repo().openCompetition(requestedQuiz); }
     window.addEventListener('deepsprout:account', () => { renderGrid(); renderMine(); });

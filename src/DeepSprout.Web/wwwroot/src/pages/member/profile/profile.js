@@ -131,9 +131,9 @@
     const level = Math.max(1, Number(window.DeepSprout?.get()?.onboarding?.journeyLevel) || 1);
     const plan = account.plan();
     const steps = [
-      { done: true, title: `Journey Level ${level}`, note: level === 1 ? 'The beginning of your journey, not an assessment or recovery score.' : 'Your existing journey level is preserved.', href: `${root}index.html` },
-      { done: Boolean(account.profile().setup), title: 'Personal setup', note: 'Six quick questions.', href: `${root}src/pages/member/onboarding/onboarding.html?step=setup` },
-      { done: Boolean(plan), title: 'Plan activated', note: plan ? `Cycle ${plan.cycleNumber} is running — day ${plan.day} of ${plan.lengthDays}.` : 'Your 28-day cycle starts here.', href: `${root}src/pages/member/recovery-plan/recovery-plan.html` }
+      { done: true, title: `Journey Level ${level}`, note: level === 1 ? 'The beginning of your journey, not an assessment or recovery score.' : 'Your existing journey level is preserved.', href: `${root}` },
+      { done: Boolean(account.profile().setup), title: 'Personal setup', note: 'Six quick questions.', href: `${root}member/onboarding?step=setup` },
+      { done: Boolean(plan), title: 'Plan activated', note: plan ? `Cycle ${plan.cycleNumber} is running — day ${plan.day} of ${plan.lengthDays}.` : 'Your 28-day cycle starts here.', href: `${root}member/recovery-plan` }
     ];
     document.getElementById('journey-list').replaceChildren(...steps.map(step => {
       const item = document.createElement('li');
@@ -188,7 +188,7 @@
   document.getElementById('reset-demo').addEventListener('click', () => resetDialog.showModal());
   document.getElementById('confirm-reset').addEventListener('click', () => {
     Account.resetChanges();
-    location.href = `${root}index.html`;
+    location.href = `${root}`;
   });
 
   [dataDialog, resetDialog].forEach(dialog => {

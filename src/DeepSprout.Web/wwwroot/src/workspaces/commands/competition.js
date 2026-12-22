@@ -14,7 +14,7 @@ import {demoRound} from '../data/quiz-demo.js';
 
 const localDemo = () => typeof location === 'undefined' || location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
-const memberLink = competitionId => `src/pages/member/explore/explore.html#competition=${competitionId}`;
+const memberLink = competitionId => `/member/explore#competition=${competitionId}`;
 const ENDED = ['Cancelled', 'Archived', 'Completed'];
 
 /** Who may manage this round: the owning Representative, or an active Supervisor of its Initiative. */

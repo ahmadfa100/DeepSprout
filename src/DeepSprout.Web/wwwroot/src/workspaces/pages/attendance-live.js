@@ -17,13 +17,15 @@ export function summary(ctx,data,role,id) {
   return card('Session attendance and excuses',rows.length ? u.table(['Session','Present','Late','Absent','Not recorded','Excused','Excuses pending','Excuses rejected'],
     rows.map(row=>({cells:[u.link(row.title,routePath(ctx,role,id,'attendance',row.id),'iw-row-link'),
       row.present,row.late,row.absent,row.notRecorded,row.excused,row.excusesPending,row.excusesRejected]}))) :
-    '<p class="iw-muted">Attendance reports appear here for scheduled Sessions that require attendance.</p>');
+    ctx.route.page === 'attendance' ?
+      emptyState('No sessions require attendance yet','Attendance reports appear here for scheduled sessions that require attendance.','','schedule') :
+      '<p class="iw-muted">Attendance reports appear here for scheduled Sessions that require attendance.</p>');
 }
 
 export function render(ctx,data,role,initiative,picker) {
   const view = ctx.route.page;
   const title = view === 'excuses' ? 'Excuses' : 'Attendance';
-  if (!initiative) return head({eyebrow:'INITIATIVE',title})+emptyState('No Initiatives available','Choose an authorized Initiative.');
+  if (!initiative) return head({eyebrow:'INITIATIVE',title})+emptyState('No Initiatives available','Choose an authorized Initiative.','','schedule');
   const path = (page,session) => routePath(ctx,role,initiative.id,page,session);
   const navigation = tabs([['Attendance',path('attendance'),'attendance'],['Excuses',path('excuses'),'excuses']],view);
   if (view === 'excuses') return head({eyebrow:initiative.title,title,meta:picker})+navigation+excuses(data);
@@ -65,7 +67,8 @@ function excuses(rows) {
   return '<section class="iw-excuse-zone iw-reveal"><div class="iw-card-head"><h2>Excuse requests</h2></div>'+
     (rows.length ? `<div class="iw-excuses">${rows.map(row=>`<article class="iw-excuse"><header><div><strong>${esc(row.displayName)}</strong>
       <p>${esc(row.title)}</p></div><div class="actions">${displayStatus(row.attendance,row.status)}${pill(row.status)}</div></header>
-      <blockquote>${esc(row.reason)}</blockquote><ol class="iw-chain">
+      <blockquote>${esc(row.reason)}</blockquote>
+      ${row.document ? `<p><a href="${esc(row.document)}" download>Supporting document</a></p>` : ''}<ol class="iw-chain">
       <li class="is-done"><span>Student</span><small>${esc(attendanceTime(row.createdAtUtc))}</small></li>
       <li class="${row.recommendation ? 'is-done' : 'is-now'}"><span>Supervisor</span><small>${row.recommendation ?
         esc(row.recommendation+' · '+row.recommender+' · '+attendanceTime(row.recommendedAtUtc)) : 'Recommendation pending'}</small></li>
@@ -76,7 +79,7 @@ function excuses(rows) {
       <div class="actions">${row.canRecommend ? u.button('Recommend','live-att-recommend',{id:row.id},'button primary small') : ''}
       ${row.canDecide ? u.button('Accept excuse','live-att-decide',{id:row.id,decision:'Accepted'},'button primary small')+
         u.button('Reject excuse','live-att-decide',{id:row.id,decision:'Rejected'},'button quiet small') : ''}</div></article>`).join('')}</div>` :
-      '<p class="iw-muted">No excuse requests.</p>')+'</section>';
+      emptyState('No excuse requests yet','Requests will appear here when students submit an excuse for a missed session.','','schedule'))+'</section>';
 }
 
 export function action(action,target,ctx,data) {

@@ -16,7 +16,7 @@ const seats = session => sessionModes(session).map(({mode,used,capacity}) =>
 
 export function render(ctx,data,initiative,picker) {
   const title = ctx.route.area === 'organization' ? 'Sessions & workshops' : 'Schedule';
-  if (!data) return head({eyebrow:'SESSIONS',title})+emptyState('No published Initiatives','Publish an Initiative to schedule its sessions.');
+  if (!data) return head({eyebrow:'SESSIONS',title})+emptyState('No published Initiatives','Publish an Initiative to schedule its sessions.','','schedule');
   const details = id => scoped(ctx,initiative,path(ctx,id));
   if (data.session) {
     const session = data.session;
@@ -60,7 +60,7 @@ export function render(ctx,data,initiative,picker) {
       card('',sessions.length ? u.table(['Session','When','Mode & seats','Status','Registration'],sessions.map(session=>({
         search:session.title,cells:[u.link(session.title,details(session.id),'iw-row-link'),esc(sessionWhen(session)),
           esc(sessionMode(session.mode))+'<small>'+esc(seats(session))+'</small>',pill(session.status),pill(session.registrationState)]
-      }))) : emptyState('No sessions yet','Sessions scheduled for this Initiative will appear here.')));
+      }))) : emptyState('No sessions yet','Sessions scheduled for this Initiative will appear here.','','schedule')));
 }
 
 function editForm(session,initiative,data) {

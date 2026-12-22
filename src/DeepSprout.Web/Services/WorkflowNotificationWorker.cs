@@ -156,8 +156,8 @@ internal sealed class WorkflowNotificationWorker(IServiceScopeFactory scopes, Ve
                 (!InitiativeSessions.CanJoin(session, record.Terms, registration, now) ||
                  InitiativeSessions.MeetingLink(session.ProtectedLinkRef) is null)) return null;
             var link = person.IndividualEnabledAtUtc != null
-                ? $"/src/pages/member/explore/explore.html?session={session.PublicId}#my-registrations"
-                : $"/workspaces.html?partner=live#/student/sessions/{session.PublicId}?initiative={record.Initiative.PublicId}";
+                ? $"/member/explore?session={session.PublicId}#my-registrations"
+                : $"/workspaces?partner=live#/student/sessions/{session.PublicId}?initiative={record.Initiative.PublicId}";
             var place = registration.Mode == "InPerson" ? $" · Face-to-Face · {session.Venue}" : " · Online";
             var guidance = registration.Mode == "Online" && work.Template is "SessionConfirmed" or "SessionRescheduled"
                 ? $"\nMeeting link release {Format(release, session.TimeZoneId)}" : "";
@@ -180,7 +180,7 @@ internal sealed class WorkflowNotificationWorker(IServiceScopeFactory scopes, Ve
                     .AnyAsync(member => member.PersonId == work.Person && member.GroupId == row.item.Team.Id, ct))) return null;
             return new(row.Name, row.Title, row.item.Task.Title,
                 row.item.Task.DueAtUtc is DateTime due ? $"Due {Format(due, row.TimeZoneId)}" : "",
-                $"/workspaces.html?partner=live#/student/tasks/{row.item.Task.PublicId}?initiative={row.item.Initiative.PublicId}");
+                $"/workspaces?partner=live#/student/tasks/{row.item.Task.PublicId}?initiative={row.item.Initiative.PublicId}");
         }
         if (work.Resource != OutdoorActivityBookings.BookingKind) return null;
         var outdoor = await (from booking in db.Set<ExperienceBooking>().AsNoTracking()
@@ -194,7 +194,7 @@ internal sealed class WorkflowNotificationWorker(IServiceScopeFactory scopes, Ve
             work.Template is "OutdoorActivity.Confirmed" or "OutdoorActivity.ActivityRevised" && outdoor.booking.Status != "Confirmed")
             return null;
         return new(outdoor.Name, outdoor.revision.Title, null, Format(outdoor.revision.StartsAtUtc, outdoor.revision.TimeZoneId),
-            $"/src/pages/member/explore/explore.html?booking={outdoor.booking.PublicId}#my-bookings");
+            $"/member/explore?booking={outdoor.booking.PublicId}#my-bookings");
     }
 
     private static string Format(DateTime utc, string zoneId)

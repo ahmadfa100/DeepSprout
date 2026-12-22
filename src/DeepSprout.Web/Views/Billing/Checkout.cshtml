@@ -1,0 +1,117 @@
+@model CheckoutViewModel
+@{
+  var annual = Model.Annual;
+  var prices = Model.Prices;
+  var usd = prices.Usd(annual);
+  var jod = prices.Jod(annual);
+  var period = annual ? "year" : "month";
+  string Path(bool yearly) => $"/billing/checkout?plan={Model.PlanSlug}&interval={(yearly ? "annual" : "monthly")}" +
+    (Model.Organization is null ? "" : "&organization=" + Model.Organization.PublicId);
+  var stripeFirst = Model.StripeReady && !Model.JoPaccRenewal;
+  string Date(DateTime? value) => value?.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) ?? "—";
+}
+<!doctype html>
+<html lang="en">
+<head>
+  @await Html.PartialAsync("~/Views/Billing/_BillingHead.cshtml", "Checkout")
+</head>
+<body class="ds-cycle" data-page="pricing" data-root="/">
+  @await Html.PartialAsync("~/Views/Billing/_BillingIcons.cshtml")
+  <div data-site-header></div>
+
+  <main class="billing-page ds-cycle-shell">
+    <header class="ds-cycle-header">
+      <h1>Checkout</h1>
+      <nav class="ds-cycle-tabs" aria-label="Checkout">
+        <a href="/pricing?for=@(Model.Organization is null ? "personal" : "organizations")&interval=@Model.IntervalSlug" role="tab" aria-selected="false">Back to Premium</a>
+      </nav>
+    </header>
+
+    @if (Model.Notice is not null)
+    {
+      <p class="bl-note" role="alert" data-tone="error"><svg aria-hidden="true"><use href="#i-alert"/></svg><span>@Model.Notice</span></p>
+    }
+
+    @if (Model.Blocked)
+    {
+      <section class="bl-status ds-cycle-card" data-tone="success">
+        <div class="bl-status-head"><span class="bl-status-icon" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
+          <div><p class="bl-kicker">@(Model.Organization?.Name ?? "Your plan")</p><h1>@Model.PlanName is already active</h1></div></div>
+        <p class="bl-lead">There is nothing to pay now. Renewal and cancellation are in My subscription.</p>
+        <div class="bl-actions"><a class="ds-cycle-button" href="/billing/subscription">My subscription</a></div>
+      </section>
+    }
+    else
+    {
+      <form class="bl-checkout" method="post" action="/billing/checkout" data-once data-checkout-form>
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="plan" value="@Model.PlanSlug">
+        <input type="hidden" name="interval" value="@Model.IntervalSlug">
+
+        <section class="bl-panel ds-cycle-card" aria-labelledby="method-title">
+          <h2 id="method-title">@(Model.JoPaccRenewal ? "Renew with CliQ" : "How would you like to pay?")</h2>
+          <p class="bl-lead">@(Model.JoPaccRenewal
+            ? $"Your current period ends on {Date(Model.Current!.CurrentPeriodEndUtc)}. A renewal adds one {period} after that date."
+            : "Both options run in Sandbox test mode. No real money is taken.")</p>
+
+          @if (Model.Organizations.Count > 1)
+          {
+            <label class="bl-fine" for="organization-choice"><strong>Institution</strong></label>
+            <select class="bl-select" id="organization-choice" name="organization" data-organization-choice>
+              @foreach (var choice in Model.Organizations)
+              {
+                <option value="@choice.PublicId" selected="@(choice.PublicId == Model.Organization?.PublicId)">@choice.Name@(choice.Current is { IsActive: true } ? " · Growth active" : "")</option>
+              }
+            </select>
+          }
+          else if (Model.Organization is not null)
+          {
+            <input type="hidden" name="organization" value="@Model.Organization.PublicId">
+          }
+
+          <fieldset class="bl-choice-list">
+            <legend class="visually-hidden">Payment method</legend>
+            <label class="bl-choice">
+              <input type="radio" name="method" value="stripe" @(stripeFirst ? "checked" : "") @(!Model.StripeReady || Model.JoPaccRenewal ? "disabled" : "") data-method-label="Continue to secure card checkout">
+              <span class="bl-method-icon" aria-hidden="true"><svg><use href="#i-card"/></svg></span>
+              <span class="bl-choice-text"><strong>Card via Stripe</strong>
+                @(Model.JoPaccRenewal ? "Not used for a CliQ renewal." : Model.StripeReady ? $"Renews automatically every {period}. Cancel any time." : "Unavailable on this server.")</span>
+              <span class="bl-choice-amount">@usd</span>
+            </label>
+            <label class="bl-choice">
+              <input type="radio" name="method" value="cliq" @(!stripeFirst && Model.JoPaccReady ? "checked" : "") @(!Model.JoPaccReady ? "disabled" : "") data-method-label="Send CliQ payment request">
+              <span class="bl-method-icon" aria-hidden="true"><svg><use href="#i-phone"/></svg></span>
+              <span class="bl-choice-text"><strong>CliQ via JoPACC</strong>
+                @(Model.JoPaccReady ? $"Paid once for one {period}. You renew it yourself." : "Unavailable on this server.")</span>
+              <span class="bl-choice-amount">@(Model.JoPaccReady ? jod : "—")</span>
+            </label>
+          </fieldset>
+          <p class="bl-fine" data-cliq-note @(stripeFirst ? "hidden" : "")>The JoPACC Sandbox accepts payment requests but never reports a final settlement, so a CliQ payment stays “awaiting verification” and does not activate the plan. Nothing is charged.</p>
+        </section>
+
+        <aside class="bl-panel ds-cycle-card bl-summary" aria-labelledby="summary-title">
+          <h2 id="summary-title">Summary</h2>
+          @if (!Model.JoPaccRenewal)
+          {
+            <div class="bl-switch" role="group" aria-label="Billing interval">
+              <a href="@Path(false)" aria-current="@(!annual ? "true" : "false")">Monthly</a>
+              <a href="@Path(true)" aria-current="@(annual ? "true" : "false")">Yearly <small>save @prices.AnnualSavingPercent%</small></a>
+            </div>
+          }
+          <dl>
+            <div><dt>Plan</dt><dd>@Model.PlanName</dd></div>
+            @if (Model.Organization is not null) {<div><dt>For</dt><dd>@Model.Organization.Name</dd></div>}
+            <div><dt>Billing</dt><dd>@(annual ? "Yearly" : "Monthly")</dd></div>
+            <div><dt>Renewal</dt><dd data-renewal>@(stripeFirst ? "Automatic" : "Manual")</dd></div>
+            <div class="bl-total"><dt>Due today</dt><dd data-total data-usd="@usd" data-jod="@jod">@(stripeFirst ? usd : jod)</dd></div>
+          </dl>
+          @if (annual) {<p class="bl-fine">One payment covers 12 months. That's @prices.AnnualPerMonth a month, @prices.AnnualSavingPercent% less than paying monthly.</p>}
+          <button class="ds-cycle-button" type="submit" @(!Model.StripeReady && !Model.JoPaccReady ? "disabled" : "") data-submit-label>@(stripeFirst ? "Continue to secure card checkout" : "Send CliQ payment request") <svg aria-hidden="true"><use href="#i-lock"/></svg></button>
+          <p class="bl-fine">Your plan starts only after the payment provider confirms the payment to DeepSprout's server. Your recovery journey, records and Garden never depend on payment.</p>
+        </aside>
+      </form>
+    }
+  </main>
+  <div data-site-footer></div>
+</body>
+</html>

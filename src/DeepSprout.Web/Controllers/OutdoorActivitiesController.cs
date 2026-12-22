@@ -16,7 +16,7 @@ namespace DeepSprout.Web.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/outdoor-activities")]
 public sealed partial class OutdoorActivitiesController(DeepSproutV5DbContext db, OutdoorActivityBookings bookings,
-    TimeProvider clock) : ControllerBase
+    TimeProvider clock, Entitlements entitlements) : ControllerBase
 {
     public sealed record DraftInput([Required] OutdoorActivityDraft Draft, [Range(0, 6)] int Stage, string? Version);
     public sealed record DecisionInput([Required] string Version, [MaxLength(800)] string? Reason, bool OrganizerResponsibilityConfirmed = false);
@@ -115,6 +115,9 @@ public sealed partial class OutdoorActivitiesController(DeepSproutV5DbContext db
         if (input.Version != Version(activity)) return Stale();
         if (activity.Status is not ("Draft" or "Published") || Read(activity.DraftJson) is not { } draft)
             return Conflict("Save an editable draft before publishing.");
+        // First publication only: the organization's plan limit on active outdoor activities. Revisions are never limited.
+        if (activity.Status == "Draft" && await entitlements.OutdoorActivityBlocked(activity.OrganizationId, ct) is { } planLimit)
+            return Entitlements.Limit(this, planLimit, "growth");
         var now = PersonalRecords.Now(clock);
         var terms = Validate(draft, now, out var error);
         if (terms is null) return BadRequest(error);

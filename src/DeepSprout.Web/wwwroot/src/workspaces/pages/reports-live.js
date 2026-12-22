@@ -1,5 +1,5 @@
 import * as u from '../ui.js';
-import {card,esc,head,pill,stat,stats} from './institution/common.js';
+import {card,emptyState,esc,head,pill,stat,stats} from './institution/common.js';
 import {workspaceRequest} from '../workspace-api.js';
 import {review as loadReview,reviewCard} from './coach-work.js';
 
@@ -42,7 +42,7 @@ export function render(ctx, role, id, data, picker) {
       ${row.canEdit ? u.button('Edit draft','live-report-edit',{id:row.id},'button quiet small') : ''}
       ${role === 'Supervisor' && row.kind === 'Coach' && row.status === 'Submitted' && !row.reviewedAtUtc ?
         u.button('Review report','live-report-review',{id:row.id},'button quiet small') : ''}</div>`
-  ]}))) : '<p>No reports are available in this Initiative.</p>';
+  ]}))) : emptyState('No reports yet','Reports for this Initiative will appear here.','','reports');
   const heading = role === 'Representative' ? 'Reports from your supervisors' : role === 'Supervisor' ? 'Insights & reports' : 'Coach reports';
   const filters = `<form data-form="live-report-period" class="form-grid">${u.field('from','Period from',data.from,'date',true)}
     ${u.field('to','Period to',data.to,'date',true)}

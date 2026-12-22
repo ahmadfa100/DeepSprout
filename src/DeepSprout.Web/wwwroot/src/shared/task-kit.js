@@ -11,6 +11,7 @@
  * records only keep {id, name, type, size}.
  */
 import * as attachments from './attachments.js';
+import {emptyIllustration} from './empty-illustration.js';
 
 const doc = typeof document === 'undefined' ? null : document;
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
@@ -114,7 +115,7 @@ export const RATING_WORDS = ['', 'A start', 'Getting there', 'Good work', 'Great
 export const starRow = (rating = 0, cls = '') => `<span class="tk-stars-show${cls ? ` ${cls}` : ''}" role="img" aria-label="${rating} of 5 stars">${[1, 2, 3, 4, 5].map(n => `<svg class="${n <= rating ? 'is-on' : ''}" style="--n:${n}" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS.star}"/></svg>`).join('')}</span>`;
 
 /** The evaluation a student (or anyone reading the review) sees. */
-export function evaluationView({decision, evaluation, feedback, reviewer = 'Your Coach', at = '', criteria = [], levels = [], fresh = false} = {}) {
+export function evaluationView({decision, evaluation, feedback, reviewer = 'Your Coach', at = '', criteria = [], levels = [], fresh = false, gradeMarkup = ''} = {}) {
   const tone = {Approved:'is-approved', 'Needs Revision':'is-revise', Rejected:'is-rejected'}[decision] || '';
   const seal = {Approved:'Approved', 'Needs Revision':'Revise', Rejected:'Not accepted'}[decision] || decision;
   const crit = evaluation?.criteria ? criteria.filter(([key]) => evaluation.criteria[key]).map(([key, label]) => { const lv = levels.indexOf(evaluation.criteria[key]) + 1; return `<li><span>${esc(label)}</span><span class="tk-level is-lv${lv}" aria-label="${esc(evaluation.criteria[key])}"><i></i><i></i><i></i></span><b>${esc(evaluation.criteria[key])}</b></li>`; }).join('') : '';
@@ -122,6 +123,7 @@ export function evaluationView({decision, evaluation, feedback, reviewer = 'Your
     <span class="tk-seal" aria-hidden="true"><span>${esc(seal)}</span></span>
     ${evaluation?.rating ? `<div class="tk-eval-score">${starRow(evaluation.rating, 'is-big')}<b>${esc(RATING_WORDS[evaluation.rating])}</b></div>` : ''}
     ${crit ? `<ul class="tk-eval-criteria">${crit}</ul>` : ''}
+    ${gradeMarkup}
     ${feedback ? `<blockquote class="tk-eval-quote"><p>${esc(feedback)}</p><footer>${esc(reviewer)}${at ? ` · ${esc(fmtDate(at))}` : ''}</footer></blockquote>` : ''}
   </section>`;
 }
@@ -163,7 +165,7 @@ export function todoItem(t, {today, open = false, criteria = [], levels = [], fo
   const files = (t.attachments || []).length;
   const late = t.overdue && bucket === 'todo';
   const history = sub ? [...(sub.history || []).filter(h => h.text !== undefined || h.files?.length), {...sub, created:sub.submitted, current:true}] : [];
-  const reviewed = sub && sub.status !== 'Submitted' && (sub.feedback || sub.evaluation);
+  const reviewed = sub && sub.status !== 'Submitted' && (sub.feedback || sub.evaluation || sub.gradeMarkup);
   const form = t.actionable ? `<form class="tk-send" data-tk-submit="${esc(t.id)}" data-submit="${esc(t.id)}" ${formAttrs.replaceAll('{id}', esc(t.id))}>
       <h4>${t.status === 'Needs Revision' || t.status === 'Rejected' ? 'Send a new attempt' : 'Send your work'}</h4>
       ${t.liveFields ?? `<label class="tk-field"><span>${t.status === 'Needs Revision' ? 'What did you change?' : 'What did you do, and what did you notice?'}</span><textarea name="text" rows="4" ${t.textOnly ? 'required maxlength="12000"' : ''} placeholder="A few honest sentences are enough."></textarea></label>
@@ -201,7 +203,7 @@ export function todoItem(t, {today, open = false, criteria = [], levels = [], fo
         ${(t.changes || []).length ? `<p class="tk-note">${t.changes.map(c => esc(`${c.change}${c.reason ? ` — ${c.reason}` : ''}`)).join(' · ')}</p>` : ''}
       </div>
       <div class="tk-work">
-        ${reviewed ? evaluationView({decision:sub.status, evaluation:sub.evaluation, feedback:sub.feedback, reviewer:`Coach ${t.coach}`, at:sub.reviewedAt, criteria, levels, fresh}) : ''}
+        ${reviewed ? evaluationView({decision:sub.status, evaluation:sub.evaluation, feedback:sub.feedback, reviewer:`Coach ${t.coach}`, at:sub.reviewedAt, criteria, levels, fresh, gradeMarkup:sub.gradeMarkup || ''}) : ''}
         ${sub?.status === 'Submitted' ? `<div class="tk-waiting">${icon('send')}<div><b>Sent ${esc(fmtDate(sub.submitted))}</b><p>${esc(sub.waiting || `Coach ${t.coach} will review it. You’ll see their feedback here.`)}</p></div></div>` : ''}
         ${form}
         ${history.length ? `<h4>${history.length > 1 ? 'Your attempts' : 'What you sent'}</h4><ol class="tk-attempts">${history.map((h, n) => `<li class="${h.current ? 'is-current' : ''}"><span class="tk-attempt-n">${n + 1}</span><div><small>${esc(fmtDate(h.created))}${h.status && !h.current ? ` · ${esc(STATUS_WORD[h.status] || h.status)}` : ''}</small>${h.liveMarkup ?? (h.text ? `<p>${esc(h.text)}</p>` : '')}${h.feedback && !h.current ? `<p>${esc(h.feedback)}</p>` : ''}${fileTiles(h.files || [], {cls:'is-compact'})}</div></li>`).join('')}</ol>` : ''}
@@ -219,7 +221,7 @@ export function todoBoard(tasks, opts = {}) {
   const key = opts.key || `b${++boardSeq}`;
   boards.set(key, {tasks, opts:{...opts, key}});
   if (boards.size > 12) boards.delete(boards.keys().next().value);
-  if (!tasks.length) return `<div class="tk-board is-empty"><div class="tk-empty">${icon('sprout')}<p>${esc(emptyText)}</p></div></div>`;
+  if (!tasks.length) return `<div class="tk-board is-empty"><div class="tk-empty">${emptyIllustration('tasks')}<h2>No tasks yet</h2><p>${esc(emptyText)}</p></div></div>`;
   const order = t => [{todo:0, waiting:1, done:2, closed:3}[bucketOf(t)], t.overdue ? 0 : 1, String(t.due)].join('|');
   const list = tasks.slice().sort((a, b) => order(a).localeCompare(order(b)));
   const count = b => list.filter(t => bucketOf(t) === b).length;

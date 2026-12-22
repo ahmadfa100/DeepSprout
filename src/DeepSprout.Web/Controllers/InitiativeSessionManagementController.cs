@@ -203,7 +203,10 @@ public sealed class InitiativeSessionManagementController(DeepSproutV5DbContext 
             if ((before == "Draft" || host.Person != null || input.Host != null) &&
                 !await SessionTeam.Available(db, current, initiative.InstitutionId, now, ct))
                 return BadRequest("Select an available Session Host.");
+            var team = supervisorsChanged ? supervisors : await db.StaffAppointment.Where(staff =>
+                SessionTeam.Duties(db, current.Id).Any(duty => duty.StaffAppointmentId == staff.Id)).ToArrayAsync(ct);
             current.Status = "Published";
+            if (await SessionTeam.TeamConflict(db, current, current.HostPersonId, team, ct) is { } clash) return Conflict(clash);
         }
         if (created) db.Add(current);
         else if (supervisorsChanged) db.Entry(current).Property(row => row.AttendanceRequired).IsModified = true;

@@ -184,9 +184,12 @@
  };
  $('refresh-status').onclick=()=>bridge.refresh();
  $('disconnect-extension').onclick=()=>run('bridge-message',()=>bridge.command('disconnect'));
- $('protection-form').onsubmit=e=>{e.preventDefault();run('protection-message',()=>bridge.command('protect',{domains:selected('protection'),durationSeconds:Number($('protection-duration').value)*60}));};
+ // Plan limit on protected sites: read once; the server stays the authority (only enforced when switched on).
+ let shieldLimit=null;fetch('/api/entitlements',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(e=>{if(e?.enforcementEnabled)shieldLimit=e.personal?.shieldSites??null;}).catch(()=>{});
+ const overLimit=(group,target)=>{if(shieldLimit===null||selected(group).length<=shieldLimit)return false;$(target).textContent=`Your plan protects up to ${shieldLimit} sites at a time. Choose fewer sites, or see DeepSprout Plus on the Pricing page.`;return true;};
+ $('protection-form').onsubmit=e=>{e.preventDefault();if(overLimit('protection','protection-message'))return;run('protection-message',()=>bridge.command('protect',{domains:selected('protection'),durationSeconds:Number($('protection-duration').value)*60}));};
  $('stop-protection').onclick=()=>{if(confirm('Stop this browser protection session early? This explicitly removes its blocking rules.'))run('protection-message',()=>bridge.command('stop',{reason:'User explicitly stopped protection early'}));};
- $('reminder-form').onsubmit=e=>{e.preventDefault();run('reminder-message',()=>bridge.command('reminder',{domains:selected('reminder'),thresholdSeconds:Number($('reminder-threshold').value)*60,enabled:$('reminder-enabled').checked}));};
+ $('reminder-form').onsubmit=e=>{e.preventDefault();if(overLimit('reminder','reminder-message'))return;run('reminder-message',()=>bridge.command('reminder',{domains:selected('reminder'),thresholdSeconds:Number($('reminder-threshold').value)*60,enabled:$('reminder-enabled').checked}));};
 
  /* ── Render from the extension's verified state ───────────── */
  let populated=null,protectionPopulated=null,lastLiveDomains='',lastState='';

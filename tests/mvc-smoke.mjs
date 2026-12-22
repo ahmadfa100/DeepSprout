@@ -35,6 +35,17 @@ assert.equal(privateCatalog.status, 404, 'the server catalog is outside the publ
 const homeView = norm(await readFile(join(web, 'Views/Home/Index.cshtml'), 'utf8')).replaceAll('@@', '@');
 assert.equal(norm(await home.text()), homeView, 'home markup');
 
+for (const { path: route, aliases = [] } of routes) {
+  for (const alias of aliases) {
+    const methods = ['login', 'register'].includes(route) ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD'];
+    for (const method of methods) {
+      const response = await fetch(new URL(`/${alias}?from=bookmark`, base), { method, redirect: 'manual' });
+      assert.equal(response.status, method === 'POST' ? 308 : 301, `${method} ${alias}`);
+      assert.equal(response.headers.get('location'), `/${route}?from=bookmark`, `${method} ${alias}`);
+    }
+  }
+}
+
 const problems = [];
 const checked = new Map();
 async function exists(url) {
@@ -47,31 +58,32 @@ async function exists(url) {
 }
 
 for (const { path: route, view } of routes) {
-  const protectedPage = route.startsWith('src/pages/member/') || [
-    'dashboard.html', 'profile.html', 'community.html', 'explore.html',
-    'garden.html', 'insights.html', 'onboarding.html',
-    'recovery-plan.html', 'shield.html', 'training.html', 'weekly-review.html'
-  ].includes(route);
+  const protectedPage = route.startsWith('member/') || route === 'garden';
   let response = await fetch(new URL(`/${route}`, base), { redirect: 'manual' });
-  if (route === 'admin.html') {
+  if (route === 'admin') {
     assert.equal(response.status, 302, 'live Admin entry requires login');
-    assert.match(response.headers.get('location') ?? '', /login\.html\?returnUrl=%2Fadmin\.html/i);
+    assert.match(response.headers.get('location') ?? '', /^\/login\?returnUrl=%2Fadmin$/i);
     for (const flag of ['demo','legacy']) {
-      response = await fetch(new URL('/admin.html?'+flag+'=1', base), {redirect:'manual'});
+      response = await fetch(new URL('/admin?'+flag+'=1', base), {redirect:'manual'});
       assert.equal(response.status, 302, 'legacy Admin flags require login');
     }
     continue;
   }
   if (protectedPage) {
     assert.equal(response.status, 302, route);
-    assert.match(response.headers.get('location') ?? '', /^\/src\/pages\/auth\/login\/login\.html\?returnUrl=/, route);
+    assert.match(response.headers.get('location') ?? '', /^\/login\?returnUrl=/, route);
     continue;
   }
-  assert.equal(response.status, route === '404.html' ? 404 : 200, route);
+  if (route === 'partners') {
+    assert.equal(response.status, 302, route);
+    assert.equal(response.headers.get('location'), '/register?partner=true');
+    continue;
+  }
+  assert.equal(response.status, route === 'not-found' ? 404 : 200, route);
   assert.match(response.headers.get('content-type') ?? '', /text\/html/, route);
   const rendered = norm(await response.text());
   const source = norm(await readFile(join(web, 'Views', `${view}.cshtml`), 'utf8')).replaceAll('@@', '@');
-  if (route.startsWith('src/pages/auth/')) {
+  if (route === 'login' || route === 'register') {
     assert.match(rendered, /name="__RequestVerificationToken"/, route);
     assert.match(rendered, /method="post"/, route);
   } else if (source.trim().startsWith('@await Html.PartialAsync("~/Views/Public/_LegalDocument.cshtml"')) {
@@ -79,14 +91,17 @@ for (const { path: route, view } of routes) {
     assert.match(rendered, /<title>[^<]+ — DeepSprout<\/title>/, route);
     assert.match(rendered, /<h1[^>]*>[^<]+<\/h1>/, route);
     assert.ok((rendered.match(/<section id="[a-z-]+" aria-labelledby=/g) ?? []).length >= 5, route + ' has legal sections');
-  } else if (route === 'src/pages/public/pricing/pricing.html') {
-    // Phase 9: Pricing is rendered from the Stripe Sandbox billing model (BillingController.Pricing).
-    assert.match(rendered, /Stripe Sandbox/, route);
-    assert.ok(rendered.includes('href="/register.html">Continue for free'), route);
+  } else if (route === 'pricing') {
+    // v5-lean-5: Pricing is rendered by BillingController.Pricing from SubscriptionPlans (Sandbox payments only).
+    assert.match(rendered, /<h1>Premium<\/h1>/, route);
+    assert.doesNotMatch(rendered, /Institution Growth|Active student enrollments/, 'visitors see personal plans');
+    assert.match(rendered, /Card via Stripe[\s\S]*CliQ via JoPACC/, route);
+    assert.match(rendered, /Sandbox/, route);
+    assert.ok(rendered.includes('href="/register">Create a free account'), route);
     assert.ok(!rendered.includes('action="/billing/checkout"'), 'visitors get no checkout form');
   } else {
     let expected = source;
-    if (route === 'workspaces.html') {
+    if (route === 'workspaces') {
       expected = expected.replace('data-community-account="@(User.Identity?.IsAuthenticated == true ? "signed-in" : "guest")"', 'data-community-account="guest"')
         .replace('data-community-admin="@(ViewData["CommunityAdmin"])"', 'data-community-admin=""')
         .replace('data-representative="@(ViewData["RepresentativeName"])"', 'data-representative=""')
@@ -106,8 +121,8 @@ for (const { path: route, view } of routes) {
   }
 }
 
-for (const path of ['/lab.html','/src/pages/member/lab/lab.html','/src/pages/member/lab/assessment.html?test=digital-habits']) {
-  const retired = await fetch(new URL(path,base), {redirect:'manual'});
+for (const path of ['/lab','/lab.html','/src/pages/member/lab/lab.html','/src/pages/member/lab/assessment.html?test=digital-habits']) {
+  const retired = await fetch(new URL(path,base));
   assert.equal(retired.status,410,path);
   assert.match(await retired.text(),/DeepSprout Lab has been retired/);
 }

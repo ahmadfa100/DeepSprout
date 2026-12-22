@@ -210,7 +210,7 @@
 
   // The story continues in the same warm canvas: copy leaves, the sun rises, then the page changes.
   $('ready-story').addEventListener('click', async () => {
-    const target = `${root}hero-reels-lab.html?flow=onboarding`;
+    const target = `${root}hero-reels?flow=onboarding`;
     shell.dataset.leaving = 'true';
     await wait(reduced() ? 0 : 900);
     location.href = target;

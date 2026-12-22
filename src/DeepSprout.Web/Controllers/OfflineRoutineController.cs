@@ -13,7 +13,7 @@ namespace DeepSprout.Web.Controllers;
 [Authorize(Policy = PersonalRecords.IndividualPolicy)]
 [Route("api/offline-routines")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class OfflineRoutineController(DeepSproutV5DbContext db, TimeProvider clock) : ControllerBase
+public sealed class OfflineRoutineController(DeepSproutV5DbContext db, TimeProvider clock, Entitlements entitlements) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<RoutineItem[]>> Read(CancellationToken ct)
@@ -120,6 +120,10 @@ public sealed class OfflineRoutineController(DeepSproutV5DbContext db, TimeProvi
             var after = new RoutineSchedule(today, title, input.Days.Order().ToArray(), input.Recurrence,
                 input.Paused, input.DurationMinutes ?? before?.DurationMinutes);
             var hint = input.Hint?.Trim() ?? routine?.Hint;
+            // Every-other-week repeats are Plus customization. A routine that already repeats that way keeps it.
+            if (after.Recurrence == "biweekly" && before?.Recurrence != "biweekly" &&
+                await entitlements.AdvancedRoutineBlocked(personId, ct) is { } planLimit)
+                return Entitlements.Limit(this, planLimit, "plus");
             if (before is not null && before.Title == after.Title && before.Recurrence == after.Recurrence &&
                 before.Paused == after.Paused && before.DurationMinutes == after.DurationMinutes &&
                 before.Days.SequenceEqual(after.Days) && routine!.Hint == hint) return Ok(new RoutineWriteResult($"sql-routine-{routine.Id}"));
@@ -158,7 +162,8 @@ public sealed class OfflineRoutineController(DeepSproutV5DbContext db, TimeProvi
             var checkedDates = await db.Set<RoutineCheckIn>().Where(item => item.PersonId == routine.PersonId &&
                 item.RoutineId == routine.Id && item.LocalDate >= rule.From).Select(item => item.LocalDate).ToListAsync(ct);
             var created = PracticeCatalog.LocalDate(routine.CreatedAtUtc);
-            foreach (var review in rows.Where(item => item.ActionKind == "WeeklyReview"))
+            // ToList: new routine actions are added to rows inside this loop.
+            foreach (var review in rows.Where(item => item.ActionKind == "WeeklyReview").ToList())
             {
                 for (var date = review.LocalDate.AddDays(-6); date <= review.LocalDate; date = date.AddDays(1))
                 {

@@ -20,7 +20,7 @@ namespace DeepSprout.Web.Controllers;
 [RequestSizeLimit(4096)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ShieldController(DeepSproutV5DbContext db, IAntiforgery antiforgery, TimeProvider clock,
-    IWebHostEnvironment environment, IConfiguration configuration) : ControllerBase
+    IWebHostEnvironment environment, IConfiguration configuration, Entitlements entitlements) : ControllerBase
 {
     internal const string VerificationBrowser = "ChromeVerification";
     private const string SettingsKey = "verificationReminder";
@@ -73,14 +73,17 @@ public sealed class ShieldController(DeepSproutV5DbContext db, IAntiforgery anti
 
     [HttpPut("settings")]
     public Task<IActionResult> SaveSettings(ShieldReminderSettings input, CancellationToken ct) =>
-        Write((profile, _, _) =>
+        Write(async (profile, personId, _) =>
         {
             if (!ValidSites(input.Sites) || input.ThresholdSeconds is < 5 or > 14400)
-                return Task.FromResult<IActionResult>(BadRequest("Choose supported sites and one allowed reminder threshold."));
+                return BadRequest("Choose supported sites and one allowed reminder threshold.");
+            // Plan limit on protected sites (only while enforcement is on). Saved settings are never removed.
+            if (await entitlements.ShieldSitesBlocked(personId, input.Sites!.Length, ct) is { } planLimit)
+                return Entitlements.Limit(this, planLimit, "plus");
             var document = ShieldDocument(profile);
             document[SettingsKey] = JsonSerializer.SerializeToNode(input with { Sites = input.Sites!.Order(StringComparer.Ordinal).ToArray() });
             profile.ShieldSettingsJson = document.ToJsonString();
-            return Task.FromResult<IActionResult>(Ok());
+            return Ok();
         }, ct);
 
     [HttpPost("challenge")]

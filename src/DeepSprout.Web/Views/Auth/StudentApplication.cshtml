@@ -1,7 +1,7 @@
 @model DeepSprout.Web.Controllers.InitiativeApplicationsController.StudentPage
 @{
     var path = $"/account/student-application/{Model.Id}";
-    var login = "/src/pages/auth/login/login.html?returnUrl=" + Uri.EscapeDataString(path);
+    var login = "/login?returnUrl=" + Uri.EscapeDataString(path);
 }
 <!doctype html>
 <html lang="en">
@@ -81,7 +81,16 @@
           <div class="form-field"><label for="age">Age</label><div class="input-wrap"><input id="age" name="Age" type="number" min="1" max="120" value="@Model.Input?.Age" required></div></div>
           @if (Model.Mode == "Hybrid")
           {
-            <div class="form-field"><label for="mode">Participation mode</label><select id="mode" name="Mode" required><option value="">Choose a mode</option><option value="InPerson">In person</option><option value="Online">Online</option></select></div>
+            <div class="form-field">
+              <label for="mode">Participation mode</label>
+              <div class="input-wrap">
+                <select id="mode" name="Mode" required>
+                  <option value="">Choose a mode</option>
+                  <option value="InPerson">In person</option>
+                  <option value="Online">Online</option>
+                </select>
+              </div>
+            </div>
           }
           else
           {

@@ -5,7 +5,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <link rel="icon" type="image/png" href="../../../../assets/brand/logo.png">
+  <link rel="icon" type="image/png" href="/assets/brand/logo.png">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
@@ -14,20 +14,20 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="login.css">
-  <link rel="stylesheet" href="../register/experience/experience.css">
-  <link rel="stylesheet" href="../shared/auth-entry.css">
-  <script type="module" src="../../../../src/shared/member-bridge.js"></script>
-  <script src="../../../js/data/personal-access.js" defer></script>
-  <script src="../../../../src/js/utils/storage.js" defer></script>
-  <script src="../../../js/data/account.js" defer></script>
-  <script src="login.js" defer></script>
+  <link rel="stylesheet" href="/src/pages/auth/login/login.css">
+  <link rel="stylesheet" href="/src/pages/auth/register/experience/experience.css">
+  <link rel="stylesheet" href="/src/pages/auth/shared/auth-entry.css">
+  <script type="module" src="/src/shared/member-bridge.js"></script>
+  <script src="/src/js/data/personal-access.js" defer></script>
+  <script src="/src/js/utils/storage.js" defer></script>
+  <script src="/src/js/data/account.js" defer></script>
+  <script src="/src/pages/auth/login/login.js" defer></script>
 </head>
-<body class="living-register auth-centered" data-page="login" data-root="../../../../">
+<body class="living-register auth-centered" data-page="login" data-root="/">
   <main class="auth-scene register-scene" id="main">
     <section class="login-card register-card" aria-labelledby="login-title">
-      <a class="login-brand" href="../../../../index.html" aria-label="DeepSprout home">
-        <img src="../../../../assets/brand/floral-mark.png" alt="" width="56" height="56">
+      <a class="login-brand" href="/" aria-label="DeepSprout home">
+        <img src="/assets/brand/floral-mark.png" alt="" width="56" height="56">
         <span>DeepSprout</span>
       </a>
       <h1 id="login-title">Welcome back!</h1>
@@ -40,7 +40,7 @@
       {
         <p class="verification-note" role="status">@facebookNotice</p>
       }
-      <form id="login-form" method="post" action="/src/pages/auth/login/login.html" novalidate>
+      <form id="login-form" method="post" action="/login" novalidate>
         @Html.AntiForgeryToken()
         <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl">
         @Html.ValidationSummary(true, "", new { @class = "auth-server-error", role = "alert" })
@@ -86,7 +86,7 @@
           <button type="submit" class="facebook-button"><span class="facebook-mark" aria-hidden="true">f</span>Continue with Facebook</button>
         </form>
       }
-      <p class="signup-line">New to DeepSprout? <a href="/src/pages/auth/register/register.html?partner=@(Model.ReturnUrl is "/account/verify-email" or "/partner/application" ? "true" : "false")&amp;returnUrl=@Uri.EscapeDataString(Model.ReturnUrl ?? "")">Create an account</a></p>
+      <p class="signup-line">New to DeepSprout? <a href="/register?partner=@(Model.ReturnUrl is "/account/verify-email" or "/partner/application" ? "true" : "false")&amp;returnUrl=@Uri.EscapeDataString(Model.ReturnUrl ?? "")">Create an account</a></p>
       <p class="signup-line"><a href="/account/recover-email">Recover an unconfirmed account</a></p>
       @if (HostEnvironment.EnvironmentName == "Development")
       {
@@ -97,7 +97,7 @@
   </main>
   <dialog class="auth-dialog" id="auth-dialog" aria-labelledby="dialog-title">
     <button class="dialog-close" type="button" aria-label="Close dialog">×</button>
-    <img src="../../../../assets/brand/floral-mark.png" alt="" width="56" height="56">
+    <img src="/assets/brand/floral-mark.png" alt="" width="56" height="56">
     <h2 id="dialog-title"></h2>
     <p id="dialog-message"></p>
     <button class="dialog-done" type="button">Got it</button>

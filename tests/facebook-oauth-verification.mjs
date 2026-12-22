@@ -13,7 +13,7 @@ export async function verifyFacebookOAuth({base,connection,keys,root,web,signing
   const appId = randomUUID(), appSecret = randomUUID(), accessToken = randomUUID();
   const callback = base+'/signin-facebook';
   const start = '/account/facebook/start', complete = '/account/facebook/complete';
-  const home = '/src/pages/member/dashboard/dashboard.html';
+  const home = '/';
   const unavailable = /Facebook sign-in is temporarily unavailable/;
   const codes = new Map(), challenges = [], exchanges = [], profiles = [], mail = [];
   let providerAccount, activeAccount, child, browser, hostOutput = '';
@@ -110,7 +110,7 @@ export async function verifyFacebookOAuth({base,connection,keys,root,web,signing
       Jwt__Issuer:'OnboardingIntegration', Jwt__Audience:'OnboardingIntegration', Jwt__SigningKey:signingKey,
       Gemini__ApiKey:'', Authentication__Google__ClientId:'', Authentication__Google__ClientSecret:'',
       Smtp__Host:'127.0.0.1', Smtp__Port:String(smtp.address().port), Smtp__Security:'Loopback',
-      Smtp__Username:'', Smtp__Password:'', Smtp__SenderEmail:'verification@example.test', Smtp__PublicOrigin:base,
+      Smtp__Username:'', Smtp__Password:'', Smtp__SenderEmail:'verification@deepsprout.internal', Smtp__PublicOrigin:base,
       Authentication__Facebook__AppId:appId, Authentication__Facebook__AppSecret:appSecret,
       Authentication__Facebook__PublicOrigin:base, FacebookFixture__Origin:'http://localhost:'+provider.address().port
     }});
@@ -130,6 +130,10 @@ export async function verifyFacebookOAuth({base,connection,keys,root,web,signing
     const newPage = async (width=1280) => {
       const page = await browser.newPage({viewport:{width,height:900}});
       page.setDefaultTimeout(8000);
+      await page.route('**/*', route => {
+        const { hostname } = new URL(route.request().url());
+        return ['localhost', '127.0.0.1'].includes(hostname) ? route.continue() : route.abort();
+      });
       page.on('pageerror',error=>errors.push(error.message));
       return page;
     };
@@ -156,7 +160,7 @@ export async function verifyFacebookOAuth({base,connection,keys,root,web,signing
     const personOf = email => "(SELECT Id FROM iam.Person WHERE NormalizedEmail=UPPER('"+email+"'))";
     const id = randomUUID().slice(0,8);
     const facebook = (name,extra={}) => ({id:'10'+Math.floor(Math.random()*1e12)+name.length,
-      name:'Facebook Test Account',email:'fb-'+name+'-'+id+'@example.test',...extra});
+      name:'Facebook Test Account',email:'fb-'+name+'-'+id+'@deepsprout.internal',...extra});
     const finish = async (page,email) => {
       if (email !== undefined) await page.getByLabel('Email').fill(email);
       await page.getByRole('checkbox',{name:/I agree/}).check();
@@ -228,7 +232,7 @@ export async function verifyFacebookOAuth({base,connection,keys,root,web,signing
 
     // Returning sign-in uses the stable provider id, even if Facebook reports another email.
     await (await drive(individual,login+'?returnUrl='+encodeURIComponent('https://example.invalid/'),
-      {...individualClaims,email:'changed-'+id+'@example.test'})).click();
+      {...individualClaims,email:'changed-'+id+'@deepsprout.internal'})).click();
     await individual.waitForURL(url=>url.pathname===onboarding);
     assert.equal((await session(individual)).email,individualClaims.email);
     await signOut(individual);
@@ -258,7 +262,7 @@ export async function verifyFacebookOAuth({base,connection,keys,root,web,signing
     // Missing provider email: the person supplies one and confirms it through DeepSprout.
     const noEmail = await newPage(390);
     const noEmailClaims = facebook('no-email',{email:undefined});
-    const typed = 'fb-typed-'+id+'@example.test';
+    const typed = 'fb-typed-'+id+'@deepsprout.internal';
     await (await drive(noEmail,register+'#individual',noEmailClaims)).click();
     await noEmail.getByText('Facebook did not share an email address.',{exact:false}).waitFor();
     assert.equal(await noEmail.getByLabel('Email').inputValue(),'');
@@ -337,8 +341,8 @@ export async function verifyFacebookOAuth({base,connection,keys,root,web,signing
 
     // Explicit linking from Account security, with a Facebook profile that has a different email.
     const manual = await newPage();
-    const manualEmail = 'fb-manual-'+id+'@example.test';
-    const manualClaims = facebook('manual',{email:'someone-else-'+id+'@example.test'});
+    const manualEmail = 'fb-manual-'+id+'@deepsprout.internal';
+    const manualClaims = facebook('manual',{email:'someone-else-'+id+'@deepsprout.internal'});
     await createPasswordAccount(manual,manualEmail);
     await manual.goto(base+'/account/profile');
     await manual.getByRole('link',{name:'Connect Facebook sign-in'}).click();
@@ -361,7 +365,7 @@ export async function verifyFacebookOAuth({base,connection,keys,root,web,signing
 
     // A Facebook identity already linked elsewhere cannot be attached to a second account.
     const other = await newPage();
-    await createPasswordAccount(other,'fb-other-'+id+'@example.test');
+    await createPasswordAccount(other,'fb-other-'+id+'@deepsprout.internal');
     await other.goto(base+'/account/facebook/link');
     await other.getByLabel('Current password').fill(password);
     providerAccount = manualClaims;

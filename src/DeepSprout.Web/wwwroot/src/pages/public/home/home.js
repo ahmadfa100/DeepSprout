@@ -158,7 +158,7 @@
     const expanded = host.querySelector('#week-extra-days')?.hidden === false;
     const step = nextStep(account);
     const saved = account.serverAuthenticated();
-    const previewPath = 'src/pages/member/onboarding/starting-point.html';
+    const previewPath = '/member/starting-point';
     const path = saved ? step?.href : previewPath;
     const label = !saved || path?.startsWith('/' + previewPath) ? 'Review plan' : step && stepLabel(step);
     const previewLink = path ? `<a class="week-cta" href="${esc(path)}">${esc(label)} <span aria-hidden="true">→</span></a>` : '';
@@ -179,7 +179,7 @@
           ${dayCard(days[6])}
         </ul>
         <ol class="level0-days level0-extra" id="week-extra-days" start="4" aria-label="Days 4 to 6"${expanded ? '' : ' hidden'}>${days.slice(3, 6).map(dayCard).join('')}</ol>
-        <div class="level0-actions">${previewLink}<a class="level0-link" href="src/pages/member/onboarding/onboarding.html?step=setup">Edit answers</a></div>
+        <div class="level0-actions">${previewLink}<a class="level0-link" href="/member/onboarding?step=setup">Edit answers</a></div>
       </div>
       <aside class="level0-side" aria-labelledby="level0-overview">
         <h3 id="level0-overview">${planIcon('route')}Plan overview</h3>
@@ -220,7 +220,7 @@
       $('start-steps').hidden = true;
       const link = $('start-cta');
       link.hidden = false;
-      link.href = '/src/pages/auth/login/login.html';
+      link.href = '/login';
       link.textContent = 'Log in';
       return;
     }
@@ -245,9 +245,9 @@
         plan: false
       };
       const steps = [
-        ['setup', 'Answer six quick questions', 'Your goal, the apps that pull you in, the time you have.', 'src/pages/member/onboarding/onboarding.html'],
-        ['story', 'Watch a short story', 'How attention drifts, and the way back.', 'hero-reels-lab.html?flow=onboarding'],
-        ['plan', 'Review your Week 1 proposal', 'You choose when it starts.', 'src/pages/member/onboarding/starting-point.html']
+        ['setup', 'Answer six quick questions', 'Your goal, the apps that pull you in, the time you have.', '/member/onboarding'],
+        ['story', 'Watch a short story', 'How attention drifts, and the way back.', '/hero-reels?flow=onboarding'],
+        ['plan', 'Review your Week 1 proposal', 'You choose when it starts.', '/member/starting-point']
       ];
       done.story = false;
       const current = steps.find(([id]) => !done[id]);
@@ -311,9 +311,9 @@
       ? { value: fmt.relativeDays(Account.daysBetween(account.today, reviews.nextDue)).replace(/^./, c => c.toUpperCase()), label: `weekly review · ${fmt.date(reviews.nextDue, { weekday: true })}` }
       : { value: `${reviews.completed} of ${reviews.expected}`, label: 'weekly reviews done' };
     $('week-facts').innerHTML = `
-      <li><a class="week-fact" href="src/pages/member/recovery-plan/recovery-plan.html#week"><strong>${adherence.completed} of ${adherence.due}</strong><span>due practices done</span><em>${adherence.provenance.label}</em></a></li>
-      <li><a class="week-fact" href="src/pages/member/training/training.html#offline-routine"><strong>${routine.week ? `${routine.week.done} of ${routine.week.scheduled}` : '—'}</strong><span>${routine.primary ? `days · ${esc(routine.primary.title)}` : routine.week?.done ? 'days · no routine scheduled now' : 'no routine yet'}</span><em class="is-self">${routine.provenance.label}</em></a></li>
-      <li><a class="week-fact" href="src/pages/member/weekly-review/weekly-review.html"><strong>${esc(reviewFact.value)}</strong><span>${esc(reviewFact.label)}</span></a></li>`;
+      <li><a class="week-fact" href="/member/recovery-plan#week"><strong>${adherence.completed} of ${adherence.due}</strong><span>due practices done</span><em>${adherence.provenance.label}</em></a></li>
+      <li><a class="week-fact" href="/member/activities#offline-routine"><strong>${routine.week ? `${routine.week.done} of ${routine.week.scheduled}` : '—'}</strong><span>${routine.primary ? `days · ${esc(routine.primary.title)}` : routine.week?.done ? 'days · no routine scheduled now' : 'no routine yet'}</span><em class="is-self">${routine.provenance.label}</em></a></li>
+      <li><a class="week-fact" href="/member/weekly-review"><strong>${esc(reviewFact.value)}</strong><span>${esc(reviewFact.label)}</span></a></li>`;
   }
 
   /* -------------------------------------------------------------- closing */

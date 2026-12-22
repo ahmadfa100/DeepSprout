@@ -21,7 +21,7 @@ export function syncRegistrationExperience(route) {
   }
   const shell=document.querySelector('.entry-shell');
   if(shell){shell.querySelector('.register-choice-content').hidden=partner;shell.querySelector('.register-partner-content').hidden=!partner;
-    unbind=bindChoices(shell,world,{initial:partner?'partner':'individual',individual:()=>{location.href='src/pages/auth/register/register.html#individual';},partner:()=>{location.hash='/auth/register/partner';},back:()=>{location.hash='/auth/register';}});
+    unbind=bindChoices(shell,world,{initial:partner?'partner':'individual',individual:()=>{location.href='/register#individual';},partner:()=>{location.hash='/auth/register/partner';},back:()=>{location.hash='/auth/register';}});
   }
   // Each route renders a new panel; let the network re-measure the open space.
   world.relayout?.();

@@ -16,7 +16,7 @@
   const reducedMotion = typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const icon = name => `<svg><use href="#rp-${name}"/></svg>`;
-  const practiceLink = (session, code) => `../training/training.html?session=${session}${code ? '&practice=' + encodeURIComponent(code) : ''}`;
+  const practiceLink = (session, code) => `/member/activities?session=${session}${code ? '&practice=' + encodeURIComponent(code) : ''}`;
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const plural = (count, one, many = `${one}s`) => (count === 1 ? one : many);
@@ -45,16 +45,8 @@
 
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   const panels = [...document.querySelectorAll('[data-panel]')];
-  const indicator = document.querySelector('.rp-tab-indicator');
   const ALIASES = { overview: 'overview', journey: 'overview', week: 'week', adjust: 'adjust', reminder: 'adjust', history: 'history' };
   let activeTab = 'overview';
-
-  const placeIndicator = () => {
-    const tab = tabs.find(item => item.dataset.tab === activeTab);
-    if (!tab || !indicator) return;
-    indicator.style.width = `${tab.offsetWidth}px`;
-    indicator.style.transform = `translateX(${tab.offsetLeft}px)`;
-  };
 
   function activate(name, { updateHash = true, focus = false } = {}) {
     const nextTab = ALIASES[name] || 'overview';
@@ -75,7 +67,6 @@
         panel.classList.add('is-entering');
       } else if (!show) panel.hidden = true;
     });
-    placeIndicator();
     if (updateHash && window.history?.replaceState) {
       window.history.replaceState(null, '', `${location.pathname}${location.search.replace(/[?&]setup=1/, '')}#${activeTab}`);
     }
@@ -96,25 +87,12 @@
     activate(link.dataset.tabLink);
     document.querySelector('.rp-tabs').scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
   }));
-  window.addEventListener('resize', placeIndicator);
   window.addEventListener('hashchange', () => {
     const name = location.hash.slice(1);
     if (ALIASES[name] && activate(name, { updateHash: false }) === false) window.history.replaceState(null, '', `${location.pathname}${location.search}#adjust`);
   });
 
   /* --------------------------------------------------------------- helpers */
-
-  const countUp = (node, value, suffix = '') => {
-    node.textContent = `${value}${suffix}`;
-    if (reducedMotion || typeof requestAnimationFrame !== 'function' || !Number.isFinite(value) || value < 2) return;
-    const start = performance.now();
-    const step = now => {
-      const progress = Math.min(1, (now - start) / 700);
-      node.textContent = `${Math.round(value * (1 - (1 - progress) ** 3))}${suffix}`;
-      if (progress < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  };
 
   const weeks = () => (plan ? plan.direction : PREVIEW_WEEKS);
 
@@ -128,18 +106,26 @@
     };
   };
 
-  /* ------------------------------------------------------------------ hero */
+  /* ----------------------------------------------------------------- cycle */
 
-  function renderHero() {
+  /** Status card: where you are in the cycle, and what was actually completed. */
+  function renderCycle() {
     if (!plan) return;
     $('cycle-day').textContent = `Day ${plan.day} of ${plan.lengthDays}`;
-    $('hero-title').innerHTML=`${({2:'Two',3:'Three',4:'Four'})[plan.weeks]||plan.weeks} weeks.<br><em>One clear direction.</em>`;
+    $('cycle-bar').style.transform = `scaleX(${Math.min(1, plan.day / plan.lengthDays)})`;
+    $('cycle-week').textContent = `Week ${plan.week} of ${plan.weeks}`;
+    $('cycle-length').textContent = `${plan.lengthDays} days`;
+    // Practices come from recorded attempts only; elapsed days are never counted as progress.
+    let completed = 0, due = 0;
+    for (let number = 1; number <= plan.week; number++) {
+      const adherence = account.adherence(number);
+      completed += adherence.completed;
+      due += adherence.due;
+    }
+    $('cycle-practices').textContent = due ? `${completed} of ${due} (${Math.round(completed / due * 100)}%)` : 'None due yet';
+    $('cycle-progress').hidden = false;
     $('journey-title').textContent=`Your ${{2:'two',3:'three',4:'four'}[plan.weeks]||plan.weeks} weeks`;
-    document.querySelector('.rp-hero-description').textContent =
-      `A ${plan.lengthDays}-day plan built around one goal: ${plan.goalLabel.toLowerCase()}. One focus per week; the next week is written after your review.`;
-    const chip = $('hero-week-chip');
-    chip.innerHTML = `${icon('flag')}<span>Week ${plan.week} of ${plan.weeks} · <b>${escape(plan.direction[plan.week - 1].title)}</b></span>`;
-    chip.hidden = false;
+    $('journey-note').textContent = `A ${plan.lengthDays}-day plan built around one goal: ${plan.goalLabel.toLowerCase()}. Select a week to see what it is for and your progress.`;
   }
 
   /* ----------------------------------------------------------------- today */
@@ -153,7 +139,7 @@
         $('empty-plan').querySelector('h2').textContent = account.serverRecovery().cycleNumber>1?'Your next cycle preview is ready':'Your Week 1 preview is ready';
         $('empty-plan').querySelector('p').textContent = 'Review your practices and choose an offline routine before activating your plan.';
         const link = $('empty-plan-link');
-        link.href = '../onboarding/starting-point.html';
+        link.href = '/member/starting-point';
         link.firstChild.textContent = 'Review your plan ';
       }
       return;
@@ -162,13 +148,13 @@
     const action = $('today-action');
     action.hidden = false;
     const status = $('today-status');
-    $('today-kicker').textContent = `Today · ${fmt.date(account.today, { weekday: true })} · Day ${plan.day} · Week ${plan.week}`;
+    $('today-kicker').textContent = `Today · ${fmt.date(account.today, { weekday: true })}`;
     status.textContent = '';
 
     if (today?.action?.kind === 'practice') {
       const [session] = SESSION[today.action.activityType] || ['quick'];
       $('today-title').textContent = today.action.type?.title || 'Practice';
-      $('today-note').textContent = `${today.action.minutes} minute budget · level ${today.action.level}. Scheduled for today.`;
+      $('today-note').textContent = `${today.action.minutes} min · Level ${today.action.level} · Scheduled for today`;
       action.href = practiceLink(session,today.action.activityCode);
       action.innerHTML = today.state === 'completed' ? `Practise again ${icon('arrow')}` : `Start practice ${icon('arrow')}`;
       if (today.state === 'completed') status.innerHTML = `${icon('check')} Done today · ${escape(today.attempt?.outcome || 'Completion recorded')}`;
@@ -177,12 +163,12 @@
       $('today-title').textContent = 'Weekly review';
       $('today-note').textContent = 'A few short questions about the week. Your answers shape what next week asks of you.';
       action.hidden = today.state === 'completed';
-      action.href = '../weekly-review/weekly-review.html';
+      action.href = '/member/weekly-review';
       action.innerHTML = `Review your week ${icon('arrow')}`;
     } else if (today?.action?.kind === 'rest') {
       $('today-title').textContent = 'A planned rest day';
       $('today-note').textContent = 'A day off is part of the plan, not a gap in it. Practise anyway only if you want to.';
-      action.href = '../training/training.html#training-types';
+      action.href = '/member/activities#training-types';
       action.innerHTML = `Browse activities ${icon('arrow')}`;
     } else {
       const week = plan.direction[plan.week - 1];
@@ -191,17 +177,6 @@
       const step = account.nextSteps('../../../../')[0];
       if (step) { action.href = step.href; action.innerHTML = `${escape(step.action)} ${icon('arrow')}`; }
     }
-
-    const fraction = plan.day / plan.lengthDays;
-    const ring = $('cycle-ring');
-    const length = 2 * Math.PI * 52;
-    ring.style.strokeDasharray = `${length}`;
-    ring.style.strokeDashoffset = `${length}`;
-    const fill = () => { ring.style.strokeDashoffset = `${length * (1 - fraction)}`; };
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(fill));
-    else fill();
-    countUp($('ring-day'), plan.day);
-    document.querySelector('.rp-today-ring small').textContent = `of ${plan.lengthDays} days`;
   }
 
   /* ----------------------------------------------------------------- weeks */
@@ -258,16 +233,13 @@
     } else {
       const adherence = account.adherence(number);
       const routine = routineWeek(number);
-      const reviewed = account.reviews().history.some(review => review.week === number);
-      const reviewDue = account.reviews().nextDue;
       facts = `<ul class="rp-detail-facts">
-          <li><strong>${adherence.completed} of ${adherence.due}</strong><span>due practices · original evidence</span></li>
-          <li><strong>${routine.done} of ${routine.scheduled}</strong><span>routine days · self-reported</span></li>
-          <li><strong>${reviewed ? 'Done' : kind === 'current' && reviewDue ? fmt.relativeDays(Account.daysBetween(account.today, reviewDue)).replace(/^./, c => c.toUpperCase()) : 'Not done'}</strong><span>${reviewed ? 'week reviewed' : kind === 'current' ? 'review is due' : 'not reviewed'}</span></li>
+          <li><strong>${adherence.completed} of ${adherence.due}</strong><span>${adherence.due === 1 ? 'practice' : 'practices'} completed</span></li>
+          <li><strong>${routine.done} of ${routine.scheduled}</strong><span>routine days (self-reported)</span></li>
         </ul>`;
     }
     detail.innerHTML = `
-      <div class="rp-week-story"><div class="rp-detail-head"><span class="rp-week-badge is-${kind}">Week ${number}</span><small>${range}</small></div>
+      <div class="rp-week-story"><span class="rp-week-badge is-${kind}">Week ${number} · ${range}</span>
         <h3>${escape(week.title)}</h3><p>${escape(week.note)}</p></div>
       ${facts}`;
     detail.classList.remove('is-entering');
@@ -280,46 +252,16 @@
     renderWeeks();
   }));
 
-  /* ----------------------------------------------------------------- stats */
+  /* ---------------------------------------------------------------- review */
 
-  /** Three cards, all about THIS week. Cumulative counts belong to Insights. */
+  /** The weekly review column beside the week summary. Cumulative counts belong to Insights. */
   function renderStats() {
-    const link = document.querySelector('[data-review-link]');
-    if (!plan) {
-      $('stat-practices').textContent = '—';
-      $('stat-practices-label').textContent = 'No plan yet, so nothing is due';
-      $('stat-routine').textContent = '—';
-      $('stat-routine-label').textContent = 'No routine yet';
-      $('stat-review').textContent = '—';
-      $('stat-review-label').textContent = 'Reviews begin once your plan is active';
-      return;
-    }
-    const adherence = account.adherence();
-    $('stat-practices').textContent = `${adherence.completed} of ${adherence.due}`;
-    $('stat-practices-label').textContent = `This week: due ${plural(adherence.due, 'practice')} done`;
-    $('stat-practices-source').textContent = adherence.provenance.label;
-
-    const routine = account.routine();
-    if (routine.week && routine.week.scheduled) {
-      $('stat-routine').textContent = `${routine.week.done} of ${routine.week.scheduled}`;
-      $('stat-routine-label').textContent = `Your routine: days this week${routine.primary ? ` · ${routine.primary.title}` : ' · no routine scheduled now'}`;
-    } else {
-      $('stat-routine').textContent = '—';
-      $('stat-routine-label').textContent = 'Your routine: nothing scheduled this week';
-    }
-    $('stat-routine-source').textContent = routine.provenance.label;
-
+    const status = $('stat-review');
+    status.textContent = '';
+    if (!plan) return;
     const reviews = account.reviews();
-    const thisWeekDone = reviews.history.some(review => review.week === plan.week);
-    if (thisWeekDone) {
-      $('stat-review').textContent = 'Done';
-      $('stat-review-label').textContent = `Weekly review for week ${plan.week}`;
-    } else if (reviews.nextDue) {
-      const days = Account.daysBetween(account.today, reviews.nextDue);
-      $('stat-review').textContent = `Due ${fmt.weekday(reviews.nextDue, 'long')}`;
-      $('stat-review-label').textContent = `Weekly review · ${fmt.date(reviews.nextDue)}, ${fmt.relativeDays(days)}`;
-      link.classList.toggle('is-due', days <= 1);
-    }
+    if (reviews.history.some(review => review.week === plan.week)) status.textContent = `Week ${plan.week} reviewed`;
+    else if (reviews.nextDue) status.textContent = `Review due · ${fmt.date(reviews.nextDue)}`;
   }
 
   /* --------------------------------------------------------------- routine */
@@ -434,14 +376,14 @@
       const cta = kind === 'practice' && day.isToday && !['completed','cancelled','rescheduled','paused','unknown'].includes(day.state) && ['Active','Maintenance'].includes(plan.status||'Active')
         ? `<a class="rp-button rp-button-primary rp-button-small" href="${escape(practiceLink(session,day.action.activityCode))}">Start ${icon('arrow')}</a>`
         : kind === 'review' && !future && day.state !== 'completed' && ['Active','Maintenance'].includes(plan.status||'Active')
-          ? `<a class="rp-button rp-button-primary rp-button-small" href="../weekly-review/weekly-review.html">Open review ${icon('arrow')}</a>`
+          ? `<a class="rp-button rp-button-primary rp-button-small" href="/member/weekly-review">Open review ${icon('arrow')}</a>`
           : '';
       planned = `<div class="rp-planned is-${kind}">
         <span class="rp-stat-icon ${kind === 'practice' ? 'rp-gold' : 'rp-sage'}">${icon(glyph)}</span>
         <div class="rp-planned-copy"><small>${kind === 'practice' ? 'Required personal practice' : kind === 'review' ? 'Planned review' : 'Space to rest'}</small><h4>${escape(title)}</h4><p>${escape(note)}</p></div>${cta}</div>`;
     }
 
-    const additionalReview=day.actions?.find(a=>a.kind==='review'&&day.action?.kind!=='review');if(additionalReview)planned+=`<p>Also scheduled: Weekly Review · ${escape(additionalReview.dueOn||day.key)}. ${additionalReview.status==='Completed'?'':`<a href="../weekly-review/weekly-review.html?week=${additionalReview.week}">Open review</a>`}</p>`;
+    const additionalReview=day.actions?.find(a=>a.kind==='review'&&day.action?.kind!=='review');if(additionalReview)planned+=`<p>Also scheduled: Weekly Review · ${escape(additionalReview.dueOn||day.key)}. ${additionalReview.status==='Completed'?'':`<a href="/member/weekly-review?week=${additionalReview.week}">Open review</a>`}</p>`;
     const attempts = account.attemptsOn(day.date).map(attempt =>
       `<li class="is-${attempt.valid ? 'done' : 'open'}"><span class="rp-evidence-mark" aria-hidden="true">${icon(attempt.valid ? 'check' : 'book')}</span><span class="rp-evidence-name">${escape(attempt.type?.title || attempt.title || 'Practice')}</span><b>${attempt.valid ? escape(attempt.outcome) : 'Not counted'}</b></li>`).join('');
     const routineRows = account.routine().items.concat([])
@@ -612,7 +554,7 @@
         ? 'Your first week is already saved.' : recovery
         ? `Your cycle is ${recovery.status.toLowerCase()}. Use the journey controls to resume or continue it, then return to adjust your ${subject}.`
         : `There is no active Recovery Plan to adjust. Start your journey to create one, then return here to change your ${subject}.`;
-      $('adjust-unavailable-link').href = recovery ? '#overview' : preview ? '../onboarding/starting-point.html' : '../onboarding/onboarding.html';
+      $('adjust-unavailable-link').href = recovery ? '#overview' : preview ? '/member/starting-point' : '/member/onboarding';
       $('adjust-unavailable-link').firstChild.textContent = recovery ? 'View your plan ' : preview ? 'Review your preview ' : 'Start your journey ';
     } else if (mode === 'routine') loadRoutineEditor();
     else if (mode) loadPlanEditor(mode);
@@ -832,7 +774,7 @@
     if(!account.serverPlan())return recoveryAction(()=>{account.continueRecovery(choice);renderAdjustment();});
     return saveCycle($(id),async()=>{
       await account.startServerContinuation(choice);
-      location.assign('../onboarding/starting-point.html');
+      location.assign('/member/starting-point');
     });
   };
   for(const [id,choice]of [['resume-cycle','resume'],['archive-cycle','archive']])$(id).onclick=()=>recoveryAction(()=>account.recoveryLifecycle(choice));
@@ -902,7 +844,7 @@
         +'</ul><p>Review and activate the new preview when you are ready.</p>':'';
       const link=$('weekly-review-link');
       link.hidden=!r.reviewWindow||r.reviewWindow.status==='Upcoming';
-      link.href=`../weekly-review/weekly-review.html?week=${r.nextReview||plan.week}`;
+      link.href=`/member/weekly-review?week=${r.nextReview||plan.week}`;
       $('today-card').hidden=!['Active','Maintenance'].includes(r.status);
       $('recovery-history').innerHTML=renderRecoveryHistory(r);
       return;
@@ -912,7 +854,7 @@
     $('cycle-evidence').hidden=!['Cycle Review Due','Reviewed'].includes(r.status);if(!$('cycle-evidence').hidden){const evidence=r.current.cycleReview?.evidence||r.cycleEvidence;$('cycle-evidence').innerHTML='<h3>This cycle, from recorded sources</h3><ul>'+evidence.map(e=>`<li>Week ${e.week}: ${e.completed}/${e.due} due practices completed · ${e.missed} missed · ${e.routine.done} routine days self-reported${e.scheduled?'':' · No reliable scheduled practice data'}</li>`).join('')+'</ul><p>Missing browser evidence is unknown, and the end date is not a recovery result.</p>'; }
     $('continuation-preview').hidden=r.status!=='Reviewed';if(r.status==='Reviewed'){$('continuation-preview').innerHTML='<h3>Your next Week 1, before you choose</h3>'+['next','maintenance'].map(choice=>{const p=account.continuationPreview(choice);return `<details ${choice==='next'?'open':''}><summary>${choice==='next'?'Next Cycle':'Maintenance'} · ${p.preferences.days} practice days · ${p.preferences.minutes} minute budget</summary><p>${escape(p.reason)}</p><ul>${p.actions.filter(a=>a.kind!=='routine').map(a=>`<li>${escape(a.date)} · ${escape(a.kind==='practice'?a.activityType+' · Level '+a.level:a.kind)}</li>`).join('')}</ul></details>`;}).join('');}
     $('cycle-review-area').hidden=r.status!=='Cycle Review Due';$('next-cycle').hidden=$('maintenance-cycle').hidden=r.status!=='Reviewed';$('resume-cycle').hidden=r.status!=='Paused';$('archive-cycle').hidden=!['Reviewed','Cancelled'].includes(r.status);$('recovery-manage').hidden=$('resume-cycle').hidden&&$('archive-cycle').hidden;
-    $('weekly-review-link').hidden=!r.nextReview||account.todayKey<account.weeklyProposal(r.nextReview).opensOn||['Cancelled','Archived','Reviewed','Cycle Review Due'].includes(r.status);$('weekly-review-link').href=`../weekly-review/weekly-review.html?week=${r.nextReview||plan.week}`;
+    $('weekly-review-link').hidden=!r.nextReview||account.todayKey<account.weeklyProposal(r.nextReview).opensOn||['Cancelled','Archived','Reviewed','Cycle Review Due'].includes(r.status);$('weekly-review-link').href=`/member/weekly-review?week=${r.nextReview||plan.week}`;
     if (adjustMode && adjustMode !== 'routine') updatePlanPreview();
     $('today-card').hidden=!['Active','Maintenance'].includes(r.status);
     $('recovery-history').innerHTML=renderRecoveryHistory(r);
@@ -949,7 +891,7 @@
 
   function refresh() {
     const previous=plan?.cycleId;plan=account.plan();if(previous!==plan?.cycleId){selectedWeek=plan?.week||1;weekNumber=plan?.week||1;}
-    renderHero();
+    renderCycle();
     renderStats();
     renderRoutine();
     renderWeeks();
@@ -962,8 +904,6 @@
   const params = new URLSearchParams(location.search);
   const requested = params.get('setup') === '1' ? 'adjust' : location.hash.slice(1);
   activate(ALIASES[requested] ? requested : 'overview', { updateHash: Boolean(ALIASES[requested]) });
-  window.addEventListener('load', placeIndicator, { once: true });
-  if (document.fonts?.ready) document.fonts.ready.then(placeIndicator);
 
   Account.load().then(loaded => {
     account = loaded;
@@ -971,7 +911,7 @@
     plan = account.plan();
     selectedWeek = plan?.week || 1;
     weekNumber = plan?.week || 1;
-    renderHero();
+    renderCycle();
     renderToday();
     refresh();
     if (adjustMode === 'routine') loadRoutineEditor();
@@ -983,8 +923,7 @@
     // Without the saved plan, these controls and empty defaults would describe the wrong state.
     activate('overview', { updateHash: false });
     for (const node of [$('today-card'), $('recovery-control'), $('empty-plan-link'), document.querySelector('.rp-tabs'),
-      document.querySelector('.rp-review-adjust-link'), document.querySelector('.rp-routine')]) node.hidden = true;
-    $('cycle-day').textContent = 'Plan unavailable';
+      document.querySelector('.rp-week-card'), document.querySelector('.rp-routine')]) node.hidden = true;
     const empty = $('empty-plan');
     empty.hidden = false;
     empty.querySelector('h2').textContent = 'Your roadmap couldn’t be loaded';

@@ -1,6 +1,6 @@
 /* "My initiative" entry: header pill in the Individual app, and the portal
    transition that carries the person into the Student initiative dashboard.
-   Loaded by member-layout.js and workspaces.html. */
+   Loaded by member-layout.js and the workspace shell. */
 
 /* ---------- Header pill (Individual app) ---------- */
 .member-initiative{position:relative;display:inline-flex;align-items:center;gap:9px;height:38px;padding:0 12px 0 10px;border:1px solid #cfe3cb;border-radius:999px;background:linear-gradient(135deg,#f2f8ee,#e1efdb);color:var(--color-ink,#173c33);text-decoration:none;white-space:nowrap;transition:background .3s ease,color .3s ease,border-color .3s ease,transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s ease;animation:initiative-pill-in .6s cubic-bezier(.2,.8,.2,1) both}

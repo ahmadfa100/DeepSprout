@@ -1,0 +1,15 @@
+
+— Weekly Review conducted with Azm, applied only through the Roadmap preview and confirm
+  (using ali.najjar@jomail.test)
+PASS  weekly_review returned the review card — 1778ms I've prepared your Weekly Review to adjust from 2 days of 10 minutes. Please preview and confirm the changes on the card below.
+PASS  card carries the real current plan — {"minutes":10,"days":2,"activityType":"visual-observation","families":["Visual Observation & Analysis","Reasoning & Digital Judgment"]}
+PASS  card prefilled the requested change — {"manageable":"too-much","fit":"mixed","choice":"adjust","adjustment":{"activityType":"visual-observation","days":2,"minutes":10}}
+PASS  Azm waits for confirmation
+PASS  nothing changed before confirmation
+PASS  Roadmap preview accepts the card — 200
+PASS  existing rule still refuses “keep” after a too-much week — 400
+PASS  Roadmap confirm saved the review — 200
+PASS  exactly one Weekly Review decision recorded
+PASS  the review is no longer offered as next step
+
+All checks passed.

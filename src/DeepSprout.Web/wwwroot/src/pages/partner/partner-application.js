@@ -63,7 +63,7 @@ async function api(path, options = {}) {
     headers: {Accept: 'application/json', ...(options.method && options.method !== 'GET' ? {RequestVerificationToken: token} : {}),
       ...options.headers}
   });
-  if (response.status === 401) { location.href = '/src/pages/auth/login/login.html?returnUrl=%2Fpartner%2Fapplication'; throw new Error('Sign in again.'); }
+  if (response.status === 401) { location.href = '/login?returnUrl=%2Fpartner%2Fapplication'; throw new Error('Sign in again.'); }
   if (!response.ok) {
     const type = response.headers.get('content-type') || '';
     const text = type.includes('text/plain') || type.includes('application/json') ? await response.text() : '';
@@ -241,7 +241,7 @@ function openForm(detail) {
 function statusView(summary, institutions) {
   const [label, tone, message] = STATUS[summary.status] || [summary.status, 'is-pending', ''];
   const workspace = summary.status === 'Approved' && institutions[0]
-    ? `<a class="partner-primary" href="/workspaces.html?partner=live#/organization/dashboard?institution=${esc(institutions[0].id)}">Open Representative workspace</a>` : '';
+    ? `<a class="partner-primary" href="/workspaces?partner=live#/organization/dashboard?institution=${esc(institutions[0].id)}">Open Representative workspace</a>` : '';
   const action = summary.status === 'MoreInfo' ? '<button type="button" class="partner-primary" data-update>Update application</button>'
     : summary.status === 'Rejected' ? '<button type="button" class="partner-secondary" data-new>Start a new application</button>' : '';
   views.status.innerHTML = `<div class="partner-status">

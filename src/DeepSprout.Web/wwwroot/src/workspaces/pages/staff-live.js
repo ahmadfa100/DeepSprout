@@ -9,11 +9,29 @@ import * as sessions from './institution/sessions-live.js';
 import * as attendance from './attendance-live.js';
 import {attendanceRequest} from '../attendance-api.js';
 import * as outdoor from './institution/outdoor-operations.js';
+import * as dashboard from './dashboard-live.js';
 
-const login = '/src/pages/auth/login/login.html?returnUrl=%2Faccount%2Fprofile';
-const workspace = (role,page,initiative) => (role === 'Coach' ? 'mentor' : 'supervisor')+'/'+page+'?initiative='+encodeURIComponent(initiative);
-const activityPath = id => 'supervisor/experiences'+(id ? '?activity='+encodeURIComponent(id) : '');
+const login = '/login?returnUrl=%2Faccount%2Fprofile';
+const workspace = (role,page,initiative) => (role === 'Coach' ? 'mentor' : 'supervisor')+'/'+page+
+  (initiative ? '?initiative='+encodeURIComponent(initiative) : '');
+const activityPath = (id,initiative) => 'supervisor/experiences'+(id || initiative ? '?'+new URLSearchParams(
+  Object.entries({activity:id,initiative}).filter(([,value])=>value)) : '');
 const appointmentPath = row => row.activityId ? activityPath(row.activityId) : workspace(row.role,'dashboard',row.initiativeId);
+
+/**
+ * The Supervisor menu comes from the account's own appointments, never from
+ * the page being shown: initiative pages appear while an Initiative Supervisor
+ * appointment can be opened, Outdoor activities while an Outdoor Activity
+ * appointment can be opened. `initiative` is the scope the menu links keep
+ * (the one in the URL when it is valid, otherwise the first appointment).
+ */
+async function supervisorDuties(access, route) {
+  const initiatives = access.filter(row=>row.role === 'Supervisor' && row.canOpen);
+  const assignments = await outdoor.staff('mine');
+  const wanted = route.query.get('initiative');
+  return {assignments,nav:{initiative:(initiatives.find(row=>row.initiativeId === wanted) || initiatives[0])?.initiativeId || null,
+    outdoor:assignments.some(row=>row.canOpen)}};
+}
 const date = value => value ? new Date(value).toLocaleString() : '—';
 const pagesFor = role => role === 'Coach' ? ['dashboard','groups','assignments','reviews','reports','group-garden','schedule'] :
   ['dashboard','students','schedule','attendance','excuses','reports','group-garden'];
@@ -31,13 +49,14 @@ export async function load(route, signedIn) {
     const access = await request('mine');
     if (route.area === 'auth') return {access:[...access,...await outdoor.staff('mine')]};
     const role = route.area === 'mentor' ? 'Coach' : 'Supervisor';
-    if (role === 'Supervisor' && (route.page === 'experiences' || route.page === 'dashboard' && !route.query.get('initiative') &&
-      !access.some(row=>row.role === role && row.canOpen))) {
-      const assignments = await outdoor.staff('mine');
+    const duties = role === 'Supervisor' ? await supervisorDuties(access,route) : {};
+    const {assignments:outdoorDuties,nav} = duties;
+    if (role === 'Supervisor' && (route.page === 'experiences' || route.page === 'dashboard' && !route.query.get('initiative') && !nav.initiative)) {
       const id = route.query.get('activity');
-      if (id && !assignments.some(row=>row.activityId === id && row.canOpen)) return {error:'An active appointment for this Outdoor Activity is required.'};
-      if (route.page !== 'dashboard' || assignments.some(row=>row.canOpen))
-        return {outdoor:true,scope:{},assignments,activity:id ? await outdoor.load(id,'assigned') : null};
+      if (id && !outdoorDuties.some(row=>row.activityId === id && row.canOpen)) return {error:'An active appointment for this Outdoor Activity is required.'};
+      // A Supervisor without an Initiative appointment lands on their real duties (Outdoor Activities or none).
+      if (route.page === 'dashboard') return {landing:true,scope:{},access,assignments:outdoorDuties,nav};
+      return {outdoor:true,scope:{},assignments:outdoorDuties,nav,activity:id ? await outdoor.load(id,'assigned') : null};
     }
     if (!pagesFor(role).includes(route.page))
       return {error:'This page is unavailable in the live staff workspace.'};
@@ -51,13 +70,17 @@ export async function load(route, signedIn) {
     }
     if (attendancePage) {
       const title = scopes.find(row=>row.initiativeId === id).title;
-      return {access,scopes,role,id,scope:{initiative:{title}},attendance:await attendance.load(role,id,route.page,route.id)};
+      return {access,scopes,role,id,nav,scope:{initiative:{title}},attendance:await attendance.load(role,id,route.page,route.id)};
     }
     const pending = scopes.find(row=>row.initiativeId === id && row.pendingPublication);
-    if (pending) return {role,id,scopes,pending};
+    if (pending) return {role,id,scopes,pending,nav,scope:{}};
     const path = 'scope/'+role+'/'+encodeURIComponent(id);
     const scope = await request(path);
+    if (route.page === 'dashboard')
+      return {access,scopes,scope,role,id,nav,dashboard:role === 'Coach' ? await dashboard.loadCoach(id,route) : await dashboard.loadSupervisor(id,route)};
     const group = route.page === 'groups' && route.id ? await request(path+'/groups/'+encodeURIComponent(route.id)) : null;
+    // Coach groups show student counts and work from the Coach dashboard summary; the page still opens without it.
+    const coachGroups = role === 'Coach' && route.page === 'groups' ? await dashboard.coachSummary(id).catch(()=>null) : null;
     const managedGroups = role === 'Supervisor' && route.page === 'students' ? await groups.load(id) : null;
     const applications = managedGroups ? await workspaceRequest('/api/initiative-applications/supervisor/'+encodeURIComponent(id)) : null;
     const assignments = role === 'Coach' && ['assignments','reviews'].includes(route.page) ? await work.load(id) : null;
@@ -66,7 +89,7 @@ export async function load(route, signedIn) {
     const attendanceReport = route.page === 'reports' && role === 'Supervisor' ? await attendance.load(role,id,'attendance') : null;
     const garden = route.page === 'group-garden' ? await loadGarden(id,role) : null;
     const schedule = route.page === 'schedule' ? await sessions.load(role,id,route.id) : null;
-    return {access,scopes,scope,group,managedGroups,applications,role,id,work:assignments,review,reporting,attendanceReport,garden,schedule};
+    return {access,scopes,scope,group,coachGroups,managedGroups,applications,role,id,nav,work:assignments,review,reporting,attendanceReport,garden,schedule};
   } catch (error) { return {error:error.message}; }
 }
 
@@ -119,18 +142,20 @@ export function render(ctx) {
       </div><div>${pill(row.status)}
       ${row.canOpen ? u.link('Open '+row.role+' workspace',appointmentPath(row),'button quiet small') : ''}</div></li>`).join('')}</ul>` :
     '<p class="iw-muted">Your confirmed staff appointments will appear here.</p>');
+  if (data.landing) return dashboard.renderSupervisorLanding(data);
   if (data.outdoor) return data.activity ? head({eyebrow:'ACTIVITY SUPERVISOR',title:data.activity.title,
-    actions:u.link('Assigned Outdoor Activities',activityPath(),'button quiet')})+outdoor.renderAttendance(data.activity) :
+    actions:u.link('Assigned Outdoor Activities',activityPath(null,data.nav?.initiative),'button quiet')})+outdoor.renderAttendance(data.activity) :
     head({eyebrow:'ACTIVITY SUPERVISOR',title:'Assigned Outdoor Activities',actions:accessLink()})+
     card('Appointments',data.assignments.length ? u.table(['Outdoor Activity','Institution','Appointment',''],data.assignments.map(row=>({cells:[
-      esc(row.title),esc(row.institution),pill(row.status),row.canOpen ? u.link('Open Activity',activityPath(row.activityId)) : '—'
+      esc(row.title),esc(row.institution),pill(row.status),row.canOpen ? u.link('Open Activity',activityPath(row.activityId,data.nav?.initiative)) : '—'
     ]}))) : '<p>No Outdoor Activity appointments are assigned to this account.</p>');
   if (data.pending) return head({eyebrow:data.role+' · '+data.pending.institution,
     title:data.pending.title || 'Initiative',actions:accessLink()})+
     card('Appointment accepted','<p>Schedules and participant tools will be available after the initiative is published.</p>');
   const row = data.scope.initiative;
-  const groupsPath = workspace(data.role,'groups',data.id);
   const picker = select('live-staff-scope','Initiative',data.scopes.map(item=>[item.initiativeId,item.title]),data.id);
+  if (data.dashboard) return data.role === 'Coach' ? dashboard.renderCoach(ctx,data,picker) : dashboard.renderSupervisor(ctx,data,picker);
+  if (data.role === 'Coach' && route.page === 'groups') return dashboard.renderCoachGroups(data,picker);
   if (data.attendance) return attendance.render(ctx,data.attendance,data.role,{id:data.id,title:row.title},picker);
   if (data.garden) return renderLiveGarden(data.garden,picker);
   if (data.schedule) return sessions.render(ctx,data.schedule,{id:data.id,title:row.title},picker);
@@ -142,27 +167,43 @@ export function render(ctx) {
     card('Applications',data.applications.length ? u.table(['Applicant','Status','Decision'],data.applications.map(item=>({cells:[
       esc(item.applicantName),pill(item.status),u.button('Approve application','live-staff-approve-student',
         {id:item.id,version:item.version},'button quiet small')]}))) : '<p>No pending or waitlisted applications.</p>');
-  if (data.group) return header + card(data.group.name,pill(data.group.status)+
-    [data.group.purpose,data.group.description].filter(Boolean).map(value=>'<p>'+esc(value)+'</p>').join('')+
-    u.link('Back to Assigned groups',groupsPath,'button quiet'))+
-    card('Student roster',data.group.students.length ?
-      u.table(['Student'],data.group.students.map(student=>({cells:[esc(student.name)]}))) :
-      '<p class="iw-muted">No active students are placed in this group.</p>');
-  if (route.page === 'groups') return header + card('Assigned groups',data.scope.groups.length ?
-    u.table(['Group','Status',''],data.scope.groups.map(group=>({cells:[
-      esc(group.name),pill(group.status),u.link('Open group',workspace(data.role,'groups/'+group.id,data.id),'button quiet small')]}))) :
-    '<p class="iw-muted">You have no assigned groups for this Initiative.</p>');
-  return header+stats([stat('Active','Appointment',{hint:data.role}),...(data.role === 'Coach' ?
-    [stat(data.scope.groups.length,'Assigned groups',{href:groupsPath})] : [])]);
+  return header+stats([stat('Active','Appointment',{hint:data.role})]);
 }
 
-export const navigation = (items,area,data) => [...items,...(area === 'mentor' ? [['schedule','calendar','Schedule']] : []),['group-garden','leaf','Group Garden']]
-  .filter(([key])=>key === 'experiences' ? area === 'supervisor' : !data?.outdoor && pagesFor(area === 'mentor' ? 'Coach' : 'Supervisor').includes(key));
-export const navPath = (data,key) => key === 'experiences' || data.outdoor ? activityPath() : workspace(data.role,key,data.id);
+const SUPERVISOR_INITIATIVE_PAGES = ['schedule','attendance','excuses','students','reports','group-garden'];
+// The live Coach menu: every page the Coach workspace serves (pagesFor), grouped like the Supervisor menu.
+const COACH_MENU = [['dashboard','home','Dashboard'],['§','Teaching'],['groups','nodes','My groups'],['assignments','form','Assignments'],
+  ['reviews','check','Reviews'],['schedule','calendar','Schedule'],['§','Insight'],['reports','chart','Reports'],['group-garden','leaf','Group Garden'],
+  ['§','Account'],['staff-access','form','Staff appointments']];
+export function navigation(items,area,data) {
+  if (area === 'mentor') return COACH_MENU;
+  // Supervisor: the same menu on every page, from the account's duties (supervisorDuties), not from the route.
+  const entry = key => [...items,['group-garden','leaf','Group Garden']].find(([item])=>item === key);
+  const duties = data?.nav || {};
+  return [entry('dashboard'),
+    ...(duties.initiative ? [['§','Initiative'],...SUPERVISOR_INITIATIVE_PAGES.map(entry)] : []),
+    ['§','Other duties'],...(duties.outdoor ? [entry('experiences')] : []),['staff-access','form','Staff appointments']];
+}
+export function navPath(data,key) {
+  const initiative = data.nav?.initiative || data.id;
+  if (key === 'staff-access') return 'auth/staff-access';
+  if (key === 'experiences') return activityPath(null,data.role === 'Coach' ? null : initiative);
+  if (data.role === 'Coach') return workspace(data.role,key,data.id);
+  // Initiative pages keep the selected Initiative while it is one of the account's appointments.
+  return workspace('Supervisor',key,SUPERVISOR_INITIATIVE_PAGES.includes(key) || key === 'dashboard' ? initiative : null);
+}
 
 export function change(target,ctx) {
-  if (target.name === 'live-staff-scope' && ctx.staffData.scope)
-    ctx.go(workspace(ctx.staffData.role,ctx.route.page,target.value));
+  if (target.name === 'live-staff-scope' && ctx.staffData.scope) {
+    if (ctx.route.page === 'dashboard') {
+      const query = new URLSearchParams(ctx.route.query);
+      query.set('initiative',target.value);
+      query.delete('week');
+      ctx.go(workspace(ctx.staffData.role,'dashboard')+'?'+query);
+    } else ctx.go(workspace(ctx.staffData.role,ctx.route.page,target.value));
+    return;
+  }
+  if (ctx.staffData.dashboard) dashboard.change(target,ctx,workspace(ctx.staffData.role,'dashboard'));
 }
 
 export function drop(detail,ctx) {
@@ -179,6 +220,8 @@ export async function action(action,target,ctx) {
     });
     return;
   }
+  if (action === 'dash-week' && ctx.staffData.dashboard?.attendance) return dashboard.selectWeek(target,ctx.staffData.dashboard.attendance);
+  if (action === 'dash-retry') return ctx.render();
   if (action.startsWith('outdoor-') && ctx.staffData.activity)
     return outdoor.action(action,target,ctx,ctx.staffData.activity.activityId,ctx.staffData.activity);
   if (ctx.staffData.attendance && action.startsWith('live-att-')) return attendance.action(action,target,ctx,ctx.staffData.attendance);
@@ -206,10 +249,10 @@ export async function action(action,target,ctx) {
 export function submit(form,ctx) {
   if (form.dataset.form === 'staff-link') {
     const url = new URL(form.elements.link.value);
-    if (url.origin !== location.origin || url.pathname !== '/workspaces.html' ||
+    if (url.origin !== location.origin || !['/workspaces', '/workspaces.html'].includes(url.pathname) ||
         !url.hash.startsWith('#/auth/staff-invitation/'))
       throw new Error('Paste the full DeepSprout staff invitation link.');
-    const link = new URL('/workspaces.html?partner=live&staffInvite=1',location.origin);
+    const link = new URL('/workspaces?partner=live&staffInvite=1',location.origin);
     link.hash = url.hash;
     location.assign(link);
     return;
@@ -222,7 +265,7 @@ export function renderTeam(ctx) {
   const initiative = data.staffInitiative;
   if (!initiative) return head({eyebrow:'TEAM & GROUPS',title:'Staff & invitations'})+
     emptyState('No published Initiatives yet.','Publish an Initiative before inviting its team.',
-      u.link('Open Initiatives',path('organization/initiatives'),'button primary'));
+      u.link('Open Initiatives',path('organization/initiatives'),'button primary'),'people');
   const {appointments,canInvite} = data.staff;
   const active = appointments.filter(row=>row.appointment.status === 'Active');
   const pending = appointments.filter(row=>row.appointment.status === 'Pending');
@@ -234,7 +277,7 @@ export function renderTeam(ctx) {
     if (a.status === 'Pending') controls.push(u.button('Revoke invitation','live-team-cancel',{id:a.id},'button quiet small'));
     if (['Pending','Expired'].includes(a.status) && data.staff.canInvite)
       controls.push(u.button('Resend','live-team-resend',{id:a.id},'button quiet small'));
-    if (a.status === 'Active') controls.push(u.button('Revoke','live-team-revoke',{id:a.id},'button danger small'));
+    if (a.status === 'Active' && initiative.status !== 'Completed') controls.push(u.button('Revoke','live-team-revoke',{id:a.id},'button danger small'));
     return {search:staffName || a.email,status:a.status,cells:[
       `<strong>${esc(staffName || a.email)}</strong>${staffName ? '<small>'+esc(a.email)+'</small>' : ''}`,esc(a.role),
       pill({Active:'Accepted',Cancelled:'Revoked'}[a.status] || a.status),
@@ -248,7 +291,8 @@ export function renderTeam(ctx) {
       actions:canInvite ? invite('Supervisor')+invite('Coach') : ''})+
     stats([stat(active.filter(row=>row.appointment.role === 'Supervisor').length,'Active Supervisors',{of:3}),
       stat(active.filter(row=>row.appointment.role === 'Coach').length,'Active Coaches'),stat(pending.length,'Pending invitations')])+
-    card('Active staff',list(active,'Nobody has accepted yet.'))+
+    card('Active staff',appointments.length ? list(active,'Nobody has accepted yet.') :
+      emptyState('No staff invitations yet','Invited Supervisors and Coaches will appear here after they accept.','','people'))+
     card('Pending invitations',list(pending,'There are no pending invitations.')+
       (pending.length ? '<p class="iw-muted">Sent means the email service accepted the message. The invitation stays pending until the recipient responds.</p>' : ''))+
     card('Invitation and appointment history',list(historical,'There are no ended appointments.'));

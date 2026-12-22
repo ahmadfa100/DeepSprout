@@ -12,7 +12,7 @@ export async function verifyGoogleOAuth({base,connection,keys,root,web,signingKe
   const callback = base+'/signin-google';
   const start = '/account/google/start', complete = '/account/google/complete';
   const connect = '/account/google/connect';
-  const home = '/src/pages/member/dashboard/dashboard.html';
+  const home = '/';
   const codes = new Map(), challenges = [], exchanges = [];
   let providerAccount, activeAccount, child, browser, hostOutput = '';
   const provider = createServer(async (req,res) => {
@@ -88,6 +88,10 @@ export async function verifyGoogleOAuth({base,connection,keys,root,web,signingKe
     const newPage = async (width=1280) => {
       const page = await browser.newPage({viewport:{width,height:900}});
       page.setDefaultTimeout(8000);
+      await page.route('**/*', route => {
+        const { hostname } = new URL(route.request().url());
+        return ['localhost', '127.0.0.1'].includes(hostname) ? route.continue() : route.abort();
+      });
       page.on('pageerror',error=>errors.push(error.message));
       return page;
     };

@@ -1,188 +1,245 @@
 @model PricingViewModel
+@using DeepSprout.Web.Services
 @{
-  var current = Model.Current;
-  var pending = current?.Status == "Pending";
-  var managed = current is not null && !pending;
-  string Date(DateTime? value) => value?.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) ?? "—";
-  string LoginFor(string plan) => "/src/pages/auth/login/login.html?returnUrl=" +
-    Uri.EscapeDataString($"/src/pages/public/pricing/pricing.html?plan={plan}#plan-{plan}");
-  var checkoutBlocked = Model.SignedIn && Model.Individual && Model.EmailConfirmed && !Model.Configured;
+  var interval = Model.Annual ? "annual" : "monthly";
+  var showPlans = Model.IsOrganizations || Model.CanViewPersonal;
+  var audience = Model.IsOrganizations ? "organizations" : "personal";
+  var baseName = Model.IsOrganizations ? "Starter" : "Free";
+  var paidName = Model.IsOrganizations ? "Growth" : "Plus";
+  var planSlug = Model.IsOrganizations ? "growth" : "plus";
+  var prices = Model.IsOrganizations ? Model.Growth : Model.Plus;
+  var stripeReady = Model.IsOrganizations ? Model.StripeGrowth : Model.StripePlus;
+  var organization = Model.Organizations.Count == 1 ? Model.Organizations[0] : null;
+  var current = Model.IsOrganizations ? organization?.Current : Model.CurrentPersonal;
+  var paidActive = current is { IsActive: true };
+  var paidPending = current is { Status: "Pending" };
+  var baseCurrent = Model.SignedIn && !paidActive && (!Model.IsOrganizations || organization is not null);
+  string PriceUrl(string chosenAudience, string chosenInterval) => $"/pricing?for={chosenAudience}&interval={chosenInterval}";
+
+  var free = SubscriptionPlans.Free;
+  var plus = SubscriptionPlans.Plus;
+  var starter = SubscriptionPlans.Starter;
+  var growth = SubscriptionPlans.Growth;
+  (string Icon, string Feature, string Base, string Paid)[] rows = Model.IsOrganizations
+    ? [
+      ("sprout", "Active Initiatives", $"{starter.ActiveInitiatives}", $"{growth.ActiveInitiatives}"),
+      ("user", "Active student enrollments", $"{starter.ActiveEnrollments}", $"{growth.ActiveEnrollments}"),
+      ("calendar", "Active outdoor activities", $"{starter.ActiveOutdoorActivities}", $"{growth.ActiveOutdoorActivities}"),
+      ("check", "Confirmed bookings", $"{starter.ConfirmedBookings}", $"{growth.ConfirmedBookings}"),
+      ("star", "Shared Azm requests", $"{starter.AzmRequestsPerMonth:N0} / month", $"{growth.AzmRequestsPerMonth:N0} / month"),
+      ("chart", "Initiative reports and attendance", "Included", "Included"),
+      ("building", "Cross-Initiative reports", "Not included", "Included"),
+      ("shield", "Staff access and participant privacy", "Included", "Included")
+    ]
+    : [
+      ("sprout", "Core recovery plan", "Included", "Included"),
+      ("calendar", "All scheduled practices", "Included", "Included"),
+      ("book", "Extra practices", $"{free.ExtraPracticesPerWeek} / week", $"{plus.ExtraPracticesPerWeek} / week"),
+      ("shield", "Digital Shield", $"{free.ShieldSites} sites", $"All supported sites (up to {plus.ShieldSites})"),
+      ("star", "Azm AI", $"{free.AzmRequestsPerMonth} / month", $"{plus.AzmRequestsPerMonth} / month"),
+      ("mic", "Voice", $"{free.AzmVoiceMinutesPerMonth} min / month", $"{plus.AzmVoiceMinutesPerMonth} min / month"),
+      ("bell", "Custom reminders", $"{free.ActiveReminders}", $"{plus.ActiveReminders}"),
+      ("chart", "Insights", "Current cycle", "Cycle comparisons"),
+      ("bolt", "Smart automations", "Not included", "Included")
+    ];
 }
 <!doctype html>
 <html lang="en">
 <head>
-  <link rel="icon" type="image/png" href="../../../../assets/brand/logo.png">
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#fffefa">
-  <meta name="description" content="DeepSprout's core journey is free. Plus Monthly and Plus Annual are demonstration subscriptions in Stripe Sandbox.">
-  <title>Pricing — DeepSprout</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700&family=Fraunces:opsz,wght@@9..144,600;9..144,700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="pricing.css">
-  <link rel="stylesheet" href="../../../../src/styles/theme.css">
-  <link rel="stylesheet" href="../../../../src/layouts/member-layout/member-layout.css">
-  <script src="../../../js/data/personal-access.js" defer></script>
-  <script src="../../../../src/js/data/account.js" defer></script>
-  <script src="../../../../src/layouts/member-layout/member-layout.js" defer></script>
-  <script src="pricing.js" defer></script>
+  @await Html.PartialAsync("~/Views/Billing/_BillingHead.cshtml", "Premium")
+  <link rel="stylesheet" href="/src/pages/billing/premium.css">
+  <meta name="description" content="Compare the DeepSprout plans available to you.">
 </head>
-<body data-page="pricing" data-root="../../../../">
-  <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-    <symbol id="i-sprout" viewBox="0 0 32 32"><path d="M16 27V14m0 4C8 18 5 14 5 6c8 0 11 4 11 12Zm0-4c0-7 4-11 11-11 0 8-3 12-11 12Z"/></symbol>
-    <symbol id="i-bars" viewBox="0 0 24 24"><path d="M4 20v-5h4v5m4 0V9h4v11m4 0V4h3v16"/></symbol>
-    <symbol id="i-crown" viewBox="0 0 32 32"><path d="M4 10 10 16l6-10 6 10 6-6-2 17H6L4 10Zm2 17h20"/></symbol>
-    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
-    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 8a8 8 0 0 0-13-2L4 9m0-5v5h5m-5 7a8 8 0 0 0 13 2l3-3m0 5v-5h-5"/></symbol>
-    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
-    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-5 3-7 8-7s8 2 8 7"/></symbol>
-    <symbol id="i-clipboard" viewBox="0 0 32 32"><rect x="7" y="6" width="18" height="23" rx="3"/><path d="M12 6V4h8v2m-9 8h10m-10 5h10m-10 5h6"/></symbol>
-    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
-    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v6L4.5 18.5A2 2 0 0 0 6.2 21.5h11.6a2 2 0 0 0 1.7-3L14 9V3M7.5 15h9"/></symbol>
-  </svg>
-
+<body class="ds-cycle premium-page" data-page="pricing" data-root="/" data-premium-azm="@(Model.SignedIn && Model.Individual && !Model.IsOrganizations ? "true" : null)">
+  @await Html.PartialAsync("~/Views/Billing/_BillingIcons.cshtml")
+  <a class="premium-skip" href="#premium-content">Skip to main content</a>
   <div data-site-header></div>
 
-  <main>
-    <section class="hero" aria-labelledby="hero-title"><div class="hero-copy"><p class="eyebrow">THE CORE JOURNEY IS FREE</p><h1 id="hero-title">Start your core<br>recovery journey<br>for <em>free.</em></h1><p>Plus Monthly and Plus Annual are demonstration subscriptions in Stripe Sandbox. Test cards only — no real money is ever collected.</p><div class="hero-actions"><a class="button primary" href="@Model.CorePath">Start for free <svg><use href="#i-arrow"/></svg></a><a class="button outline" href="#plans">See the plans</a></div></div><div class="hero-art"><img src="../../../../assets/pricing/hero-v2.png" alt="DeepSprout robot beside a signpost for Free, Plus, and growing with you in a sunny mountain landscape"></div></section>
+  <main id="premium-content" class="premium-shell" tabindex="-1" data-pricing data-interval="@interval">
+    <header class="premium-header">
+      <h1>Premium</h1>
+      @if (!Model.EnforcementEnabled && showPlans)
+      {
+        <p class="premium-development" data-development-access>
+          <svg aria-hidden="true"><use href="#i-info"/></svg>
+          <span><strong>Development access.</strong> Plan limits are paused.</span>
+        </p>
+      }
+      @if (Model.CanViewPersonal && Model.Organizations.Count > 0)
+      {
+        <nav class="premium-audience" aria-label="Plans for">
+          <a href="@PriceUrl("personal", interval)" data-audience-link aria-current="@(!Model.IsOrganizations ? "page" : null)">Personal</a>
+          <a href="@PriceUrl("organizations", interval)" data-audience-link aria-current="@(Model.IsOrganizations ? "page" : null)">Institution</a>
+        </nav>
+      }
+    </header>
 
     @if (Model.Notice is not null)
     {
-      <div class="page-shell"><p class="billing-notice" role="status">@Model.Notice</p></div>
+      <p class="premium-notice" role="status" data-tone="@(Model.NoticeIsError ? "error" : "success")">
+        <svg aria-hidden="true"><use href="#@(Model.NoticeIsError ? "i-alert" : "i-info")"/></svg>
+        <span>@Model.Notice</span>
+      </p>
     }
 
-    @if (current is not null)
+    @if (showPlans)
     {
-      <section class="page-shell membership-strip @(current.IsActive ? "is-active" : "is-waiting")" aria-label="Your membership">
-        <span class="membership-icon"><svg><use href="#@(current.PlanInterval == "Annual" ? "i-crown" : "i-sprout")"/></svg></span>
-        <div>
-          <p class="membership-kicker">Your membership · Stripe Sandbox</p>
-          <h2>@current.PlanName — @current.StatusLabel</h2>
-          <p>
-            @if (pending)
+      <section class="premium-comparison" aria-labelledby="premium-compare-title">
+        <h2 id="premium-compare-title">What’s included</h2>
+        <table class="premium-table">
+          <colgroup><col class="premium-feature-column"><col><col></colgroup>
+          <thead>
+            <tr>
+              <th scope="col">Feature</th>
+              <th scope="col">@baseName</th>
+              <th scope="col"><span><svg class="premium-gold-star" aria-hidden="true"><use href="#i-star"/></svg> @paidName</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @foreach (var row in rows)
             {
-              <text>Checkout was started but Stripe has not confirmed a payment. You can resume it below or choose the other plan.</text>
+              <tr>
+                <th scope="row"><span><svg aria-hidden="true"><use href="#i-@row.Icon"/></svg>@row.Feature</span></th>
+                <td>@row.Base</td>
+                <td>@row.Paid</td>
+              </tr>
             }
-            else if (current.IsEnding)
+          </tbody>
+        </table>
+      </section>
+
+      <section id="plans" class="premium-membership" aria-labelledby="premium-plans-title">
+        <div class="premium-membership-head">
+          <h2 id="premium-plans-title">Choose your membership</h2>
+          <div class="premium-switch" role="group" aria-label="Billing interval">
+            <a href="@PriceUrl(audience, "monthly")#plans" data-interval-choice="monthly" aria-current="@(!Model.Annual ? "true" : null)">Monthly</a>
+            <a href="@PriceUrl(audience, "annual")#plans" data-interval-choice="annual" aria-current="@(Model.Annual ? "true" : null)">Yearly</a>
+          </div>
+        </div>
+
+        <div class="premium-plan-grid">
+          <article class="premium-plan premium-plan-base" aria-labelledby="premium-base-title">
+            <div class="premium-base-content">
+              <span class="premium-base-icon"><svg aria-hidden="true"><use href="#@(Model.IsOrganizations ? "i-building" : "i-sprout")"/></svg></span>
+              <div>
+                <h3 id="premium-base-title">@baseName</h3>
+                <p class="premium-price"><strong>$0</strong><span>forever</span></p>
+                <p class="premium-plan-description">@(Model.IsOrganizations ? "Included with verification" : "Core recovery tools")</p>
+              </div>
+            </div>
+            @if (!Model.SignedIn)
             {
-              <text>Cancellation is scheduled. Plus stays active until @Date(current.AccessEndsUtc).</text>
-            }
-            else if (current.IsActive)
-            {
-              <text>@current.PriceText · renews on @Date(current.CurrentPeriodEndUtc).</text>
+              <a class="premium-action" href="/register">Create a free account</a>
             }
             else
             {
-              <text>Stripe reports a payment problem. Your Recovery, Practice and Garden are unaffected.</text>
-            }
-          </p>
-        </div>
-        <a class="button outline" href="/billing/subscription">Manage subscription <svg><use href="#i-arrow"/></svg></a>
-      </section>
-    }
-
-    <section class="page-shell plans-section" id="plans" aria-labelledby="plans-title">
-      <div class="plans-head">
-        <h2 id="plans-title">Choose how you grow</h2>
-        <p class="sandbox-pill"><svg><use href="#i-flask"/></svg> Stripe Sandbox · demo subscriptions · test cards only</p>
-      </div>
-      <div class="plan-grid">
-        <article class="plan-card free reveal" id="plan-free">
-          @if (Model.SignedIn && current is null)
-          {
-            <span class="current-tag">Current plan</span>
-          }
-          <div class="plan-heading"><span class="plan-symbol sprout"><svg><use href="#i-sprout"/></svg></span><div><h2>Free</h2><div class="price"><strong>$0</strong><span>forever</span></div></div></div>
-          <p class="plan-description">The complete core journey. No card, no Stripe account, no subscription.</p>
-          <ul class="feature-list"><li>Six-question Quick Setup and HeroReels</li><li>Recovery Plan and weekly reviews</li><li>Four Meaningful Practices</li><li>Offline Routine and Personal Insights</li><li>Earned Personal Garden progress</li></ul>
-          <a class="plan-button free-button" href="@Model.CorePath">Continue for free <svg><use href="#i-arrow"/></svg></a>
-        </article>
-
-        @foreach (var (plan, planInterval, title, amount, unit, cardClass, buttonClass, label, symbol) in new[]
-        {
-          ("monthly", "Monthly", "Plus Monthly", "$3.99", "/ month", "plus", "plus-button", "Subscribe monthly", "i-sprout"),
-          ("annual", "Annual", "Plus Annual", "$29.99", "/ year", "annual", "annual-button", "Subscribe annually", "i-crown")
-        })
-        {
-          var isCurrent = current is not null && current.PlanInterval == planInterval;
-          <article class="plan-card @cardClass reveal@(Model.SelectedPlan == planInterval ? " is-selected" : "")" id="plan-@plan">
-            @if (isCurrent && !pending)
-            {
-              <span class="current-tag">Current plan</span>
-            }
-            else if (plan == "annual")
-            {
-              <span class="best-value">Save 37% vs monthly</span>
-            }
-            <div class="plan-heading"><span class="plan-symbol @(plan == "annual" ? "crown" : "sprout")"><svg><use href="#@symbol"/></svg></span><div><h2>@title</h2><div class="price"><strong>@amount</strong><span>@unit</span></div>@if (plan == "annual") {<span class="annual-note">About $2.50 a month, billed once a year</span>}</div></div>
-            <p class="plan-description">DeepSprout Plus membership, billed @(plan == "annual" ? "yearly" : "monthly"). A billing demonstration: Plus features are not decided yet, so your core journey stays exactly the same.</p>
-            <ul class="feature-list"><li>Plus membership shown on your account</li><li>Secure Stripe-hosted checkout</li><li>Payment history in My Subscription</li><li>Cancel at the end of any period</li></ul>
-            @if (managed)
-            {
-              <a class="plan-button @buttonClass" href="/billing/subscription">Manage subscription <svg><use href="#i-arrow"/></svg></a>
-            }
-            else if (Model.CanSubscribe || Model.SignedIn && Model.Individual && Model.EmailConfirmed && Model.Configured && pending)
-            {
-              <form class="checkout-form" method="post" action="/billing/checkout">
-                @Html.AntiForgeryToken()
-                <input type="hidden" name="plan" value="@plan">
-                <button class="plan-button @buttonClass" type="submit" data-checkout>@(pending && isCurrent ? "Resume checkout" : label) <svg><use href="#i-lock"/></svg></button>
-              </form>
-              <p class="plan-footnote">You'll continue to Stripe's secure test checkout.</p>
-            }
-            else if (!Model.SignedIn)
-            {
-              <a class="plan-button @buttonClass" href="@LoginFor(plan)">@label <svg><use href="#i-arrow"/></svg></a>
-              <p class="plan-footnote">Sign in or create a free account first.</p>
-            }
-            else if (!Model.Individual)
-            {
-              <button class="plan-button @buttonClass" type="button" disabled aria-describedby="plan-@plan-note">@label</button>
-              <p class="plan-footnote" id="plan-@plan-note">Plus checkout is available to Individual accounts.</p>
-            }
-            else if (!Model.EmailConfirmed)
-            {
-              <a class="plan-button @buttonClass" href="/account/verify-email">Confirm email to subscribe <svg><use href="#i-arrow"/></svg></a>
-              <p class="plan-footnote">Stripe sends receipts to your confirmed email.</p>
-            }
-            else if (checkoutBlocked)
-            {
-              <button class="plan-button @buttonClass" type="button" disabled aria-describedby="plan-@plan-note">Checkout unavailable</button>
-              <p class="plan-footnote" id="plan-@plan-note">Stripe Sandbox is not configured on this server. Nothing can be charged.</p>
+              <p class="premium-action premium-plan-status">@(baseCurrent ? "Current plan" : "Included at no cost")</p>
             }
           </article>
+
+          <div class="premium-azm" aria-hidden="true">
+            <div class="premium-azm-art">
+              <img src="/assets/azm/azm-focus.png" width="217" height="300" alt="">
+              <svg class="premium-sparkle premium-sparkle-left"><use href="#i-star"/></svg>
+              <svg class="premium-sparkle premium-sparkle-top"><use href="#i-star"/></svg>
+              <svg class="premium-sparkle premium-sparkle-right"><use href="#i-star"/></svg>
+            </div>
+          </div>
+
+          <article class="premium-plan premium-plan-paid" aria-labelledby="premium-paid-title">
+            <div class="premium-paid-content">
+              <h3 id="premium-paid-title"><svg class="premium-gold-star" aria-hidden="true"><use href="#i-star"/></svg>@(Model.IsOrganizations ? "Institution Growth" : "DeepSprout Plus")</h3>
+              <div class="premium-price-row" aria-live="polite">
+                <p class="premium-price" data-monthly hidden="@Model.Annual"><strong>@prices.Usd(false)</strong><span>/ month</span></p>
+                <p class="premium-price" data-annual hidden="@(!Model.Annual)"><strong>@prices.AnnualPerMonth</strong><span>/ month</span></p>
+                @if (prices.AnnualSavingPercent > 0)
+                {
+                  <span class="premium-saving" data-annual hidden="@(!Model.Annual)">Save @prices.AnnualSavingPercent%</span>
+                }
+              </div>
+              <p class="premium-plan-description" data-monthly hidden="@Model.Annual">Billed monthly</p>
+              <p class="premium-plan-description" data-annual hidden="@(!Model.Annual)">@prices.Usd(true) billed yearly</p>
+            </div>
+            <div class="premium-plan-action">
+              @if (paidActive)
+              {
+                <a class="premium-action" href="/billing/subscription">Manage subscription <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+                <p>Your plan</p>
+              }
+              else if (!stripeReady && !Model.JoPacc)
+              {
+                <p class="premium-action premium-plan-status">Checkout unavailable</p>
+              }
+              else
+              {
+                <a class="premium-action" href="/billing/checkout?plan=@planSlug&amp;interval=@interval" data-checkout-link>
+                  @(paidPending ? "Continue checkout" : "Try sandbox checkout") <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+                </a>
+                @if (paidPending)
+                {
+                  <p>@current!.StatusLabel</p>
+                }
+                else if (Model.IsOrganizations)
+                {
+                  <p>@(organization is null ? "Choose your Institution at checkout." : $"For {organization.Name}.")</p>
+                }
+              }
+            </div>
+          </article>
+        </div>
+        <p class="premium-sandbox">Sandbox only <span aria-hidden="true">·</span> No real charges</p>
+      </section>
+
+      <div class="premium-details">
+        <details>
+          <summary>More plan details</summary>
+          @if (Model.IsOrganizations)
+          {
+            <p>Draft Initiatives are included on both plans. Enrollment limits apply across Initiatives. Each Initiative can have up to 135 students and 3 Supervisors.</p>
+            <p>Representatives, Coaches and Supervisors share Azm requests. Staff and Students work under their Institution’s plan.</p>
+            <p>Reusable registration forms and Initiative templates are planned for Growth.</p>
+          }
+          else
+          {
+            <p>Both plans include weekly review, weekly offline routines, Personal Garden, Explore, Community, notifications and access to your data. Plus adds every-other-week offline routines.</p>
+            <p>Extra practices are limited to two per day. Digital Shield currently supports 10 sites. Smart automations include weekly summaries and opportunity alerts.</p>
+            <p>Audio Journeys, AI Growth Reports, additional Garden cosmetics and multiple Digital Shield profiles are planned for Plus.</p>
+          }
+        </details>
+        <details>
+          <summary>Payment methods</summary>
+          <p><strong>Card via Stripe.</strong> Pay in US dollars. Plans renew automatically until you cancel. @(stripeReady ? "Sandbox test cards only." : "Unavailable on this server.")</p>
+          <p><strong>CliQ via JoPACC.</strong> Pay in Jordanian dinars and renew manually. @if (Model.JoPacc)
+            {
+              <span data-monthly hidden="@Model.Annual">@prices.Jod(false) billed monthly.</span>
+              <span data-annual hidden="@(!Model.Annual)">@prices.Jod(true) billed yearly.</span>
+              <span>Sandbox payment confirmation is pending provider support.</span>
+            }
+            else
+            {
+              <span>Unavailable on this server.</span>
+            }
+          </p>
+        </details>
+        @if (Model.SignedIn)
+        {
+          <a class="premium-text-link" href="/billing/subscription">My subscription <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        }
+        else
+        {
+          <a class="premium-text-link" href="/login?returnUrl=%2Fbilling%2Fsubscription">Sign in to manage your subscription <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
         }
       </div>
-    </section>
-
-    <section class="page-shell compare-section reveal" id="compare" aria-labelledby="compare-title"><div class="comparison-top"><div><h2 id="compare-title"><svg><use href="#i-sprout"/></svg> Compare the plans</h2></div><button type="button" id="differences-toggle" aria-pressed="false">Show differences only</button></div><p class="swipe-hint">Swipe across to compare options <span aria-hidden="true">→</span></p><div class="comparison-scroll"><table><caption class="sr-only">Free compared with the Plus Monthly and Plus Annual Stripe Sandbox subscriptions</caption><thead><tr><th scope="col">Feature</th><th scope="col"><svg><use href="#i-sprout"/></svg> Free</th><th scope="col"><svg><use href="#i-sprout"/></svg> Plus Monthly</th><th scope="col"><svg><use href="#i-crown"/></svg> Plus Annual</th></tr></thead><tbody>
-      <tr><th scope="row">Account, Quick Setup and HeroReels</th><td class="included">Included</td><td class="included">Included</td><td class="included">Included</td></tr>
-      <tr><th scope="row">Recovery Plan and weekly reviews</th><td class="included">Included</td><td class="included">Included</td><td class="included">Included</td></tr>
-      <tr><th scope="row">Four Meaningful Practices</th><td class="included">Included</td><td class="included">Included</td><td class="included">Included</td></tr>
-      <tr><th scope="row">Offline Routine and Insights</th><td class="included">Included</td><td class="included">Included</td><td class="included">Included</td></tr>
-      <tr><th scope="row">Earned Personal Garden progress</th><td class="included">Included</td><td class="included">Included</td><td class="included">Included</td></tr>
-      <tr data-different><th scope="row">Price</th><td>$0</td><td>$3.99 per month</td><td>$29.99 per year</td></tr>
-      <tr data-different><th scope="row">Payment</th><td>None required</td><td>Stripe Sandbox test card</td><td>Stripe Sandbox test card</td></tr>
-      <tr data-different><th scope="row">Cancellation</th><td>—</td><td>At the end of the period</td><td>At the end of the period</td></tr>
-      <tr data-different><th scope="row">Additional Plus features</th><td>—</td><td>Not decided yet</td><td>Not decided yet</td></tr>
-    </tbody></table></div></section>
-
-    <section class="page-shell principles-section" aria-labelledby="principles-title"><div class="section-heading reveal"><p class="eyebrow">HOW WE THINK ABOUT PRICING</p><h2 id="principles-title">Important principles</h2></div><div class="principle-grid">
-      <article class="principle-card reveal"><span class="principle-icon sage"><svg><use href="#i-sprout"/></svg></span><div><h3>Core growth stays free</h3><p>Recovery, practice and genuine Garden growth are never paywalled. Ending Plus never removes earned progress.</p></div></article>
-      <article class="principle-card reveal"><span class="principle-icon blue"><svg><use href="#i-lock"/></svg></span><div><h3>Stripe handles the card</h3><p>Checkout is hosted by Stripe. DeepSprout never sees or stores card numbers.</p></div></article>
-      <article class="principle-card reveal"><span class="principle-icon gold"><svg><use href="#i-flask"/></svg></span><div><h3>Sandbox payments only</h3><p>This is a graduation demonstration in Stripe Sandbox. Only test cards work; no real money moves.</p></div></article>
-    </div></section>
-
-    <section class="page-shell upgrade-section" aria-labelledby="upgrade-title"><div class="section-heading reveal"><h2 id="upgrade-title">Start your free journey</h2></div><div class="upgrade-grid">
-      <article class="upgrade-step reveal"><span class="step-number">1</span><span class="step-icon blue"><svg><use href="#i-calendar"/></svg></span><div><h3>Visit DeepSprout</h3><p>Explore the site and learn about the program.</p></div></article>
-      <article class="upgrade-step reveal"><span class="step-number">2</span><span class="step-icon sage"><svg><use href="#i-user"/></svg></span><div><h3>Create an account</h3><p>Use one account for your personal journey.</p></div></article>
-      <article class="upgrade-step reveal"><span class="step-number">3</span><span class="step-icon sage"><svg><use href="#i-clipboard"/></svg></span><div><h3>Complete Quick Setup</h3><p>Answer six questions to preview your first Recovery week.</p></div></article>
-      <article class="upgrade-step reveal"><span class="step-number gold-number">4</span><span class="step-icon gold"><svg><use href="#i-crown"/></svg></span><div><h3>Activate your Recovery plan</h3><p>Choose when to start your first week.</p></div></article>
-    </div><div class="callout gold-callout reveal"><span><svg><use href="#i-bars"/></svg></span><div><h3>Institution plans are not offered</h3><p>Representatives, staff and Students use their existing workspace permissions. A Plus subscription never grants any role or Institution access.</p></div></div></section>
+    }
+    else
+    {
+      <section class="premium-account" aria-labelledby="premium-account-title">
+        <h2 id="premium-account-title">Your account’s plan</h2>
+        <p>Visit My subscription to see any plans linked to your account. Institution plans are managed by verified Representatives.</p>
+        <a class="premium-action" href="/billing/subscription">My subscription <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </section>
+    }
   </main>
-
   <div data-site-footer></div>
 </body>
 </html>

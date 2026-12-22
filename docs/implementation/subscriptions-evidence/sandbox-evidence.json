@@ -1,0 +1,72 @@
+[
+  {
+    "provider": "Stripe",
+    "step": "Checkout + webhook",
+    "result": "Active",
+    "amount": "USD 3.99",
+    "subscription": "sub_1UpP…"
+  },
+  {
+    "provider": "Stripe",
+    "step": "Organization Growth yearly",
+    "result": "Active",
+    "amount": "USD 249.00"
+  },
+  {
+    "provider": "Stripe",
+    "step": "Automatic renewal (test clock +32 days)",
+    "result": "second invoice Paid"
+  },
+  {
+    "provider": "Stripe",
+    "step": "Failed renewal then cancellation",
+    "result": "PastDue → Cancelled; entitlement back to Free"
+  },
+  {
+    "provider": "JoPACC",
+    "step": "initiation + confirmation",
+    "result": "Accepted",
+    "messageId": "msg-1797…",
+    "amount": "2.829 JOD"
+  },
+  {
+    "check": "Free: six concurrent Azm requests at 14 of 15",
+    "statuses": [
+      403,
+      200,
+      403,
+      403,
+      403,
+      403
+    ]
+  },
+  {
+    "check": "Free: second extra practice this week",
+    "status": 403,
+    "body": "Your Free plan includes 1 extra practice a week. Scheduled practices are always available."
+  },
+  {
+    "check": "Starter publish of a fourth Initiative",
+    "status": 403,
+    "body": "Your organization's Starter plan runs 1 active Initiative at a time. Drafts are saved."
+  },
+  {
+    "check": "Starter staff approval at 30 enrollments",
+    "status": 403,
+    "body": "Your organization's Starter plan includes 30 active student enrollments across its Initiatives. The application stays pending review."
+  },
+  {
+    "check": "Growth publish of a second outdoor activity",
+    "status": 200,
+    "body": "{\"id\":\"a3dd53f7-164a-47b5-aa37-f5934de1e4e1\",\"revision\":1,\"bookingSupported\":true}"
+  },
+  {
+    "check": "Starter publish of a third outdoor activity",
+    "status": 403,
+    "body": "Your organization's Starter plan runs 2 active outdoor activities at a time. The draft is saved."
+  },
+  {
+    "check": "Same approval with enforcement OFF",
+    "status": 200
+  }
+]

@@ -1,21 +1,21 @@
 DeepSprout v5 generator validation
-2026-12-05T16:43:46.547Z
+2026-12-22T08:58:39.236Z
 
 {
-  "tables": 61,
+  "tables": 63,
   "modules": 19,
-  "columns": 811,
-  "foreignKeys": 152,
-  "uniqueConstraints": 97,
-  "filteredUnique": 42,
-  "checks": 120,
-  "jsonColumns": 42,
+  "columns": 847,
+  "foreignKeys": 156,
+  "uniqueConstraints": 105,
+  "filteredUnique": 49,
+  "checks": 130,
+  "jsonColumns": 44,
   "rowVersionTables": 21,
   "triggers": 0,
   "storedProcedures": 0,
   "mapping": {
     "KEEP": 58,
-    "ADDED": 3,
+    "ADDED": 5,
     "MERGE": 25,
     "REMOVE": 4,
     "DEFER": 9
@@ -28,7 +28,7 @@ DeepSprout v5 generator validation
   },
   "wide": {
     "v4": 9,
-    "v5": 7
+    "v5": 8
   }
 }
 

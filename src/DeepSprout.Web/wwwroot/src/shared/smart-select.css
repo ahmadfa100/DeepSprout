@@ -1,6 +1,7 @@
 /* Smart dropdown (smart-select.js). The trigger copies each page's own field look; the list is
    one shared ivory/sage surface showing at most four full rows. */
 .ss { position: relative; max-width: 100%; vertical-align: middle; }
+.ss[hidden] { display: none !important; }
 .ss > .ss-native { opacity: 0 !important; pointer-events: none !important; }
 .ss-trigger {
   position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; margin: 0;
@@ -8,7 +9,7 @@
   transition: border-color .15s, box-shadow .15s;
 }
 .ss-trigger:hover:not(:disabled) { filter: brightness(.99); }
-.ss-trigger:focus-visible, .ss.is-open .ss-trigger { outline: 2px solid #2f6b4a; outline-offset: 2px; border-color: #2f6b4a !important; }
+.ss > button.ss-trigger:focus-visible, .ss.is-open > .ss-trigger { outline: 2px solid #2f6b4a; outline-offset: 2px; border-color: #2f6b4a !important; }
 .ss-trigger:disabled { opacity: .6; cursor: not-allowed; }
 .ss-trigger[aria-invalid=true] { border-color: #b4483b !important; }
 .ss-value { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -35,17 +36,17 @@
 .ss-filters button { padding: 5px 11px; border: 1px solid var(--ss-line); border-radius: 999px; background: #fff; color: var(--ss-ink); font: inherit; font-size: 12.5px; cursor: pointer; }
 .ss-filters button[aria-pressed=true] { border-color: var(--ss-sage); background: var(--ss-chosen); color: var(--ss-sage); }
 .ss-filters button:focus-visible { outline: 2px solid var(--ss-sage); outline-offset: 1px; }
-/* Never more than four full rows: every row has the same fixed height. */
+/* Show up to four standard rows. Longer choices wrap in the scrollable list. */
 .ss-list {
   margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain;
   max-height: calc(var(--ss-row) * var(--ss-rows, 4)); scrollbar-width: thin; scrollbar-color: #c9d6c3 transparent;
 }
 .ss-list:focus { outline: none; }
 .ss-list [role=option] {
-  display: flex; align-items: center; gap: 10px; height: var(--ss-row); box-sizing: border-box; padding: 0 10px; border-radius: 9px;
-  cursor: pointer; white-space: nowrap;
+  display: flex; align-items: center; gap: 10px; min-height: var(--ss-row); box-sizing: border-box; padding: 8px 10px; border-radius: 9px;
+  cursor: pointer;
 }
-.ss-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ss-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ss-sub { flex: none; color: var(--ss-muted); font-size: 13px; font-weight: 400; }
 .ss-check { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--ss-sage); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
 .ss-list [role=option].is-active { background: var(--ss-hover); }

@@ -18,7 +18,7 @@ import {sessionRef, roleFor, roster, windowOf, isLive, buildPreview, checkInOutc
 import {initiativeCommand} from './initiative.js';
 import {outdoorCommand} from './outdoor.js';
 
-const memberLink = 'src/pages/member/explore/explore.html#my-initiatives';
+const memberLink = '/member/explore#my-initiatives';
 const ACTIVITY_METHOD = {'qr':'QR scan', 'venue-qr':'Venue QR', 'booking-code':'Booking code', 'manual-exception':'Manual check-in', 'report-import':'Report import', 'review-resolved':'Reviewed import', 'finalized':'Finalized · no check-in', 'finalized-report':'Finalized · not in the complete report'};
 const personName = (s, pid) => s.people.find(p => p.id === pid)?.name || 'Participant';
 const when = (s, at) => new Date(at).toLocaleString('en-GB', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', timeZone:'Asia/Amman'});

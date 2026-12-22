@@ -29,10 +29,12 @@ public sealed class AdminBillingController(DeepSproutV5DbContext db, StripeBilli
 
         var subscriptions = db.Set<BillingSubscription>().AsNoTracking();
         var active = subscriptions.Where(row => row.Status == "Active");
+        // USD (Stripe) and JOD (JoPACC) amounts are never added together.
+        var activeUsd = active.Where(row => row.Currency == "USD");
         var monthlyActive = await active.CountAsync(row => row.PlanInterval == StripeBilling.Monthly, ct);
         var annualActive = await active.CountAsync(row => row.PlanInterval == StripeBilling.Annual, ct);
-        var monthlyAmounts = await active.Where(row => row.PlanInterval == StripeBilling.Monthly).SumAsync(row => (long)row.UnitAmountMinor, ct);
-        var annualAmounts = await active.Where(row => row.PlanInterval == StripeBilling.Annual).SumAsync(row => (long)row.UnitAmountMinor, ct);
+        var monthlyAmounts = await activeUsd.Where(row => row.PlanInterval == StripeBilling.Monthly).SumAsync(row => (long)row.UnitAmountMinor, ct);
+        var annualAmounts = await activeUsd.Where(row => row.PlanInterval == StripeBilling.Annual).SumAsync(row => (long)row.UnitAmountMinor, ct);
         var paid = db.Set<Payment>().AsNoTracking().Where(row => row.Status == "Paid" && row.Currency == "USD");
 
         var metrics = new
@@ -49,7 +51,11 @@ public sealed class AdminBillingController(DeepSproutV5DbContext db, StripeBilli
             grossCollectedMinor = await paid.SumAsync(row => (long)row.AmountMinor, ct),
             // Monthly recurring revenue estimate in cents: monthly prices + annual prices / 12, rounded to the cent.
             mrrEstimateMinor = (long)Math.Round(monthlyAmounts + annualAmounts / 12m, MidpointRounding.AwayFromZero),
-            currency = "USD"
+            currency = "USD",
+            organizationActive = await active.CountAsync(row => row.OrganizationId != null, ct),
+            jopaccActive = await active.CountAsync(row => row.Provider == SubscriptionPlans.JoPacc, ct),
+            jopaccPending = await db.Set<Payment>().CountAsync(row => row.Provider == SubscriptionPlans.JoPacc && row.Status == "Pending", ct),
+            jopaccCollectedFils = await db.Set<Payment>().Where(row => row.Status == "Paid" && row.Currency == "JOD").SumAsync(row => (long)row.AmountMinor, ct)
         };
 
         var payments = await (from payment in db.Set<Payment>().AsNoTracking()
@@ -59,7 +65,7 @@ public sealed class AdminBillingController(DeepSproutV5DbContext db, StripeBilli
                               select new
                               {
                                   person = person.DisplayName, accountId = person.PublicId, plan = row.PlanInterval,
-                                  payment.Status, payment.BillingReason, payment.AmountMinor, payment.Currency,
+                                  planCode = row.PlanCode, payment.Provider, payment.Status, payment.BillingReason, payment.AmountMinor, payment.Currency,
                                   invoiceCreatedAtUtc = payment.InvoiceCreatedAtUtc, payment.PaidAtUtc
                               }).Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(ct);
 
@@ -69,7 +75,7 @@ public sealed class AdminBillingController(DeepSproutV5DbContext db, StripeBilli
                                          select new
                                          {
                                              person = person.DisplayName, accountId = person.PublicId, plan = row.PlanInterval,
-                                             row.Status, row.UnitAmountMinor, row.CancelAtPeriodEnd, row.CurrentPeriodEndUtc,
+                                             planCode = row.PlanCode, row.Provider, row.Currency, row.Status, row.UnitAmountMinor, row.CancelAtPeriodEnd, row.CurrentPeriodEndUtc,
                                              row.CancelAtUtc, row.EndedAtUtc, row.CreatedAtUtc, row.UpdatedAtUtc
                                          }).Take(PageSize).ToListAsync(ct);
 

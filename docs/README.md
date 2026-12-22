@@ -31,7 +31,12 @@ Start here. Each question has exactly one current answer; anything not listed as
 
 ## Dated implementation records
 
+- [Azm local AI guide, 21 December 2026](implementation/azm-ai-integration.md): Ollama tools, Living Trail UI, local voice, automations, practice drafts, benchmarks and acceptance results
+
+- [Showcase environment, 20 December 2026](implementation/showcase-environment-2026-12-20.md): repeatable Development seed, assignment grading and resources, excuse documents, schedule-conflict checks
+
 - [Phase 9 Stripe Sandbox subscriptions, 4 December 2026](implementation/phase-9-stripe-subscriptions.md): setup, three billing tables, Checkout, webhook, Admin reporting and tests
+- [Subscriptions, entitlements, Stripe and JoPACC/CliQ, 22 December 2026](implementation/subscriptions-and-entitlements.md): four plans, limits, the `Subscriptions:EnforcementEnabled` switch (off), v5-lean-5 (63 tables), JoPACC Sandbox findings, tests and evidence
 
 - [Supervisor Attendance Management Center, 8 November 2026](implementation/attendance-management-center.md), with its canonical route and the 9 November rendering fix
 - [Onboarding 2.0 reconciliation, 7 November 2026](implementation/onboarding2-reconciliation-report.md)

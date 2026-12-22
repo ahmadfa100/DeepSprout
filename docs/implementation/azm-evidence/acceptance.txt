@@ -1,0 +1,40 @@
+— Unauthenticated and cross-user access
+PASS  chat without sign-in is rejected — 401
+PASS  write without antiforgery token is rejected — 400
+
+— Azm answers from real data
+PASS  Home question uses get_today and returns a structured card — 1433ms: You have one practice due today: The repair notebook, a 5-minute Depth Practice. You also completed your reading routine earlier. Use the button below to start it now.
+
+— Real opportunity search
+PASS  search returns linked results — Dibeen Forest Conservation and Field-Learning Camp
+PASS  every outdoor result is a real published activity
+
+— Digital Shield honesty
+PASS  protection card carries the browser-reported status — I've prepared a protection session to block YouTube for 30 minutes. Since the Digital Shield extension isn't connected in this browser yet, you'll need to install it first before it can take effect. Review the card and confirm when you're ready.
+PASS  reply does not claim blocking happened
+
+— Automations: create, cross-user isolation, pause, delete
+PASS  quiet hours can be configured
+PASS  reminder saved after confirmation — mon 17:46
+PASS  another person cannot change Sara's reminder — 404
+PASS  another person cannot delete Sara's reminder — 404
+PASS  unsupported automation kinds are refused — 400
+
+— Quiet hours hold the reminder back
+PASS  nothing is delivered during quiet hours
+
+— The reminder triggers after quiet hours end (waits up to 2.5 minutes for the worker)
+PASS  reminder appeared as an in-app notification — {"id":"4449f673-4bfd-f111-a045-6c24086969a1","title":"Reminder from Azm","text":"Push restart test: stretch for two minutes","context":"Azm","status":"Ready","createdAtUtc":"2026-12-21T14:33:14.084Z","readAtUtc":null}
+PASS  it was delivered once
+PASS  reminder can be paused
+PASS  reminder can be deleted
+
+— Memory is user-controlled
+PASS  memory saved after confirmation
+PASS  forget everything clears it
+
+— Local voice round trip
+PASS  Piper produced speech — 77868 bytes
+PASS  Whisper transcribed it — 548ms: What should I do next today?
+
+All checks passed.

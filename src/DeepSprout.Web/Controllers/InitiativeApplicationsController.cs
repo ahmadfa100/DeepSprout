@@ -15,7 +15,7 @@ namespace DeepSprout.Web.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/initiative-applications")]
-public sealed partial class InitiativeApplicationsController(DeepSproutV5DbContext db, TimeProvider clock) : Controller
+public sealed partial class InitiativeApplicationsController(DeepSproutV5DbContext db, TimeProvider clock, Entitlements entitlements) : Controller
 {
     private const string Resource = "institution.InitiativeApplication";
     private static readonly JsonSerializerOptions ApplicationJson = new(JsonSerializerDefaults.Web);
@@ -180,7 +180,7 @@ public sealed partial class InitiativeApplicationsController(DeepSproutV5DbConte
         await db.SaveChangesAsync(ct);
         if (before is "Accepted" or "Suspended" or "Offered")
         {
-            await InitiativeSeats.OfferNext(db, initiative, actor, "Individual", now, ct);
+            await InitiativeSeats.OfferNext(db, initiative, actor, "Individual", now, ct, entitlements);
             await db.SaveChangesAsync(ct);
         }
         await transaction.CommitAsync(ct);
@@ -226,7 +226,7 @@ public sealed partial class InitiativeApplicationsController(DeepSproutV5DbConte
             InAppNotifications.Add(db, actor, Resource, application.Id, "initiative.application.decision", now, status: application.Status);
             if (response == "decline")
             {
-                await InitiativeSeats.OfferNext(db, initiative, actor, "Individual", now, ct);
+                await InitiativeSeats.OfferNext(db, initiative, actor, "Individual", now, ct, entitlements);
             }
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
@@ -336,7 +336,7 @@ public sealed partial class InitiativeApplicationsController(DeepSproutV5DbConte
                 // All admission writes take the Initiative lock first. The count and change commit together.
                 if (terms.WaitlistEnabled && terms.OfferHoldHours.HasValue)
                 {
-                    await InitiativeSeats.OfferNext(db, initiative, actor, capacity, now, ct);
+                    await InitiativeSeats.OfferNext(db, initiative, actor, capacity, now, ct, entitlements);
                     await db.SaveChangesAsync(ct);
                     if (application.Status == "Offered")
                     {
@@ -359,6 +359,9 @@ public sealed partial class InitiativeApplicationsController(DeepSproutV5DbConte
                 }
                 else
                 {
+                    // The organization's plan limit on active enrollments across Initiatives (only while enforcement is on).
+                    if (await entitlements.EnrollmentBlocked(initiative.InstitutionId, ct) is { } planLimit)
+                        return Entitlements.Limit(this, planLimit, "growth");
                     application.AcceptedAtUtc = now;
                     reason ??= "Eligible applicant. Student seat assigned.";
                 }
@@ -374,7 +377,7 @@ public sealed partial class InitiativeApplicationsController(DeepSproutV5DbConte
             await db.SaveChangesAsync(ct);
             if (before is "Accepted" or "Suspended" or "Offered" && after is "Removed" or "Blocked")
             {
-                await InitiativeSeats.OfferNext(db, initiative, actor, capacity, now, ct);
+                await InitiativeSeats.OfferNext(db, initiative, actor, capacity, now, ct, entitlements);
                 await db.SaveChangesAsync(ct);
             }
             await transaction.CommitAsync(ct);

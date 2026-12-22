@@ -87,7 +87,7 @@ Azm is DeepSprout's **original approved companion**. Azm welcomes people, guides
 
 ![Illustrative diagram of four practice trees growing from qualifying evidence](docs/assets/readme/garden-growth.svg)
 
-The Garden makes earned participation visible. Valid, eligible original practice attempts contribute to their corresponding four practice-type trees; routine and verified participation can produce bounded details under different rules. It does not grow merely because an app was opened, a timer elapsed, or a booking was made. Missing observations should remain unknown rather than be treated as failure. The illustration explains the current source model; it is **not a screenshot** of the Garden. See [the live Garden](https://localhost:7443/src/pages/member/garden/garden.html). The later design guidance calls for one clean ivory scene with one main plant; the current four-tree implementation remains until a separately scoped Garden task resolves its visual and evidence mapping.
+The Garden makes earned participation visible. Valid, eligible original practice attempts contribute to their corresponding four practice-type trees; routine and verified participation can produce bounded details under different rules. It does not grow merely because an app was opened, a timer elapsed, or a booking was made. Missing observations should remain unknown rather than be treated as failure. The illustration explains the current source model; it is **not a screenshot** of the Garden. See [the live Garden](https://localhost:7443/garden). The later design guidance calls for one clean ivory scene with one main plant; the current four-tree implementation remains until a separately scoped Garden task resolves its visual and evidence mapping.
 
 ## Connected workspaces in the current demo
 
@@ -95,7 +95,7 @@ The Garden makes earned participation visible. Valid, eligible original practice
 
 | Workspace | Primary pages and job | Connection |
 | --- | --- | --- |
-| **Individual** | [Home](https://localhost:7443/), [Recovery Plan](https://localhost:7443/src/pages/member/recovery-plan/recovery-plan.html), [Activities](https://localhost:7443/src/pages/member/training/training.html), [Shield](https://localhost:7443/src/pages/member/shield/shield.html), [Garden](https://localhost:7443/src/pages/member/garden/garden.html), [Insights](https://localhost:7443/src/pages/member/insights/insights.html), [Explore](https://localhost:7443/src/pages/member/explore/explore.html) | Receives its own assignments, applications, bookings and attributed outcomes |
+| **Individual** | [Home](https://localhost:7443/), [Recovery Plan](https://localhost:7443/src/pages/member/recovery-plan/recovery-plan.html), [Activities](https://localhost:7443/src/pages/member/training/training.html), [Shield](https://localhost:7443/src/pages/member/shield/shield.html), [Garden](https://localhost:7443/garden), [Insights](https://localhost:7443/src/pages/member/insights/insights.html), [Explore](https://localhost:7443/src/pages/member/explore/explore.html) | Receives its own assignments, applications, bookings and attributed outcomes |
 | **Coach / Mentor** | [Dashboard, Programs, Groups, Assignments, Reviews, Group Garden, Reports](https://localhost:7443/workspaces.html#/mentor/dashboard) | Reviews scoped group work. The demo still offers independent Programs, which v4.1 retires; they are history-only in the approved database |
 | **Invited Student** | [Dashboard, My Tasks, My Group, Progress, Group Garden](https://localhost:7443/workspaces.html#/student/dashboard) | Joins a group through invitation; can later upgrade the same person identity to Individual |
 | **Institution Representative** | [Dashboard, Create new, Initiatives, Outdoor Activities, Applications, Bookings & waitlist, Team, Sessions, Forms, Reports](https://localhost:7443/workspaces.html#/organization/dashboard) | Publishes and runs Initiatives (online, hybrid or face-to-face) **and** Outdoor Activities (trips, hikes, camps), appoints staff, reviews participation and received Supervisor reports |
@@ -123,7 +123,7 @@ The partner operations above illustrate the browser-local workflows. Signed-in I
 | --- | --- | --- |
 | Public and access | [Home](https://localhost:7443/), [former story landing](https://localhost:7443/landing.html), [Pricing](https://localhost:7443/pricing.html), [Register](https://localhost:7443/register.html), [Login](https://localhost:7443/login.html), [Partner entry](https://localhost:7443/partners.html) | MVC Razor views under [`src/DeepSprout.Web/Views/`](src/DeepSprout.Web/Views/) |
 | Individual first run | [Onboarding](https://localhost:7443/onboarding.html), [Home](https://localhost:7443/) | Meet Azm → six questions → HeroReels story (watch or skip) → Home at Journey Level 1. |
-| Individual ongoing | [Recovery Plan](https://localhost:7443/recovery-plan.html), [Weekly Review](https://localhost:7443/weekly-review.html), [Activities](https://localhost:7443/training.html), [Shield](https://localhost:7443/shield.html), [Garden](https://localhost:7443/garden.html), [Insights](https://localhost:7443/insights.html), [Explore](https://localhost:7443/explore.html), [Community](https://localhost:7443/community.html), [Profile](https://localhost:7443/profile.html) | Historic `.html` URLs resolve through [the MVC route manifest](src/DeepSprout.Web/page-routes.json). |
+| Individual ongoing | [Recovery Plan](https://localhost:7443/recovery-plan.html), [Weekly Review](https://localhost:7443/weekly-review.html), [Activities](https://localhost:7443/training.html), [Shield](https://localhost:7443/shield.html), [Garden](https://localhost:7443/garden), [Insights](https://localhost:7443/insights.html), [Explore](https://localhost:7443/explore.html), [Community](https://localhost:7443/community.html), [Profile](https://localhost:7443/profile.html) | Historic `.html` URLs resolve through [the MVC route manifest](src/DeepSprout.Web/page-routes.json). |
 | Partner and administration | [Partner workspaces](https://localhost:7443/workspaces.html#/auth/login), [Community moderation](https://localhost:7443/admin.html#/community), [legacy Admin demo](https://localhost:7443/admin.html?legacy=1#/dashboard) | Hash routes include `#/mentor/dashboard`, `#/organization/initiatives`, `#/organization/bookings`, `#/supervisor/attendance`, and `#/admin/overview`. |
 
 The workspace [navigation source](src/DeepSprout.Web/wwwroot/src/workspaces/navigation.js) is the exact current menu inventory. The [current product guide](docs/current-product-guide.md) describes every destination and cycle.
@@ -141,7 +141,7 @@ The workspace [navigation source](src/DeepSprout.Web/wwwroot/src/workspaces/navi
 | Browser protection | Optional Chrome extension with local-origin pairing and restricted site coverage | Technically validated extension and authenticated, consent-aware sync |
 | Hosting | One ASP.NET Core MVC application run locally; validation database is separate | Hosted ASP.NET Core MVC application, database and optional extension distribution |
 
-DeepSprout is **one ASP.NET Core MVC solution**. The pages are Razor views in `src/DeepSprout.Web/Views`; their CSS, JavaScript, images and fonts live in `src/DeepSprout.Web/wwwroot`. Page URLs keep their historical `.html` form (for example `/training.html`), routed by `PagesController` from `page-routes.json`. There is no separate static HTML site.
+DeepSprout is **one ASP.NET Core MVC solution**. Razor views live in `src/DeepSprout.Web/Views`, and their CSS, JavaScript, images and fonts live in `src/DeepSprout.Web/wwwroot`. The `page-routes.json` manifest maps page URLs such as `/member/activities` and redirects bookmarks such as `/training.html`.
 
 ## Repository structure
 
@@ -178,12 +178,12 @@ DeepSprout is **one ASP.NET Core MVC solution**. The pages are Razor views in `s
 Open [`DeepSprout.sln`](DeepSprout.sln) in Visual Studio, set `DeepSprout.Web` as the startup project and press F5. From a terminal with .NET SDK 10:
 
 ```sh
-dotnet run --project src/DeepSprout.Web/DeepSprout.Web.csproj
+dotnet watch --project src/DeepSprout.Web/DeepSprout.Web.csproj --no-hot-reload
 ```
 
 Open `https://localhost:7443/`. Partner workspaces are at `/workspaces.html#/auth/login`. The demo stores records in the **browser origin**, so a different port or host starts with empty local data. Configure a V5 SQL Server connection in `ConnectionStrings__DeepSprout` and set `Jwt__Issuer`, `Jwt__Audience` and a random `Jwt__SigningKey` of at least 32 UTF-8 bytes outside source control. The host uses the configured database for live workflows and never applies migrations at startup. See the [authentication guide](docs/backend/authentication/README.md) for protected Data Protection keys and the [EF Core adoption guide](docs/architecture/database/efcore-v5-adoption.md) for disposable database setup.
 
-Razor views are compiled into the site DLL, while CSS and JavaScript are served live from `wwwroot`. After changing a `.cshtml` file, rebuild and restart; the site logs a warning at startup when a view is newer than the running build. Starting `bin/.../DeepSprout.Web.exe` directly runs as Production (`dotnet run` uses Development from `launchSettings.json`). Workspace stylesheets are listed once, in `wwwroot/src/workspaces/workspace-styles.css`.
+ASP.NET Core registers the page routes at startup. `dotnet watch --no-hot-reload` restarts the server when MVC code or `page-routes.json` changes so the routes stay in sync with links served from `wwwroot`. In Visual Studio, stop debugging and press F5 again after route changes. The launch profile sets the environment to Development. Workspace stylesheets are listed in `wwwroot/src/workspaces/workspace-styles.css`.
 
 Publish with `dotnet publish src/DeepSprout.Web/DeepSprout.Web.csproj -c Release`.
 

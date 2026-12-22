@@ -8,24 +8,24 @@
   <meta name="theme-color" content="#f8fcf9">
   <meta name="description" content="Block chosen websites for a set time, or set one shared usage reminder, with the DeepSprout Chrome extension.">
   <title>Digital Shield — DeepSprout</title>
-  <link rel="icon" type="image/svg+xml" href="../../../../assets/home-kit/icons/brand-sprout-logo.svg">
+  <link rel="icon" type="image/svg+xml" href="/assets/home-kit/icons/brand-sprout-logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../../../../src/styles/style.css">
-  <link rel="stylesheet" href="../../../../src/layouts/member-layout/member-layout.css">
-  <link rel="stylesheet" href="../../../../src/styles/page-hero.css?v=20261014-1">
-  <link rel="stylesheet" href="../../../../src/styles/individual-ui.css">
-  <link rel="stylesheet" href="shield.css?v=20261204-1">
+  <link rel="stylesheet" href="/src/styles/style.css">
+  <link rel="stylesheet" href="/src/layouts/member-layout/member-layout.css">
+  <link rel="stylesheet" href="/src/styles/page-hero.css?v=20261014-1">
+  <link rel="stylesheet" href="/src/styles/individual-ui.css">
+  <link rel="stylesheet" href="/src/pages/member/shield/shield.css?v=20261204-1">
   
-  <script src="../../../js/data/personal-access.js" defer></script>
-  <script src="../../../../src/js/data/account.js" defer></script>
-  <script src="../../../../src/layouts/member-layout/member-layout.js" defer></script>
-  <script src="../../../js/data/shield-bridge.js" defer></script>
-  <script src="../../../../src/js/ui/individual-ui.js" defer></script>
-  <script src="shield.js?v=20261204-1" defer></script>
+  <script src="/src/js/data/personal-access.js" defer></script>
+  <script src="/src/js/data/account.js" defer></script>
+  <script src="/src/layouts/member-layout/member-layout.js" defer></script>
+  <script src="/src/js/data/shield-bridge.js" defer></script>
+  <script src="/src/js/ui/individual-ui.js" defer></script>
+  <script src="/src/pages/member/shield/shield.js?v=20261204-1" defer></script>
 </head>
-<body data-page="shield" data-root="../../../../">
+<body data-page="shield" data-root="/">
   <div data-site-header></div>
   <main class="shield-page">
     <header class="ds-hero" aria-labelledby="shield-title">
@@ -108,7 +108,7 @@
           <p class="sh-fine" id="shield-get-note">For Chrome on a Windows, Mac, Linux or ChromeOS computer. Chrome on phones and phone apps can’t use extensions.@if (ShieldPackage.Available) {<span> Version @ShieldPackage.Version · ZIP · @(Math.Max(1, ShieldPackage.Zip.Length / 1024)) KB.</span>}</p>
         </div>
         <div class="sh-get-art" aria-hidden="true">
-          <div class="art-window"><div class="art-window-bar"><span class="art-dots"><i></i><i></i><i></i></span><span class="art-url">localhost:7443</span><span class="art-ext-icon"><img src="../../../../assets/home-kit/icons/brand-sprout-logo.svg" alt=""></span></div>
+          <div class="art-window"><div class="art-window-bar"><span class="art-dots"><i></i><i></i><i></i></span><span class="art-url">localhost:7443</span><span class="art-ext-icon"><img src="/assets/home-kit/icons/brand-sprout-logo.svg" alt=""></span></div>
             <div class="art-window-body"><span class="art-shield"><svg><use href="#sh-shield"/></svg></span><span class="art-line"></span><span class="art-line is-short"></span><span class="art-pill">Focus on · 25:00</span></div></div>
         </div>
       </div>
@@ -216,7 +216,7 @@
               <div class="art-browser">
                 <div class="art-browser-top"><span class="art-dots"><i></i><i></i><i></i></span><span class="art-tab">Digital Shield</span></div>
                 <div class="art-toolbar"><span class="art-omnibox-small">localhost:7443</span><span class="art-puzzle is-target"><svg><use href="#sh-puzzle"/></svg></span></div>
-                <div class="art-stage"><div class="art-menu"><p>Extensions</p><div class="art-menu-row"><img src="../../../../assets/home-kit/icons/brand-sprout-logo.svg" alt="">DeepSprout Digital Shield<svg><use href="#sh-pin"/></svg></div></div>
+                <div class="art-stage"><div class="art-menu"><p>Extensions</p><div class="art-menu-row"><img src="/assets/home-kit/icons/brand-sprout-logo.svg" alt="">DeepSprout Digital Shield<svg><use href="#sh-pin"/></svg></div></div>
                 <div class="art-popup"><p class="art-popup-title">Digital Shield</p><span class="art-popup-button">Create a 5-minute pairing code</span><span class="art-popup-code">3f9c…a71e<b>Copy</b></span></div></div>
               </div>
             </figure>
@@ -299,7 +299,7 @@
             <p class="sh-state-line" id="reminder-state" role="status">Connect to verify reminder state.</p>
           </div>
         </form>
-        <p class="sh-message" id="reminder-message" role="status" aria-live="polite"></p><a class="ds-link" href="../insights/insights.html#usage">See your website time in Insights <svg aria-hidden="true"><use href="#sh-arrow"/></svg></a>
+        <p class="sh-message" id="reminder-message" role="status" aria-live="polite"></p><a class="ds-link" href="/member/insights#usage">See your website time in Insights <svg aria-hidden="true"><use href="#sh-arrow"/></svg></a>
       </section>
     </div>
 

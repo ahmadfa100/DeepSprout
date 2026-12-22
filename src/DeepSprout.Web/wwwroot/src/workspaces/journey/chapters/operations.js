@@ -19,7 +19,7 @@ export default f => ({
         changed: 'One Assignment with activity version, instructions, required flag, start/due window and review method.',
         visible: 'Students in that group; the Coach’s queue; Supervisor Insights summaries; Representative reports.',
         rules: ['Coaches see and assign only to their assigned groups (D31).', 'One shared assignment engine for Initiative and Program contexts (§13.1).', 'A student cannot edit the Coach’s underlying assignment (§5.2).'],
-        where: ['mentor/assignments', 'student/tasks', 'training.html']
+        where: ['mentor/assignments', 'student/tasks', 'member/activities']
       },
       spec: ['§13.2', '§13.3', '§21.4 E', 'D31'], scenarios: ['C']
     },
@@ -37,7 +37,7 @@ export default f => ({
         changed: 'Assignment Assigned → In Progress → Submitted; a versioned Submission.',
         visible: 'The Coach’s Reviews queue; the student’s task history.',
         rules: ['Submission history is immutable; later attempts add versions (D32).', 'Overdue is derived from due time and status, not stored as a judgment (§13.3).'],
-        where: ['student/tasks', 'training.html', 'mentor/reviews']
+        where: ['student/tasks', 'member/activities', 'mentor/reviews']
       },
       spec: ['§13.3', 'D32'], scenarios: ['C']
     },
@@ -93,7 +93,7 @@ export default f => ({
         changed: 'One Personal practice-tree progress effect when eligible, and one Initiative-level Group Garden contribution.',
         visible: 'The student’s Personal Garden (full Individuals only) and the Initiative Group Garden for all its members and staff.',
         rules: ['Exactly four Personal trees, one per practice type; no fifth tree (D07, D08).', 'One Group Garden per Institution Initiative across all internal groups (D13).', 'A duplicate source ID is refused (§9.2).'],
-        where: ['garden.html', 'organization/group-garden', 'student/garden']
+        where: ['/garden', 'organization/group-garden', 'student/garden']
       },
       spec: ['§9.1', '§9.2', '§21.4 H', 'D07', 'D11', 'D13'], scenarios: ['C']
     },
@@ -113,7 +113,7 @@ export default f => ({
         changed: 'Session Registration Confirmed, in the selected mode.',
         visible: 'Participant’s My Registrations and the session roster.',
         rules: ['Session booking is a separate record from admission (D39).', 'Hybrid sessions can have separate capacity per mode (§11.2).'],
-        where: ['explore.html', 'organization/sessions']
+        where: ['member/explore', 'organization/sessions']
       },
       spec: ['§11.2', '§15.1', 'D39'], scenarios: ['B']
     },
@@ -157,7 +157,7 @@ export default f => ({
         visible: 'Participant’s sessions and Insights, owner roster, Supervisor Insights, Representative reports and the reward evaluator.',
         rules: ['QR identifies a specific booking and session, not the person’s login (§16.2).', 'QR is primary for in-person sessions only (D37).', 'A replay or duplicate scan is idempotent (ATT-11).', 'Check-in is not completion, learning or cognitive improvement (§23.2).'],
         fails: ['Invalid or reused code, wrong session, outside the window, or inactive appointment: refused with the reason.'],
-        where: ['supervisor/attendance', 'organization/attendance', 'insights.html']
+        where: ['supervisor/attendance', 'organization/attendance', 'member/insights']
       },
       simulated: 'The QR is rendered locally; signed, non-replayable QR codes are a future backend requirement.',
       spec: ['§16.2', '§17.1', '§23.2', '§25.1 ATT-11', 'D37'], scenarios: ['B', 'D']
@@ -199,7 +199,7 @@ export default f => ({
         changed: 'One bounded rabbit effect, referencing session, registration, Supervisor and method.',
         visible: 'The participant’s Personal Garden and its source history.',
         rules: ['Confirmed eligible session attendance → bounded rabbit (D09).', 'Registration, booking, clicking or an accepted excuse grants nothing (§9.1).', 'A correction keeps the original evidence and re-evaluates the reward transparently (§17.1).'],
-        where: ['garden.html', 'insights.html']
+        where: ['/garden', 'member/insights']
       },
       spec: ['§9.1', '§9.2', 'D09'], scenarios: ['B']
     },
@@ -277,7 +277,7 @@ export default f => ({
         changed: 'Completion record; My Initiatives shows Completed.',
         visible: 'Student history and Insights → Offline & Experiences; source-backed milestone in the Initiative Group Garden where applicable.',
         rules: ['Completion is never inferred from a check-in or an accepted excuse (§15.2).', 'Completion adds no Personal Garden object (D10).'],
-        where: ['explore.html', 'insights.html', 'organization/group-garden', 'organization/reports']
+        where: ['member/explore', 'member/insights', 'organization/group-garden', 'organization/reports']
       },
       spec: ['§9.1', '§15.2 stage 5', 'D10', 'D39'], scenarios: ['B']
     },

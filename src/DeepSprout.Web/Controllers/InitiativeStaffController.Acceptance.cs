@@ -15,7 +15,7 @@ namespace DeepSprout.Web.Controllers;
 public sealed partial class InitiativeStaffController
 {
     private const string WelcomeRoute = "~" + StaffInvitationMail.Path + "/{id:guid}";
-    private const string LoginPath = "/src/pages/auth/login/login.html";
+    private const string LoginPath = "/login";
     private const string WelcomeView = "~/Views/Auth/StaffInvitation.cshtml";
 
     public sealed record InvitationForm(string? Token, string? Name, string? Password, string? ConfirmPassword, bool AcceptTerms, string? Code);
@@ -141,7 +141,7 @@ public sealed partial class InitiativeStaffController
             Response.Cookies.Delete("DeepSproutEnrollment", ResumeCookie(id));
             var destination = outdoor ? $"supervisor/experiences?activity={target}" :
                 $"{(invite.Role == "Coach" ? "mentor" : "supervisor")}/dashboard?initiative={target}";
-            return LocalRedirect("/workspaces.html?partner=live#/" + destination);
+            return LocalRedirect("/workspaces?partner=live#/" + destination);
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 or 1205 })
         {

@@ -13,11 +13,11 @@ import { buildJourney } from './journey-data.js';
 
 const MODES = { overview: 'Overview', detailed: 'Detailed journey' };
 const PAGE_FILES = {
-  'index.html': 'Individual Home', 'explore.html': 'Individual Explore', 'garden.html': 'Personal Garden', 'training.html': 'Activities',
-  'insights.html': 'Insights', 'recovery-plan.html': 'Recovery Plan', 'weekly-review.html': 'Weekly Review',
-  'shield.html': 'Digital Shield', 'community.html': 'Community', 'profile.html': 'Profile', 'register.html': 'Register',
-  'login.html': 'Login', 'onboarding.html': 'Onboarding', 'join.html': 'Invitation', 'partners.html': 'Partner entry', 'pricing.html': 'Pricing',
-  'src/pages/member/onboarding/starting-point.html': 'Your Starting Point'
+  '': 'Individual Home', 'member/explore': 'Individual Explore', '/garden': 'Personal Garden', 'member/activities': 'Activities',
+  'member/insights': 'Insights', 'member/recovery-plan': 'Recovery Plan', 'member/weekly-review': 'Weekly Review',
+  'member/shield': 'Digital Shield', 'member/community': 'Community', 'member/profile': 'Profile', 'register': 'Register',
+  'login': 'Login', 'member/onboarding': 'Onboarding', 'join': 'Invitation', 'partners': 'Partner entry', 'pricing': 'Pricing',
+  'member/starting-point': 'Your Starting Point'
 };
 const NOTE_ICON = { event: '!', info: 'i', caution: '!', exception: '×' };
 const NOTE_LABEL = { event: 'Event', info: 'Information', caution: 'Rule', exception: 'Exception' };

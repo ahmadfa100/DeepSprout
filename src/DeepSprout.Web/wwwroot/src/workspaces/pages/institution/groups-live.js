@@ -7,17 +7,19 @@ const date = value => value ? u.date(value) : '';
 export const load = id => workspaceRequest(path(id));
 
 export function render(ctx, team, initiative, picker) {
-  const {groups,students,coaches,canManage} = team;
+  const {groups,students,coaches,canManage,completed} = team;
   const unplaced = students.filter(student=>!student.groupId);
+  const groupCoaches = new Set(groups.map(item=>item.coachName).filter(Boolean)).size;
   const studentsList = (items,current) => items.length ? `<ul class="iw-students">
     ${items.map(student=>`<li class="iw-student"${canManage ? ` draggable="true" data-drag-person="${esc(student.id)}"` : ''}>${u.avatar(student.name)}<span class="iw-student-text"><b>${esc(student.name)}</b></span>
       ${canManage && (current || groups.some(item=>item.status === 'Open')) ?
         u.button(current ? 'Move or remove' : 'Add to group','live-group-place',{id:student.id},'button quiet small') : ''}</li>`).join('')}</ul>` :
-    '<p class="iw-muted">No active students here.</p>';
+    `<p class="iw-muted">${completed ? 'No students recorded here.' : 'No active students here.'}</p>`;
   const create = canManage ? u.button('Create group','live-group-create',{},'button primary') : '';
   return head({eyebrow:'TEAM & GROUPS',title:'Students & Groups',lead:initiative.title,meta:picker,actions:create})
-    + stats([stat(students.length,'Accepted students'),stat(groups.length,'Groups'),stat(coaches.length,'Active Coaches'),stat(unplaced.length,'Need a group')])
-    + card('Accepted students without a group',`<div ${canManage ? 'data-drop-group="" data-live-group-drop' : ''}>${studentsList(unplaced,false)}</div>`)
+    + stats(completed ? [stat(students.length,'Students who completed'),stat(groups.length,'Groups'),stat(groupCoaches,'Coaches')] :
+      [stat(students.length,'Accepted students'),stat(groups.length,'Groups'),stat(coaches.length,'Active Coaches'),stat(unplaced.length,'Need a group')])
+    + (completed && !unplaced.length ? '' : card('Accepted students without a group',`<div ${canManage ? 'data-drop-group="" data-live-group-drop' : ''}>${studentsList(unplaced,false)}</div>`))
     + (groups.length ? `<div class="iw-board">${groups.map(item=>`<article class="iw-gcard iw-reveal" style="--h:${u.hueOf(item.id)}"
       ${canManage && item.status === 'Open' ? `data-drop-group="${esc(item.id)}" data-live-group-drop` : ''}>
       <header><span class="iw-gdot" aria-hidden="true"></span><div class="iw-gtitle"><h3>${esc(item.name)}</h3>
@@ -30,7 +32,7 @@ export function render(ctx, team, initiative, picker) {
           u.button(item.hasCoachAllocation ? 'Change Coach' : 'Assign Coach','live-group-coach',{id:item.id},'button quiet small') : ''}
         ${u.button('History','live-group-history',{id:item.id},'button quiet small')}</div>
       ${studentsList(students.filter(student=>student.groupId === item.id),true)}
-    </article>`).join('')}</div>` : emptyState('No groups yet.','Create a group before placing accepted students.'));
+    </article>`).join('')}</div>` : emptyState('No groups yet.','Create a group before placing accepted students.','','people'));
 }
 
 export async function drop({student:studentId,groupId},ctx,team,initiativeId) {

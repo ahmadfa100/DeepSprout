@@ -46,7 +46,7 @@ export default f => {
           changed: 'Experience → Published; a public version.',
           visible: 'Regular Individual Explore; Platform Admin oversight.',
           rules: ['Later changes to venue, time, price or eligibility create an attributed revision and notify booked people (§16.3).'],
-          where: ['provider/experiences', 'explore.html', 'admin/experiences']
+          where: ['provider/experiences', 'member/explore', 'admin/experiences']
         },
         spec: ['§16', '§21.3'], scenarios: ['D']
       },
@@ -65,7 +65,7 @@ export default f => {
           changed: 'Two Booking records → Confirmed; confirmed + held seats = capacity.',
           visible: 'Participants’ My Registrations; Provider’s Registrations and Overview.',
           rules: ['Confirmed plus active held seats must never exceed capacity (§16.1).', 'Booking requires the stated consent and form fields.'],
-          where: ['explore.html', 'provider/registrations']
+          where: ['member/explore', 'provider/registrations']
         },
         spec: ['§16.1', '§16.2'], scenarios: ['D']
       },
@@ -85,7 +85,7 @@ export default f => {
           changed: 'Queue entry Queued with rank.',
           visible: 'Participant’s My Registrations shows Waitlisted; Provider’s Waiting List shows rank.',
           rules: ['At full capacity an eligible participant may enter Queued without a confirmed seat (§16.1).'],
-          where: ['explore.html', 'provider/waitlist']
+          where: ['member/explore', 'provider/waitlist']
         },
         spec: ['§16.1', 'D27'], scenarios: ['D']
       },
@@ -127,7 +127,7 @@ export default f => {
           changed: 'Queue entry Queued → Offered; Offer record with deadline; seat held.',
           visible: 'Participant C sees the offer and its countdown; the Provider sees the held seat.',
           rules: [`Interim configurable default: ${window} offer expiry, visibly labeled, not a final commercial policy (§16.1).`, 'Validate identity, eligibility, resource state, booking cutoff, offer deadline and capacity at every transition.'],
-          where: ['provider/waitlist', 'explore.html', 'admin/system']
+          where: ['provider/waitlist', 'member/explore', 'admin/system']
         },
         simulated: 'The offer countdown uses a demo clock that can be advanced; it is not a production background service.',
         spec: ['§16.1', '§26 interim defaults', 'D27'], scenarios: ['D']
@@ -148,7 +148,7 @@ export default f => {
           changed: 'Offer → Accepted; Booking → Confirmed.',
           visible: 'Participant C’s My Registrations; Provider Registrations and Waiting List history.',
           rules: ['Repeated accept actions are idempotent or explicitly rejected (§16.1).', 'No expired acceptance and no overbooking (WAIT-14).'],
-          where: ['provider/waitlist', 'provider/registrations', 'explore.html']
+          where: ['provider/waitlist', 'provider/registrations', 'member/explore']
         },
         spec: ['§16.1', '§25.1 WAIT-14'], scenarios: ['D']
       },
@@ -252,7 +252,7 @@ export default f => {
           changed: 'Completion record with evidence; one bounded birdhouse effect when eligible.',
           visible: 'Participant’s history and Insights; Provider Evaluations and Reports; an Institution link receives only agreed data.',
           rules: ['Verified eligible camp completion → bounded birdhouse (D09).', 'No Provider camp or cohort Group Garden (D13).', 'Completion records participation (§16.2, D46).'],
-          where: ['provider/evaluations', 'provider/reports', 'garden.html', 'insights.html']
+          where: ['provider/evaluations', 'provider/reports', '/garden', 'member/insights']
         },
         spec: ['§9.1', '§16.2', '§21.4 I', 'D09', 'D13', 'D46'], scenarios: ['D']
       }

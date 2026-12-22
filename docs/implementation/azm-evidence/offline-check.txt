@@ -1,0 +1,15 @@
+PASS  status reports AI and audio offline — The local AI service is not running.
+PASS  chat says the AI is offline instead of failing — 2140ms I can't reach my local AI service right now, so I can't answer that. Everything else in DeepSprout still works.
+PASS  opening Azm still shows the next step and suggestions (no model needed) — ["weekly-review"]
+PASS  speech says voice is unavailable — 503 Azm's voice is unavailable right now.
+PASS  transcription says voice is unavailable — 503 Voice input is unavailable right now. You can type instead.
+PASS  /index.html works
+PASS  /src/pages/member/training/training.html works
+PASS  /src/pages/member/explore/explore.html works
+PASS  /api/recovery-plan works
+PASS  /api/offline-routines works
+PASS  /api/notifications?pageSize=5 works
+PASS  /api/azm/automations works
+PASS  confirmed actions still work without the AI (automation saved)
+
+All checks passed.

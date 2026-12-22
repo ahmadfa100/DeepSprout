@@ -415,8 +415,8 @@
       useSavedPreview();renderPreview();renderCommitments();show('preview');
     }
     else if(journal.serverAuthenticated()){
-      if(!server) location.replace('onboarding.html?step=setup');
-      else location.replace('../recovery-plan/recovery-plan.html');
+      if(!server) location.replace('/member/onboarding?step=setup');
+      else location.replace('/member/recovery-plan');
     } else {
       renderPreview();renderCommitments();show('preview');
     }

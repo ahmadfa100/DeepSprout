@@ -2,7 +2,7 @@
 @{
   Layout = "~/Views/Auth/_GoogleLayout.cshtml";
   var step = ViewData["GoogleStep"] as string;
-  var login = "/src/pages/auth/login/login.html?returnUrl=" + Uri.EscapeDataString(ViewData["GoogleReturnUrl"] as string ?? "");
+  var login = "/login?returnUrl=" + Uri.EscapeDataString(ViewData["GoogleReturnUrl"] as string ?? "");
   ViewData["Title"] = step switch
   {
     "connect" => "Connect Google to your account",

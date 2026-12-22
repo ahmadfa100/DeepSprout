@@ -201,7 +201,7 @@ async function main() {
     const s = await read(); const sub = s.submissions.find(x => x.id === subId);
     assert.equal(sub.status, 'Approved'); assert.equal(sub.history.length, 3);
     await as('p-ahmad'); await member('garden/garden.html'); await page.waitForTimeout(800);
-    assert.match(await text('#garden-next'), /Reasoning & Digital Judgment Sprout \(2\)/, 'one journal practice + one Coach-approved task');
+    assert.match(await text('#garden-next .garden-kind[data-kind="digital-judgment"]'), /1 plant · 2 activities/, 'one journal practice + one Coach-approved task');
   });
   await step('D3', 'Supervisor Insights and Representative Reports reflect the approved task', async () => {
     await as('p-hala'); await ws(`supervisor/reports?initiative=${initiativeId}`); assert.match(await text('main h1'), /Coach reports/);

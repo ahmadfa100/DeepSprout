@@ -329,16 +329,16 @@
     const path = suffix => `${root}${suffix}`;
 
     if (!state.onboarding.bimoSeen) {
-      return { label: 'Start your journey', href: path('src/pages/member/onboarding/onboarding.html'), why: 'Start your first run' };
+      return { label: 'Start your journey', href: path('member/onboarding'), why: 'Start your first run' };
     }
     if (!state.onboarding.setupDone) {
-      return { label: 'Finish your setup', href: path('src/pages/member/onboarding/onboarding.html'), why: 'A few quick questions left' };
+      return { label: 'Finish your setup', href: path('member/onboarding'), why: 'A few quick questions left' };
     }
     if (!state.onboarding.planActivated) {
-      return { label: 'Review my Week 1 plan', href: path('src/pages/member/onboarding/starting-point.html'), why: 'Journey Level 1 · your proposal is ready' };
+      return { label: 'Review my Week 1 plan', href: path('member/starting-point'), why: 'Journey Level 1 · your proposal is ready' };
     }
     if (reviewDue()) {
-      return { label: 'Review your week', href: path('src/pages/member/weekly-review/weekly-review.html'), why: `Week ${cycleWeek()} is wrapping up` };
+      return { label: 'Review your week', href: path('member/weekly-review'), why: `Week ${cycleWeek()} is wrapping up` };
     }
     const routineLeft = state.routine.filter(item => routineScheduledToday(item) && !routineDoneToday(item));
 
@@ -348,17 +348,17 @@
     if (todaysEntry?.kind === 'practice' && !activityOn(new Date()).length) {
       return {
         label: "Continue today's activity",
-        href: path('src/pages/member/training/training.html#training-types'),
+        href: path('member/activities#training-types'),
         why: `${todaysEntry.title} is scheduled`
       };
     }
     if (routineLeft.length) {
-      return { label: 'Log your offline routine', href: path('src/pages/member/training/training.html#offline-routine'), why: routineLeft[0].title };
+      return { label: 'Log your offline routine', href: path('member/activities#offline-routine'), why: routineLeft[0].title };
     }
     if (todaysEntry?.kind === 'rest') {
-      return { label: 'Explore activities', href: path('src/pages/member/training/training.html#training-types'), why: 'Nothing is scheduled today — that is by design' };
+      return { label: 'Explore activities', href: path('member/activities#training-types'), why: 'Nothing is scheduled today — that is by design' };
     }
-    return { label: 'Explore activities', href: path('src/pages/member/training/training.html#training-types'), why: "Today's commitments are done" };
+    return { label: 'Explore activities', href: path('member/activities#training-types'), why: "Today's commitments are done" };
   };
 
   /* ----------------------------------------------------------------- stats */
@@ -417,7 +417,7 @@
   /** Where a returning user should land when resuming the first run. */
   const onboardingResume = (root = '') => {
     const state = read();
-    if (state.onboarding.planActivated) return `${root}index.html`;
+    if (state.onboarding.planActivated) return `${root}`;
     return nextAction(root).href;
   };
 

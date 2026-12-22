@@ -5,14 +5,14 @@
   const icon = (path, alt = '') => `<img src="${asset(path)}" alt="${alt}">`;
   const brandLogo = `<img src="${root}assets/brand/logo.png" alt="">`;
   const items = [
-    ['recovery', 'Roadmap', 'src/pages/member/recovery-plan/recovery-plan.html', 'route.svg'],
-    ['training', 'Activities', 'src/pages/member/training/training.html', 'activities.svg'],
-    ['shield', 'Digital Shield', 'src/pages/member/shield/shield.html', 'shield-plus.svg'],
-    ['garden', 'Garden', 'src/pages/member/garden/garden.html', 'sprout.svg'],
-    ['insights', 'Insights', 'src/pages/member/insights/insights.html', 'insights.svg'],
-    ['explore', 'Explore', 'src/pages/member/explore/explore.html', 'plant.svg'],
-    ['community', 'Community', 'src/pages/member/community/community.html', 'community.svg'],
-    ['pricing', 'Pricing', 'pricing.html', 'calendar.svg']
+    ['recovery', 'Roadmap', 'member/recovery-plan', 'route.svg'],
+    ['training', 'Activities', 'member/activities', 'activities.svg'],
+    ['shield', 'Digital Shield', 'member/shield', 'shield-plus.svg'],
+    ['garden', 'Garden', 'garden', 'sprout.svg'],
+    ['insights', 'Insights', 'member/insights', 'insights.svg'],
+    ['explore', 'Explore', 'member/explore', 'plant.svg'],
+    ['community', 'Community', 'member/community', 'community.svg'],
+    ['pricing', 'Premium', 'pricing', 'calendar.svg']
   ];
   const links = items.map(([key, label, path, glyph]) =>
     `<a href="${root}${path}"${page === key ? ' aria-current="page"' : ''}>${icon(`icons/${glyph}`)}<span>${label}</span></a>`).join('');
@@ -32,24 +32,32 @@
     document.head.append(script);
   }
 
+  // Contextual upgrade note; it only appears when the server refuses an action because of the plan.
+  if (!document.querySelector('script[data-plan-limit]')) {
+    const script = document.createElement('script');
+    script.src = `${root}src/shared/plan-limit.js`;
+    script.dataset.planLimit = '';
+    document.head.append(script);
+  }
+
   const headerMount = document.querySelector('[data-site-header]');
   if (headerMount) headerMount.outerHTML = `<header class="member-header" id="top">
     <div class="member-header-inner">
-      <a class="member-brand" href="${root}index.html" aria-label="DeepSprout home">${brandLogo}<strong>DeepSprout</strong></a>
+      <a class="member-brand" href="${root}" aria-label="DeepSprout home">${brandLogo}<strong>DeepSprout</strong></a>
       <nav class="member-nav" id="member-nav" aria-label="Member navigation">${links}</nav>
       <div class="member-header-actions">
         <div class="member-notifications"><button class="member-icon-button" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="member-notification-panel">${icon('icons/bell.svg')}<span class="member-alert-dot" hidden></span></button><div class="member-popover" id="member-notification-panel" hidden>${notice}</div></div>
         <details class="member-account"><summary aria-label="Account menu"><span class="member-avatar" aria-hidden="true">?</span><span>Account</span>${icon('icons/chevron-down.svg')}</summary><div class="member-account-menu">
           <p class="member-session-state" role="status">Checking your session…</p>
           <div class="member-signed-in-links" hidden>
-            <a href="${root}src/pages/member/profile/profile.html">Profile &amp; settings</a>
+            <a href="${root}member/profile">Profile &amp; settings</a>
             <a href="${root}billing/subscription">My subscription</a>
-            <a class="member-review-link" href="${root}src/pages/member/recovery-plan/recovery-plan.html#adjust">Weekly Review &amp; Plan Adjustments</a>
-            <a href="${root}src/pages/member/explore/explore.html#my-registrations">My registrations</a>
-            <a href="${root}src/pages/member/explore/explore.html#my-bookings">My Bookings</a>
-            <a href="${root}src/pages/member/onboarding/onboarding.html">Replay first run</a>
+            <a class="member-review-link" href="${root}member/recovery-plan#adjust">Weekly Review &amp; Plan Adjustments</a>
+            <a href="${root}member/explore#my-registrations">My registrations</a>
+            <a href="${root}member/explore#my-bookings">My Bookings</a>
+            <a href="${root}member/onboarding">Replay first run</a>
           </div>
-          <a href="/src/pages/auth/login/login.html" data-member-login hidden>Log in</a>
+          <a href="/login" data-member-login hidden>Log in</a>
         </div></details>
         <button class="member-menu-toggle" type="button" aria-label="Open navigation" aria-controls="member-nav" aria-expanded="false">${icon('icons/menu.svg')}</button>
       </div>
@@ -134,12 +142,12 @@
       </svg>
       <div class="member-footer-grid">
         <div class="member-footer-brand">
-          <a class="member-footer-logo" href="${root}index.html">${brandLogo}<strong>DeepSprout</strong></a>
+          <a class="member-footer-logo" href="${root}">${brandLogo}<strong>DeepSprout</strong></a>
           <p>Helping you reduce distraction, build better habits, and make room for what you care about.</p>
         </div>
-        <nav aria-label="Your plan"><h2>Your plan</h2>${footerLink('src/pages/member/recovery-plan/recovery-plan.html', 'Roadmap')}${footerLink('src/pages/member/training/training.html', 'Activities')}${footerLink('src/pages/member/shield/shield.html', 'Digital Shield')}${footerLink('src/pages/member/insights/insights.html', 'Insights')}</nav>
-        <nav aria-label="Beyond the screen"><h2>Beyond the screen</h2>${footerLink('src/pages/member/garden/garden.html', 'Garden')}${footerLink('src/pages/member/explore/explore.html', 'Explore')}${footerLink('src/pages/member/community/community.html', 'Community')}${footerLink('src/pages/member/weekly-review/weekly-review.html', 'Weekly review')}</nav>
-        <nav aria-label="DeepSprout"><h2>DeepSprout</h2>${footerLink('src/pages/public/landing/home.html#discover', 'Features')}${footerLink('hero-reels-lab.html', 'How it works')}${footerLink('pricing.html', 'Plans &amp; pricing')}${footerLink('src/pages/member/profile/profile.html', 'Profile &amp; settings')}</nav>
+        <nav aria-label="Your plan"><h2>Your plan</h2>${footerLink('member/recovery-plan', 'Roadmap')}${footerLink('member/activities', 'Activities')}${footerLink('member/shield', 'Digital Shield')}${footerLink('member/insights', 'Insights')}</nav>
+        <nav aria-label="Beyond the screen"><h2>Beyond the screen</h2>${footerLink('garden', 'Garden')}${footerLink('member/explore', 'Explore')}${footerLink('member/community', 'Community')}${footerLink('member/weekly-review', 'Weekly review')}</nav>
+        <nav aria-label="DeepSprout"><h2>DeepSprout</h2>${footerLink('landing#discover', 'Features')}${footerLink('hero-reels', 'How it works')}${footerLink('pricing', 'Premium')}${footerLink('member/profile', 'Profile &amp; settings')}</nav>
       </div>
       <div class="member-footer-bottom">
         <span>© 2026 DeepSprout. Created by <a class="member-founder" href="https://ahmad-personal-website.netlify.app/" target="_blank" rel="noopener noreferrer">Ahmad<span class="visually-hidden"> (opens in a new tab)</span> ${icon('icons/external-link.svg')}</a></span>
@@ -187,65 +195,14 @@
   document.addEventListener('click', event => {
     if (!event.target.closest('.member-notifications') && noticePanel) { noticePanel.hidden = true; noticeButton?.setAttribute('aria-expanded', 'false'); }
   });
-  // The original Azm art opens a local guided chat preview. Replies are
-  // intentionally preset until a real assistant service is available.
-  const mountAzmChat = () => {
-    const shell = document.createElement('aside');
-    shell.className = 'azm-chat';
-    shell.setAttribute('aria-label', 'Azm chat');
-    shell.innerHTML = `<section class="azm-chat-panel" id="azm-chat-panel" aria-label="Chat with Azm" hidden>
-        <header class="azm-chat-heading"><span class="azm-chat-avatar" aria-hidden="true"><img src="${root}assets/hero-v2/bimo-awake.png" alt=""></span><span><strong>Chat with Azm</strong><small>Guided chat preview</small></span><button class="azm-chat-close" type="button" aria-label="Close Azm chat">×</button></header>
-        <div class="azm-chat-messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
-        <div class="azm-chat-suggestions" aria-label="Suggested questions"><button type="button">Help me focus</button><button type="button">What can I do offline?</button><button type="button">Where do I start?</button></div>
-        <form class="azm-chat-form"><label class="azm-chat-label" for="azm-chat-input">Message Azm</label><div class="azm-chat-compose"><textarea id="azm-chat-input" rows="1" maxlength="800" placeholder="Ask Azm something…"></textarea><button type="submit" aria-label="Send message">↑</button></div></form>
-        <p class="azm-chat-disclosure">Preview replies are preset. Messages are not sent or saved.</p>
-      </section>
-      <button class="azm-chat-launcher" type="button" aria-label="Chat with Azm" aria-controls="azm-chat-panel" aria-expanded="false"><span class="azm-chat-avatar" aria-hidden="true"><img src="${root}assets/hero-v2/bimo-awake.png" alt=""></span><span class="azm-chat-launcher-label">Ask Azm</span></button>`;
-    document.body.append(shell);
-    const launcher = shell.querySelector('.azm-chat-launcher');
-    const panel = shell.querySelector('.azm-chat-panel');
-    const input = shell.querySelector('#azm-chat-input');
-    const messages = shell.querySelector('.azm-chat-messages');
-    const suggestions = shell.querySelector('.azm-chat-suggestions');
-    const addMessage = (who, message) => {
-      const line = document.createElement('p');
-      line.className = `azm-chat-message azm-chat-message-${who}`;
-      line.textContent = message;
-      messages.append(line);
-      messages.scrollTop = messages.scrollHeight;
-    };
-    const replyTo = message => {
-      if (/focus|concentrat|distract|scroll|study|work/i.test(message)) return 'Let’s make the next step small. Put your phone aside, choose one task, and try a short Depth Practice in Activities.';
-      if (/offline|outside|walk|activity|idea|bored/i.test(message)) return 'An easy offline start: take a five-minute walk and notice three things around you. Explore has more activities when you’re ready.';
-      if (/start|begin|plan|roadmap|next/i.test(message)) return 'Start with one action you can do today. Your Roadmap shows your plan, and Activities has short practices you can try right away.';
-      if (/garden|grow|plant/i.test(message)) return 'Your Garden reflects eligible participation recorded in DeepSprout. Open Garden to see its current state and the evidence behind it.';
-      if (/hi|hello|hey/i.test(message)) return 'Hi! I’m Azm. You can ask me about focus, offline ideas, your Roadmap, or where to begin.';
-      return 'I can help you find a place to start. Try asking about focus, an offline idea, your Roadmap, or the Garden.';
-    };
-    const send = message => {
-      const text = message.trim();
-      if (!text) return;
-      addMessage('you', text);
-      addMessage('azm', replyTo(text));
-      suggestions.hidden = true;
-      input.value = '';
-      input.focus();
-    };
-    const setOpen = open => {
-      panel.hidden = !open;
-      launcher.setAttribute('aria-expanded', String(open));
-      if (open) input.focus();
-      else launcher.focus();
-    };
-    addMessage('azm', 'Hi, I’m Azm. What would you like a little help with today?');
-    launcher.addEventListener('click', () => setOpen(panel.hidden));
-    shell.querySelector('.azm-chat-close').addEventListener('click', () => setOpen(false));
-    shell.querySelector('.azm-chat-form').addEventListener('submit', event => { event.preventDefault(); send(input.value); });
-    input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(input.value); } });
-    suggestions.querySelectorAll('button').forEach(button => button.addEventListener('click', () => send(button.textContent)));
-    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !panel.hidden) setOpen(false); });
-  };
-  if (page !== 'pricing') mountAzmChat();
+  // Azm, the local AI guide, lives in this header (src/shared/azm). It talks to /api/azm on this server.
+  if ((page !== 'pricing' || document.body.dataset.premiumAzm === 'true') && !document.querySelector('script[data-azm]')) {
+    const azmStyle = document.createElement('link');
+    azmStyle.rel = 'stylesheet'; azmStyle.href = `${root}src/shared/azm/azm.css`;
+    const azmScript = document.createElement('script');
+    azmScript.src = `${root}src/shared/azm/azm.js`; azmScript.dataset.azm = '';
+    document.head.append(azmStyle, azmScript);
+  }
   // The local journal supplies the preview name and review link.
   const showAccountName = Account => Account.load().then(account => {
     const name = account.profile().name?.trim() || 'Your account';
@@ -294,8 +251,8 @@
     const menuLink = document.querySelector('.member-review-link');
     const panel = document.querySelector('#member-notification-panel');
     if (!menuLink || !panel) return;
-    const reviewPath = `${root}src/pages/member/weekly-review/weekly-review.html`;
-    const adjustPath = `${root}src/pages/member/recovery-plan/recovery-plan.html#adjust`;
+    const reviewPath = `${root}member/weekly-review`;
+    const adjustPath = `${root}member/recovery-plan#adjust`;
     const state = account.recovery();
     const active = !!account.plan() && state && ['Active', 'Maintenance', 'Cycle Review Due'].includes(state.status);
     let due = false, reviewHref = reviewPath;
@@ -368,7 +325,7 @@
     }
   };
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-  const linkFor = href => (href ? (/^(https?:|#)/.test(href) ? href : `${root}${href}`) : '');
+  const linkFor = href => (href ? (/^(https?:|#|\/)/.test(href) ? href : `${root}${href}`) : '');
   function paintIdentity(repo) {
     const me = serverAccount || (noticeMode === 'demo' && repo?.me());
     const menu = document.querySelector('.member-account-menu');
@@ -379,7 +336,7 @@
     block.className = 'member-identity';
     const name = me.displayName || me.name;
     block.innerHTML = `<p class="member-identity-who"><small>${serverAccount ? 'Signed in as' : 'Demo preview'}</small><strong>${escapeHtml(name)}</strong><span>${escapeHtml(me.email)}</span></p>
-      <a href="${root}src/pages/member/explore/explore.html#my-initiatives">My Initiatives</a><a href="${root}src/pages/member/training/training.html#assigned">Assigned tasks</a>`;
+      <a href="${root}member/explore#my-initiatives">My Initiatives</a><a href="${root}member/activities#assigned">Assigned tasks</a>`;
     menu.prepend(block);
   }
   const paintNotices = repo => {
@@ -435,7 +392,7 @@
       actions.prepend(link);
       link.addEventListener('click', openPortal(repo, link));
     }
-    link.href = `${root}workspaces.html#/student/dashboard`;
+    link.href = `${root}workspaces#/student/dashboard`;
     link.dataset.title = entry.initiative.title;
     link.dataset.org = entry.initiative.organizer || entry.group?.name || '';
     link.setAttribute('aria-label', `Open my initiative dashboard: ${entry.initiative.title}`);

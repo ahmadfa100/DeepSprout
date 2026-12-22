@@ -7,6 +7,7 @@
  * Motion is transform/opacity only and is skipped under reduced motion.
  */
 import {esc, icon, href, kpiIcon} from './ui.js';
+import {emptyIllustration} from '../shared/empty-illustration.js';
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fmt = n => Number.isFinite(Number(n)) ? Number(n).toLocaleString('en-GB') : String(n ?? '—');
@@ -27,7 +28,10 @@ export function banner(tone, title, text = '', actions = '') {
   return `<div class="ds-banner is-${esc(tone)}" role="${tone === 'critical' ? 'alert' : 'status'}">${icon(glyph)}<div><strong>${esc(title)}</strong>${text ? `<p>${text}</p>` : ''}</div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>`;
 }
 export function empty(title, text, action = '', {art = true} = {}) {
-  return `<div class="ds-empty iw-reveal">${art ? '<img src="assets/onboarding/bimo-calm.png" alt="" width="88" height="110">' : `<span class="ds-empty-mark">${icon('leaf')}</span>`}<h2>${esc(title)}</h2><p>${esc(text)}</p>${action ? `<div class="actions">${action}</div>` : ''}</div>`;
+  const visual = typeof art === 'string' ? emptyIllustration(art, {lazy: false}) :
+    art ? '<img src="assets/onboarding/bimo-calm.png" alt="" width="88" height="110">' :
+    `<span class="ds-empty-mark" aria-hidden="true">${icon('leaf')}</span>`;
+  return `<div class="ds-empty iw-reveal">${visual}<h2>${esc(title)}</h2><p>${esc(text)}</p>${action ? `<div class="actions">${action}</div>` : ''}</div>`;
 }
 /** Status chip with a shape cue so state is never colour alone. */
 const TONE = {

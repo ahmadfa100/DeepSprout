@@ -874,6 +874,7 @@ A task a coach gives to a group, with its current text and due date.
 | RevisionNo | int |  | 1 | Incremented when the coach edits or reschedules. |
 | SubmissionOptionsJson | nvarchar(max) | Y |  | Accepted methods, resources and physical delivery instructions. Null preserves written response. |
 | HistoryJson | nvarchar(max) | Y |  | Earlier versions: title, instructions, due date, reason, time. Recipients keep the version they were assigned. · JSON: [{"revisionNo":1,"title":"…","instructions":"…","dueAtUtc":"…","reason":"…","changedAtUtc":"…"}] |
+| AssessmentJson | nvarchar(max) | Y |  | Learning objectives, required deliverables, rubric criteria with points, maximum grade and Coach resource files. Null means an ungraded task. · JSON: {"objectives":["…"],"deliverables":["…"],"maxGrade":100,"criteria":[{"id":"…","title":"…","points":40}],"resources":[{"id":"…","name":"brief.pdf","hash":"…"}]} |
 
 **Unique:** `(PublicId)`
 
@@ -951,6 +952,8 @@ A coach's decision on a submission (Approved / NeedsRevision / Rejected) with fe
 | DecidedAtUtc | datetime2(3) |  |  |  |
 | CreatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() |  |
 | PrivateNote | nvarchar(max) | Y |  | from v4 ReviewPrivateNote |
+| Score | decimal(6,2) | Y |  | Numeric grade out of the assignment maximum grade. Null for ungraded tasks. |
+| RubricScoresJson | nvarchar(max) | Y |  | Points awarded per rubric criterion with an optional comment each. · JSON: [{"id":"…","points":32,"comment":"…"}] |
 
 **Unique:** `(SupersedesId)` WHERE SupersedesId IS NOT NULL · `(AttemptId)` WHERE SupersedesId IS NULL
 
@@ -1727,11 +1730,42 @@ Emails waiting to be sent reliably (OTP, invitations, removal notices).
 
 ---
 
+### `ops.PushSubscription`
+
+One browser on one device where a person allowed DeepSprout Web Push notifications. Payloads are generic and end-to-end encrypted; the notification itself stays in ops.Notification.
+
+*متصفح على جهاز سمح فيه الشخص بإشعارات DeepSprout الفورية.*
+
+| Column | Type | Null | Default | Note |
+|---|---|:-:|---|---|
+| Id (PK) | bigint |  | IDENTITY(1,1) |  |
+| PublicId | uniqueidentifier |  | NEWSEQUENTIALID() | Identifies the device in the person settings list. The internal Id is never sent to the browser. |
+| PersonId | bigint |  |  | Signed-in person who allowed notifications on this browser. Resolved on the server, never sent by the browser. · FK → iam.Person |
+| Endpoint | varchar(800) |  |  | Push service URL of this browser profile (https, allow-listed push service host). A secret capability: never logged or shown. |
+| P256dh | varchar(120) |  |  | Browser public key (base64url) used to encrypt each payload end to end. |
+| Auth | varchar(40) |  |  | Browser authentication secret (base64url) used to encrypt each payload. |
+| DeviceLabel | nvarchar(60) |  |  | Short label derived on the server from the browser, for example "Chrome on Windows". Not the full user agent. |
+| LastNotificationId | bigint |  | 0 | Highest ops.Notification Id already handled for this device. Claimed with a conditional update before sending, so a notification is pushed at most once per device, across restarts and concurrent workers. |
+| FailureCount | int |  | 0 | Consecutive temporary delivery failures. Reset by a successful delivery; delivery waits longer after each failure. |
+| LastSuccessAtUtc | datetime2(3) | Y |  | Last time the push service accepted a message for this device. |
+| LastFailureAtUtc | datetime2(3) | Y |  | Last temporary failure (429 or 5xx from the push service, or a network error). |
+| RevokedAtUtc | datetime2(3) | Y |  | When this device stopped receiving notifications. Null = active. |
+| RevokeReason | nvarchar(16) | Y |  | Unsubscribed (person or browser), SignedOut, Expired (push service answered 404/410), Failed (too many temporary failures), Replaced (another person subscribed this browser). · Values: Unsubscribed, SignedOut, Expired, Failed, Replaced |
+| CreatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() |  |
+
+**Unique:** `(PublicId)` · `(Endpoint)`
+
+**CHECK:** `CK_PushSubscription_Revoked`: (RevokedAtUtc IS NULL AND RevokeReason IS NULL) OR (RevokedAtUtc IS NOT NULL AND RevokeReason IS NOT NULL) · `CK_PushSubscription_FailureCount`: FailureCount >= 0
+
+**Used by:** Azm settings → notifications on this device; delivery of in-app notifications when no DeepSprout tab is open; device list and revoke.
+
+---
+
 ## Schema `files`
 
 ### `files.SecureFile`
 
-Every uploaded private file (verification proofs, excuses, incident files, submissions, post images).
+Every uploaded private file (verification proofs, excuses, incident files, submissions, Coach assignment resources, post images).
 
 *كل الملفات المرفوعة الخاصة.*
 
@@ -1740,7 +1774,7 @@ Every uploaded private file (verification proofs, excuses, incident files, submi
 | Id (PK) | bigint |  | IDENTITY(1,1) |  |
 | PublicId | uniqueidentifier |  | NEWSEQUENTIALID() |  |
 | OwnerPersonId | bigint | Y |  | FK → iam.Person |
-| Purpose | nvarchar(32) |  |  | Values: VerificationEvidence, ExcuseAttachment, SubmissionAttachment, FormAnswer, IncidentAttachment, PostImage |
+| Purpose | nvarchar(32) |  |  | Values: VerificationEvidence, ExcuseAttachment, SubmissionAttachment, AssignmentResource, FormAnswer, IncidentAttachment, PostImage |
 | ObjectKey | nvarchar(300) |  |  |  |
 | MimeType | nvarchar(120) |  |  |  |
 | Bytes | bigint |  |  |  |
@@ -1758,22 +1792,25 @@ Every uploaded private file (verification proofs, excuses, incident files, submi
 
 ### `billing.Subscription`
 
-One DeepSprout Plus subscription of one person in Stripe Sandbox and its lifecycle. Ended subscriptions stay as history; a person has at most one live subscription.
+One paid subscription and its lifecycle: DeepSprout Plus of one person, or Organization Growth of one organization, paid through Stripe Sandbox or JoPACC/CliQ Sandbox. Ended subscriptions stay as history; a person has at most one live personal subscription and an organization at most one live organization subscription.
 
-*اشتراك DeepSprout Plus لشخص واحد في بيئة Stripe التجريبية ودورة حياته.*
+*اشتراك مدفوع واحد ودورة حياته: DeepSprout Plus لشخص أو Growth لمؤسسة، عبر Stripe أو JoPACC التجريبيين.*
 
 | Column | Type | Null | Default | Note |
 |---|---|:-:|---|---|
 | Id (PK) | bigint |  | IDENTITY(1,1) |  |
-| PersonId | bigint |  |  | The signed-in person who started Checkout. Resolved on the server, never sent by the browser. · FK → iam.Person |
-| PlanInterval | nvarchar(12) |  |  | DeepSprout Plus plan: Monthly or Annual. · Values: Monthly, Annual |
-| Status | nvarchar(16) |  | 'Pending' | Pending = Checkout started. Later values follow the Stripe subscription status (incomplete, active, past_due, unpaid, paused, canceled, incomplete_expired). Expired also covers a Checkout that ended without paying. · Values: Pending, Incomplete, Active, PastDue, Unpaid, Paused, Cancelled, Expired |
-| StripeCustomerId | varchar(255) |  |  | Stripe Customer (cus_...) that DeepSprout created for this person. |
+| PersonId | bigint |  |  | The signed-in person who started Checkout (for an organization plan: the Institution Representative who paid). Resolved on the server, never sent by the browser. · FK → iam.Person |
+| OrganizationId | bigint | Y |  | Set only for an Organization Growth subscription. Null for a personal Plus subscription. · FK → org.Organization |
+| PlanCode | nvarchar(24) |  | 'PersonalPlus' | Paid plan: PersonalPlus or OrganizationGrowth. Free and Starter have no row. |
+| PlanInterval | nvarchar(12) |  |  | Billing interval of the paid plan: Monthly or Annual. · Values: Monthly, Annual |
+| Provider | nvarchar(12) |  | 'Stripe' | Stripe (automatic renewal) or JoPACC (CliQ, manual renewal: each period is a separate verified payment). |
+| Status | nvarchar(16) |  | 'Pending' | Pending = Checkout or a JoPACC payment started. Stripe rows follow the Stripe subscription status (incomplete, active, past_due, unpaid, paused, canceled, incomplete_expired). Expired also covers a Checkout or JoPACC payment that ended without a verified payment, and a JoPACC period that ran out. · Values: Pending, Incomplete, Active, PastDue, Unpaid, Paused, Cancelled, Expired |
+| StripeCustomerId | varchar(255) | Y |  | Stripe Customer (cus_...) that DeepSprout created for this person or organization. Null for JoPACC. |
 | StripeCheckoutSessionId | varchar(255) | Y |  | Stripe Checkout Session (cs_...) that started this subscription. |
 | StripeSubscriptionId | varchar(255) | Y |  | Stripe Subscription (sub_...). Set only from a signed webhook after Stripe confirms it. |
-| StripePriceId | varchar(255) |  |  | Configured Stripe Price (price_...) chosen by the server from the plan. |
-| Currency | char(3) |  | 'USD' | ISO currency of the price. · Values: USD |
-| UnitAmountMinor | int |  |  | Price per billing interval in cents (399 monthly, 2999 annual). Integer, never floating point. |
+| StripePriceId | varchar(255) | Y |  | Configured Stripe Price (price_...) chosen by the server from the plan. Null for JoPACC. |
+| Currency | char(3) |  | 'USD' | ISO currency of the price: USD for Stripe, JOD for JoPACC. · Values: USD, JOD |
+| UnitAmountMinor | int |  |  | Price per billing interval in the minor unit of the currency: cents for USD (399), fils for JOD (2829 = 2.829 JOD). Integer, never floating point. |
 | CurrentPeriodStartUtc | datetime2(3) | Y |  | Start of the paid period reported by Stripe. |
 | CurrentPeriodEndUtc | datetime2(3) | Y |  | Renewal date, or the last day of access when cancellation is scheduled. |
 | CancelAtPeriodEnd | bit |  | 0 | True when the person scheduled cancellation at the end of the period. |
@@ -1783,43 +1820,51 @@ One DeepSprout Plus subscription of one person in Stripe Sandbox and its lifecyc
 | CreatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() |  |
 | UpdatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() | Last time a webhook or the person changed this row. |
 
-**Unique:** `(StripeSubscriptionId)` WHERE StripeSubscriptionId IS NOT NULL · `(StripeCheckoutSessionId)` WHERE StripeCheckoutSessionId IS NOT NULL · `(PersonId)` WHERE Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused')
+**Unique:** `(StripeSubscriptionId)` WHERE StripeSubscriptionId IS NOT NULL · `(StripeCheckoutSessionId)` WHERE StripeCheckoutSessionId IS NOT NULL · `(PersonId)` WHERE OrganizationId IS NULL AND Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused') · `(OrganizationId)` WHERE OrganizationId IS NOT NULL AND Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused')
 
-**CHECK:** `CK_Subscription_Amount`: UnitAmountMinor > 0
+**CHECK:** `CK_Subscription_Amount`: UnitAmountMinor > 0 · `CK_Subscription_PlanCode`: (PlanCode = 'PersonalPlus' AND OrganizationId IS NULL) OR (PlanCode = 'OrganizationGrowth' AND OrganizationId IS NOT NULL) · `CK_Subscription_Provider`: (Provider = 'Stripe' AND Currency = 'USD' AND StripeCustomerId IS NOT NULL AND StripePriceId IS NOT NULL) OR (Provider = 'JoPACC' AND Currency = 'JOD' AND StripeCustomerId IS NULL AND StripePriceId IS NULL AND StripeCheckoutSessionId IS NULL AND StripeSubscriptionId IS NULL)
 
-**Indexes:** (PersonId, CreatedAtUtc) · (StripeCustomerId)
+**Indexes:** (PersonId, CreatedAtUtc) · (OrganizationId, CreatedAtUtc) · (StripeCustomerId)
 
-**Used by:** Pricing checkout, My Subscription, cancellation at period end, Admin → Sandbox Billing.
+**Used by:** Pricing checkout, My Subscription, cancellation at period end, JoPACC manual renewal, entitlements, Admin → Sandbox Billing.
 
 ---
 
 ### `billing.Payment`
 
-One Stripe Sandbox invoice of a subscription: paid or failed. Only Paid rows count as collected demo revenue.
+One payment of a subscription: a Stripe Sandbox invoice (paid or failed) or one JoPACC/CliQ Sandbox payment attempt and its verified outcome. Only Paid rows count as collected demo revenue.
 
-*فاتورة Stripe تجريبية واحدة للاشتراك، مدفوعة أو فاشلة.*
+*دفعة واحدة للاشتراك: فاتورة Stripe تجريبية أو محاولة دفع CliQ عبر JoPACC ونتيجتها المؤكدة.*
 
 | Column | Type | Null | Default | Note |
 |---|---|:-:|---|---|
 | Id (PK) | bigint |  | IDENTITY(1,1) |  |
-| SubscriptionId | bigint |  |  | Subscription the invoice belongs to. · FK → billing.Subscription |
-| StripeInvoiceId | varchar(255) |  |  | Stripe Invoice (in_...). One invoice is one row, whichever events describe it. |
+| SubscriptionId | bigint |  |  | Subscription the payment belongs to. · FK → billing.Subscription |
+| Provider | nvarchar(12) |  | 'Stripe' | Stripe (one invoice) or JoPACC (one CliQ payment attempt). |
+| StripeInvoiceId | varchar(255) | Y |  | Stripe Invoice (in_...). One invoice is one row, whichever events describe it. Null for JoPACC. |
 | StripePaymentIntentId | varchar(255) | Y |  | Stripe PaymentIntent (pi_...) when Stripe reports one. No card data is stored. |
-| Status | nvarchar(12) |  |  | Paid = Stripe marked the invoice paid. Failed = the latest payment attempt failed. · Values: Paid, Failed |
-| BillingReason | nvarchar(40) | Y |  | Stripe billing reason, for example subscription_create or subscription_cycle (renewal). |
-| AmountMinor | int |  |  | Amount in cents: paid amount for Paid, amount due for Failed. |
-| Currency | char(3) |  | 'USD' | ISO currency of the invoice. · Values: USD |
-| InvoiceCreatedAtUtc | datetime2(3) |  |  | When Stripe created the invoice. |
-| PaidAtUtc | datetime2(3) | Y |  | When Stripe marked the invoice paid. |
+| IdempotencyKey | uniqueidentifier | Y |  | JoPACC only: DeepSprout's stable key for this one payment attempt, created before the provider is called and sent as x-idempotency-key. A retry reuses the stored attempt instead of initiating a second payment. |
+| ProviderMessageId | varchar(64) | Y |  | JoPACC messageId returned by payment initiation; the key for server-side status checks. |
+| ProviderInstructionId | varchar(64) | Y |  | JoPACC instructionId of the single instruction in the payment. |
+| ProviderConfirmationId | varchar(64) | Y |  | JoPACC confirmationId returned by instruction confirmation. |
+| ProviderResult | nvarchar(40) | Y |  | Latest result text reported by JoPACC (for example Accepted). Shown for transparency; only a configured final result can mark the payment Paid. |
+| Status | nvarchar(12) |  |  | Stripe: Paid or Failed. JoPACC: Pending until server-side verification gives a final result, then Paid, Failed, Cancelled (by the payer) or Expired (no final result in time). · Values: Pending, Paid, Failed, Cancelled, Expired |
+| BillingReason | nvarchar(40) | Y |  | Stripe billing reason (subscription_create, subscription_cycle) or manual_first / manual_renewal for JoPACC. |
+| AmountMinor | int |  |  | Amount in the minor unit of the currency (cents or fils): paid amount for Paid, amount due otherwise. Always calculated by the server. |
+| Currency | char(3) |  | 'USD' | ISO currency: USD for Stripe, JOD for JoPACC. · Values: USD, JOD |
+| InvoiceCreatedAtUtc | datetime2(3) |  |  | When Stripe created the invoice, or when DeepSprout created the JoPACC payment attempt. |
+| PaidAtUtc | datetime2(3) | Y |  | When the payment was verified as paid. |
+| ExpiresAtUtc | datetime2(3) | Y |  | JoPACC only: when a Pending attempt stops waiting for a final result and becomes Expired. |
+| LastCheckedAtUtc | datetime2(3) | Y |  | JoPACC only: last server-side status verification. |
 | CreatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() |  |
 
-**Unique:** `(StripeInvoiceId)`
+**Unique:** `(StripeInvoiceId)` WHERE StripeInvoiceId IS NOT NULL · `(IdempotencyKey)` WHERE IdempotencyKey IS NOT NULL · `(ProviderMessageId)` WHERE ProviderMessageId IS NOT NULL · `(SubscriptionId)` WHERE Status = 'Pending'
 
-**CHECK:** `CK_Payment_Amount`: AmountMinor >= 0 · `CK_Payment_Paid`: (Status = 'Paid' AND PaidAtUtc IS NOT NULL) OR (Status <> 'Paid' AND PaidAtUtc IS NULL)
+**CHECK:** `CK_Payment_Amount`: AmountMinor >= 0 · `CK_Payment_Paid`: (Status = 'Paid' AND PaidAtUtc IS NOT NULL) OR (Status <> 'Paid' AND PaidAtUtc IS NULL) · `CK_Payment_Provider`: (Provider = 'Stripe' AND Currency = 'USD' AND StripeInvoiceId IS NOT NULL AND IdempotencyKey IS NULL AND Status IN ('Paid','Failed')) OR (Provider = 'JoPACC' AND Currency = 'JOD' AND StripeInvoiceId IS NULL AND StripePaymentIntentId IS NULL AND IdempotencyKey IS NOT NULL)
 
-**Indexes:** (Status, PaidAtUtc)
+**Indexes:** (SubscriptionId, InvoiceCreatedAtUtc) · (Status, PaidAtUtc)
 
-**Used by:** My Subscription payment history, Admin → Sandbox Billing collected amount and recent payments.
+**Used by:** My Subscription payment history, JoPACC pending/verification screen, Admin → Sandbox Billing collected amount and recent payments.
 
 ---
 
@@ -1849,6 +1894,31 @@ One signed Stripe webhook event and whether DeepSprout processed it. No raw payl
 **Indexes:** (Status, ReceivedAtUtc)
 
 **Used by:** POST /api/billing/stripe-webhook idempotency and retry visibility, Admin → Sandbox Billing.
+
+---
+
+### `billing.UsageCounter`
+
+Monthly usage of a metered allowance (Azm requests, Azm voice seconds) by one person or one organization.
+
+*الاستخدام الشهري لحصة محسوبة (طلبات عزم وثواني الصوت) لشخص أو مؤسسة.*
+
+| Column | Type | Null | Default | Note |
+|---|---|:-:|---|---|
+| Id (PK) | bigint |  | IDENTITY(1,1) |  |
+| PersonId | bigint | Y |  | Person whose personal allowance is used. Exactly one of PersonId and OrganizationId is set. · FK → iam.Person |
+| OrganizationId | bigint | Y |  | Organization whose shared staff allowance is used. · FK → org.Organization |
+| Metric | nvarchar(24) |  |  | AzmRequest (one Azm answer) or AzmVoiceSeconds (seconds of transcribed or spoken Azm audio). · Values: AzmRequest, AzmVoiceSeconds |
+| PeriodStart | date |  |  | First day (UTC) of the calendar month the usage belongs to. A new month starts a new row, so allowances reset without a job. |
+| Used | int |  | 0 | Units used in the month. Changed only by one conditional UPDATE (Used + n <= limit), so concurrent requests cannot pass the limit; a failed request gives its unit back. |
+| LastUsedAtUtc | datetime2(3) | Y |  | Last time a unit was used or returned. |
+| CreatedAtUtc | datetime2(3) |  | SYSUTCDATETIME() |  |
+
+**Unique:** `(PersonId, Metric, PeriodStart)` WHERE PersonId IS NOT NULL · `(OrganizationId, Metric, PeriodStart)` WHERE OrganizationId IS NOT NULL
+
+**CHECK:** `CK_UsageCounter_Owner`: (PersonId IS NOT NULL AND OrganizationId IS NULL) OR (PersonId IS NULL AND OrganizationId IS NOT NULL) · `CK_UsageCounter_Used`: Used >= 0 · `CK_UsageCounter_PeriodStart`: DAY(PeriodStart) = 1
+
+**Used by:** Azm chat and voice allowances, My Subscription usage indicators, organization shared Azm allowance.
 
 ---
 

@@ -1,28 +1,28 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <link rel="icon" type="image/png" href="../../../../assets/brand/logo.png">
+  <link rel="icon" type="image/png" href="/assets/brand/logo.png">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f9fcf5">
+  <meta name="theme-color" content="#fdfaf7">
   <meta name="description" content="Explore beyond the screen: initiatives, sessions, Outdoor Activities and competitions.">
   <title>Explore — DeepSprout</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&family=Fraunces:opsz,wght@@9..144,600;9..144,700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../../../../src/styles/style.css">
-  <link rel="stylesheet" href="../../../../src/styles/individual-ui.css">
-  <link rel="stylesheet" href="explore.css">
-  <link rel="stylesheet" href="../../../../src/layouts/member-layout/member-layout.css">
-  <script type="module" src="../../../../src/shared/member-bridge.js"></script>
-  <script src="../../../../assets/vendor/qrcode/qrcode.js" defer></script>
-  <script src="../../../js/data/personal-access.js" defer></script>
-  <script src="../../../../src/js/data/account.js" defer></script>
-  <script src="../../../../src/layouts/member-layout/member-layout.js" defer></script>
-  <script src="../../../../src/js/ui/individual-ui.js" defer></script>
-  <script src="explore.js" defer></script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/styles/style.css">
+  <link rel="stylesheet" href="/src/layouts/member-layout/member-layout.css">
+  <link rel="stylesheet" href="/src/styles/individual-ui.css">
+  <link rel="stylesheet" href="/src/pages/member/explore/explore.css?v=20261222-1">
+  <script type="module" src="/src/shared/member-bridge.js"></script>
+  <script src="/assets/vendor/qrcode/qrcode.js" defer></script>
+  <script src="/src/js/data/personal-access.js" defer></script>
+  <script src="/src/js/data/account.js" defer></script>
+  <script src="/src/layouts/member-layout/member-layout.js" defer></script>
+  <script src="/src/js/ui/individual-ui.js" defer></script>
+  <script src="/src/pages/member/explore/explore.js?v=20261222-1" defer></script>
 </head>
-<body data-page="explore" data-root="../../../../" data-explore-signed-in="@(User.Identity?.IsAuthenticated == true ? "yes" : "no")">
+<body class="ds-cycle" data-page="explore" data-root="/" data-explore-signed-in="@(User.Identity?.IsAuthenticated == true ? "yes" : "no")">
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
@@ -34,6 +34,9 @@
     <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
     <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3v3Z"/><path d="M14 6v12"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M5 16V5a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v11m-14 0-2 3v1h18v-1l-2-3H5Z"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-5.4 7L3 12l9 5 9-5-3.6-2M6.6 14 3 16l9 5 9-5-3.6-2"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24"><path d="m10.3 4.2-8 13.4a1.7 1.7 0 0 0 1.5 2.6h16.4a1.7 1.7 0 0 0 1.5-2.6l-8-13.4a2 2 0 0 0-3.4 0ZM12 9v4m0 3.5v.2"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8.5v.5"/></symbol>
     <symbol id="i-tent" viewBox="0 0 24 24"><path d="m12 4-9 16h18L12 4Zm0 0v16"/><path d="m8 20 4-7 4 7"/></symbol>
     <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4v1a3 3 0 0 0 3 3m10-4h3v1a3 3 0 0 1-3 3M9 20h6m-3-6v6"/></symbol>
@@ -47,47 +50,51 @@
 
   <div data-site-header></div>
 
-  <main class="ex">
-    <!-- Hero: three layers moving at different speeds -->
-    <header class="ex-hero" aria-labelledby="ex-title">
-      <div class="ex-hero-layer ex-hero-back" data-depth="0.12"><img src="../../../../assets/explore/Bimo-ExploerPage.png" alt="" fetchpriority="high"></div>
-      <div class="ex-hero-layer ex-hero-mid" data-depth="0.28" aria-hidden="true"><span class="ex-haze h1"></span><span class="ex-haze h2"></span><span class="ex-float f1"></span><span class="ex-float f2"></span><span class="ex-float f3"></span></div>
-      <div class="ex-hero-copy">
-        <p class="ex-eyebrow">Explore</p>
-        <h1 id="ex-title">Explore <em>Beyond</em> the Screen</h1>
-        <p class="ex-lead">Initiatives, sessions, Outdoor Activities and competitions — real things to do, organized by verified institutions.</p>
-        <p class="ex-hero-meta" id="ex-hero-meta"></p>
+  <main class="ex ds-cycle-shell">
+    <header class="ds-cycle-header ex-header">
+      <h1>Explore</h1>
+      <div class="ex-kinds" role="group" aria-label="What kind" id="kind-filters">
+        <button type="button" class="ex-kind-tab" data-kind="all" aria-pressed="true">All</button>
+        <button type="button" class="ex-kind-tab" data-kind="initiative" aria-pressed="false">Initiatives</button>
+        <button type="button" class="ex-kind-tab" data-kind="session" aria-pressed="false">Sessions</button>
+        <button type="button" class="ex-kind-tab" data-kind="experience" aria-pressed="false">Outdoor Activities</button>
+        <button type="button" class="ex-kind-tab" data-kind="competition" aria-pressed="false">Competitions</button>
       </div>
-      <svg class="ex-hero-layer ex-hero-front" data-depth="-0.08" viewBox="0 0 1440 140" preserveAspectRatio="none" aria-hidden="true"><path d="M0 140V96C120 70 210 64 300 82C380 52 470 46 560 74C650 44 760 42 860 72C960 46 1060 44 1160 70C1260 48 1360 52 1440 78V140Z"/></svg>
     </header>
 
     <div class="ex-shell">
-      <!-- Filters -->
-      <section class="ex-filters" aria-label="Filter listings">
-        <label class="ex-field"><span>Search listings</span><input type="search" id="ex-search" placeholder="Search by title, topic or organizer"></label>
-        <div class="ex-chip-row" role="group" aria-label="What kind" id="kind-filters">
-          <button type="button" class="ex-chip" data-kind="all" aria-pressed="true">All</button>
-          <button type="button" class="ex-chip" data-kind="initiative" aria-pressed="false">Initiatives</button>
-          <button type="button" class="ex-chip" data-kind="session" aria-pressed="false">Sessions</button>
-          <button type="button" class="ex-chip" data-kind="experience" aria-pressed="false">Outdoor Activities</button>
-          <button type="button" class="ex-chip" data-kind="competition" aria-pressed="false">Competitions</button>
-        </div>
-        <div class="ex-chip-row ex-mode-row" role="group" aria-label="Where" id="mode-filters">
-          <button type="button" class="ex-chip is-quiet" data-mode="all" aria-pressed="true">Any format</button>
-          <button type="button" class="ex-chip is-quiet" data-mode="online" aria-pressed="false">Online</button>
-          <button type="button" class="ex-chip is-quiet" data-mode="in-person" aria-pressed="false">In person</button>
-          <button type="button" class="ex-chip is-quiet" data-mode="hybrid" aria-pressed="false">Hybrid</button>
-        </div>
-      </section>
+      <div class="ex-browse">
+        <aside class="ex-side" aria-labelledby="ex-filters-title">
+          <h2 id="ex-filters-title">Filters</h2>
+          <div class="ex-formats" role="group" aria-labelledby="ex-format-title" id="mode-filters">
+            <h3 id="ex-format-title">Format</h3>
+            <button type="button" class="ex-format" data-mode="all" aria-pressed="true">Any format</button>
+            <button type="button" class="ex-format" data-mode="online" aria-pressed="false">Online</button>
+            <button type="button" class="ex-format" data-mode="in-person" aria-pressed="false">In person</button>
+            <button type="button" class="ex-format" data-mode="hybrid" aria-pressed="false">Hybrid</button>
+          </div>
+          <div class="ex-side-azm">
+            <img src="/assets/explore/azm-map.png" alt="" width="172" height="309" loading="lazy">
+            <p>Find your next experience</p>
+            <button type="button" class="ex-ask-azm" id="ex-ask-azm">Ask Azm <svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          </div>
+        </aside>
 
-      <p class="ex-count" id="ex-count" aria-live="polite"></p>
-      <p class="ex-error" id="ex-initiative-error" role="alert" hidden></p>
-      <p class="ex-error" id="ex-session-error" role="alert" hidden></p>
-      <p class="ex-error" id="ex-outdoor-error" role="alert" hidden></p>
-      <div class="ex-grid" id="ex-grid"></div>
-      <div class="ex-empty" id="ex-empty" hidden>
-        <p id="ex-empty-text">Nothing matches these filters right now.</p>
-        <button type="button" class="ex-button is-quiet" id="ex-clear">Clear filters</button>
+        <div class="ex-results">
+          <label class="ex-search"><svg aria-hidden="true"><use href="#i-search"/></svg><span class="visually-hidden">Search listings</span><input type="search" id="ex-search" placeholder="Search by title, topic or organizer"></label>
+          <div class="ex-summary">
+            <p class="ex-hero-meta" id="ex-hero-meta"></p>
+            <p class="ex-count" id="ex-count" aria-live="polite"></p>
+          </div>
+          <p class="ex-error" id="ex-initiative-error" role="alert" hidden></p>
+          <p class="ex-error" id="ex-session-error" role="alert" hidden></p>
+          <p class="ex-error" id="ex-outdoor-error" role="alert" hidden></p>
+          <div class="ex-grid" id="ex-grid"></div>
+          <div class="ex-empty" id="ex-empty" hidden>
+            <p id="ex-empty-text">Nothing matches these filters right now.</p>
+            <button type="button" class="ex-button is-quiet" id="ex-clear">Clear filters</button>
+          </div>
+        </div>
       </div>
 
       <!-- My Initiatives: the same Application, group, session and attendance records the institution sees -->
@@ -117,7 +124,7 @@
     </div>
   </main>
 
-  <!-- Detail + registration: one sheet that grows out of the card -->
+  <!-- Listing details and registration -->
   <dialog class="ex-sheet" id="ex-sheet" aria-labelledby="sheet-title">
     <div class="ex-sheet-panel" id="ex-sheet-panel">
       <button type="button" class="ex-sheet-close" id="ex-sheet-close" aria-label="Close"><svg><use href="#i-x"/></svg></button>

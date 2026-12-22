@@ -14,7 +14,6 @@
   if (!host) return;
   if (document.body.dataset.liveAssigned === 'yes' && new URLSearchParams(location.search).get('account') !== 'demo') {
     import('../../../workspaces/pages/student-work.js').then(work=>work.mountActivities(host)).catch(()=>{
-      document.getElementById('assigned').hidden = false;
       host.textContent = 'Assignments could not be loaded. Refresh to try again.';
     });
     return;
@@ -26,10 +25,8 @@
     const r = repo();
     if (!r) return;
     const me = r.me();
-    const section = document.getElementById('assigned');
-    if (!me) { section.hidden = true; return; }
+    if (!me) { host.textContent = 'Sign in to view your assignments.'; return; }
     const tasks = r.selectors.assignedTasks(r.read(), me.id);
-    section.hidden = !tasks.length && !location.hash.includes('assigned');
     document.getElementById('assigned-count').textContent = tasks.length ? `Browser demo · ${tasks.filter(t => t.actionable).length} to do · ${tasks.filter(t => t.status === 'Submitted').length} with your Coach · ${tasks.filter(t => t.status === 'Approved').length} approved` : '';
     const kit = r.taskKit;
     host.innerHTML = kit.todoBoard(tasks, { today: r.today(), criteria: r.review.criteria, levels: r.review.levels, key: 'member-assigned',
@@ -73,6 +70,6 @@
       error.textContent = e.message; button.disabled = false; form.classList.remove('is-sending');
     }
   });
-  const start = () => { render(); window.addEventListener('deepsprout:repo', render); if (location.hash === '#assigned') document.getElementById('assigned')?.scrollIntoView({ block: 'start' }); };
+  const start = () => { render(); window.addEventListener('deepsprout:repo', render); };
   if (window.DeepSproutRepo) start(); else window.addEventListener('deepsprout:repo-ready', start, { once: true });
 })();

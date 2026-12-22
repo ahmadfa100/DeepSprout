@@ -330,8 +330,8 @@ async function main() {
     await page.waitForFunction(() => /2 approved/.test(document.getElementById('assigned-count')?.textContent || ''), null, {timeout:8000});
     await click('[data-assigned-filter=all]');
     assert.match(await text('#assigned'), /Ten protected minutes/); assert.match(await text('#assigned'), /Approved/);
-    await page.goto(`${BASE}/src/pages/member/insights/insights.html`, {waitUntil:'load'}); await page.waitForTimeout(1200);
-    assert.match(await text('#beyond-body'), /Coach programs/); assert.match(await text('#beyond-body'), /Small Steps Lab · Lina Farah · Completed/);
+    await page.goto(`${BASE}/src/pages/member/insights/insights.html#offline`, {waitUntil:'load'}); await page.waitForTimeout(1200);
+    assert.match(await text('#participation-body'), /Coach programs/); assert.match(await text('#participation-body'), /Small Steps Lab · Lina Farah · Completed/);
     await ws('student/garden'); assert.match(await text('main'), /Personal Garden is separate/);
   });
 

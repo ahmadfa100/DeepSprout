@@ -44,7 +44,7 @@ export default f => ({
         changed: 'Public presentation of the linked component.',
         visible: 'Regular Individual Explore.',
         rules: ['Provider retains independent booking and safety ownership (D40).', 'Linked Provider registrations are not broadly visible to Institution staff (§18).'],
-        where: ['explore.html', 'organization/partners', 'provider/partnerships']
+        where: ['member/explore', 'organization/partners', 'provider/partnerships']
       },
       spec: ['§18', '§21.3', 'D40'], scenarios: ['F', 'D']
     },
@@ -82,7 +82,7 @@ export default f => ({
         changed: 'Resource → Suspended (or Unpublished); audit entry; affected-person notices.',
         visible: 'Owner workspace, Explore and participants’ registrations.',
         rules: ['Admin actions stop future public eligibility and preserve history, audit and notices (§19).', 'Suspended resources stop new admissions but preserve historical participation evidence (§15).'],
-        where: ['admin/experiences', 'admin/initiatives', 'admin/audit', 'explore.html']
+        where: ['admin/experiences', 'admin/initiatives', 'admin/audit', 'member/explore']
       },
       spec: ['§15', '§19', '§21.3', '§21.4 J'], scenarios: ['F']
     },
@@ -140,7 +140,7 @@ export default f => ({
         changed: 'Nothing.',
         visible: 'Admin Plans & entitlements shows proposed tiers without prices.',
         rules: ['Role/workspace decides what an actor may do; entitlement decides included capability and limits (§20).', 'Proposed tiers are not a signed price list; prices are not set (§20.1).', `The approved operational caps (${f.seats} accepted students, ${f.supervisors} active Supervisors per Initiative) are not commercial quotas (§20.6).`],
-        where: ['admin/entitlements', 'pricing.html']
+        where: ['admin/entitlements', 'pricing']
       },
       simulated: 'All prices and payments in the static demo are illustrative.',
       spec: ['§20', '§20.6', 'D15'], scenarios: ['F']
@@ -193,7 +193,7 @@ export default f => ({
         changed: 'Nothing; overview.',
         visible: 'My Initiatives, My Registrations, My Tasks and the owners’ queues.',
         rules: ['Application/registration/withdrawal use the same IDs in owner and person views (REG-13).', 'An Invited Student may later upgrade under the same identity (§14).'],
-        where: ['explore.html', 'organization/participants', 'provider/registrations', 'mentor/students']
+        where: ['member/explore', 'organization/participants', 'provider/registrations', 'mentor/students']
       },
       spec: ['§11.2', '§14', '§15.3', '§16'], scenarios: ['B', 'D', 'E']
     },

@@ -1,161 +1,177 @@
 @model MySubscriptionViewModel
 @{
-  var current = Model.Current;
   string Date(DateTime? value) => value?.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) ?? "—";
-  var tone = current?.Status switch { "Active" => current.CancelAtPeriodEnd ? "ending" : "active", "Pending" or "Incomplete" => "waiting", null => "free", _ => "problem" };
-  var badgeIcon = tone switch { "active" => "i-check", "ending" => "i-clock", "waiting" => "i-clock", _ => "i-alert" };
-  // The live subscription is always the newest row; everything after it is history.
-  var earlier = (current is null ? Model.History : Model.History.Skip(1)).ToList();
+  var sections = (Model.Personal is null ? new List<SubscriptionSection>() : [Model.Personal]).Concat(Model.Organizations).ToList();
 }
 <!doctype html>
 <html lang="en">
 <head>
   @await Html.PartialAsync("~/Views/Billing/_BillingHead.cshtml", "My subscription")
 </head>
-<body data-page="pricing" data-root="/">
+<body class="ds-cycle" data-page="pricing" data-root="/">
   @await Html.PartialAsync("~/Views/Billing/_BillingIcons.cshtml")
   <div data-site-header></div>
-  <main class="billing-shell wide">
-    <header class="billing-head">
-      <div>
-        <p class="billing-kicker">My subscription</p>
-        <h1>@(current is null ? "You're on DeepSprout Free" : "DeepSprout Plus")</h1>
-      </div>
-      <p class="sandbox-pill"><svg aria-hidden="true"><use href="#i-flask"/></svg> Stripe Sandbox · test payments only</p>
+
+  <main class="billing-page ds-cycle-shell">
+    <header class="ds-cycle-header">
+      <h1>My subscription</h1>
+      <nav class="ds-cycle-tabs" aria-label="Billing"><a href="/pricing" role="tab" aria-selected="false">Premium</a></nav>
     </header>
 
+    @if (!Model.EnforcementEnabled)
+    {
+      <p class="bl-note" data-development-access><svg aria-hidden="true"><use href="#i-info"/></svg><span><strong>Development access.</strong> Plan limits are not enforced yet. Usage below is counted for information only, and every feature stays available.</span></p>
+    }
     @if (Model.Notice is not null)
     {
-      <p class="billing-notice@(Model.NoticeIsError ? " is-error" : "")" role="status">@Model.Notice</p>
+      <p class="bl-note" role="status" data-tone="@(Model.NoticeIsError ? "error" : "success")"><svg aria-hidden="true"><use href="#@(Model.NoticeIsError ? "i-alert" : "i-check")"/></svg><span>@Model.Notice</span></p>
     }
 
-    @if (current is null)
+    @if (sections.Count == 0)
     {
-      <section class="plan-panel is-free" aria-labelledby="free-title">
-        <span class="panel-icon" aria-hidden="true"><svg><use href="#i-sprout"/></svg></span>
-        <div class="panel-body">
-          <h2 id="free-title">Free core access</h2>
-          <p>Recovery, the four Meaningful Practices, Offline Routine, Insights and earned Personal Garden progress are all yours without a subscription.</p>
-          <div class="panel-actions">
-            <a class="billing-button primary" href="/src/pages/public/pricing/pricing.html#plans">See Plus plans <svg><use href="#i-arrow"/></svg></a>
-          </div>
-        </div>
-      </section>
+      <section class="bl-section"><div class="ds-cycle-card"><p class="bl-empty">This account has no personal plan or organization plan. <a class="bl-link" href="/pricing">See plans</a></p></div></section>
     }
-    else
+
+    @foreach (var part in sections)
     {
-      <section class="plan-panel is-@tone" aria-labelledby="plan-title">
-        <span class="panel-icon" aria-hidden="true"><svg><use href="#@(current.PlanInterval == "Annual" ? "i-crown" : "i-sprout")"/></svg></span>
-        <div class="panel-body">
-          <div class="panel-title-row">
-            <h2 id="plan-title">@current.PlanName</h2>
-            <span class="status-badge is-@tone"><svg aria-hidden="true"><use href="#@badgeIcon"/></svg>@current.StatusLabel</span>
-          </div>
-          <dl class="fact-grid">
-            <div><dt>Price</dt><dd>@current.PriceText <small>@current.Currency</small></dd></div>
-            <div><dt>Billing</dt><dd>@(current.PlanInterval == "Annual" ? "Yearly" : "Monthly")</dd></div>
-            <div><dt>Current period</dt><dd>@(current.CurrentPeriodStartUtc is null ? "—" : Date(current.CurrentPeriodStartUtc) + " – " + Date(current.CurrentPeriodEndUtc))</dd></div>
-            <div><dt>@(current.IsEnding ? "Plus ends on" : "Renews on")</dt><dd>@(current.IsActive ? Date(current.IsEnding ? current.AccessEndsUtc : current.CurrentPeriodEndUtc) : "—")</dd></div>
-          </dl>
-
-          @if (current.IsEnding)
-          {
-            <p class="panel-note">Cancellation is scheduled. You keep Plus until @Date(current.AccessEndsUtc); after that you continue on Free with all your progress. No refund is issued for the current period.</p>
-          }
-          else if (current.Status == "Pending")
-          {
-            <p class="panel-note">Checkout was started but Stripe has not confirmed a payment, so nothing is active yet.</p>
-          }
-          else if (current.Status is "PastDue" or "Unpaid" or "Incomplete")
-          {
-            <p class="panel-note is-problem">Stripe could not collect the latest payment. Stripe Sandbox retries it automatically; your Recovery, Practice and Garden are unaffected.</p>
-          }
-
-          <div class="panel-actions">
-            @if (Model.Configured && current.IsActive && !current.CancelAtPeriodEnd)
-            {
-              <button class="billing-button outline danger" type="button" data-open-dialog="cancel-dialog">Cancel at period end</button>
-            }
-            else if (Model.Configured && current.IsEnding)
-            {
-              <form method="post" action="/billing/subscription/resume" data-once>
-                @Html.AntiForgeryToken()
-                <button class="billing-button primary" type="submit">Keep my subscription <svg><use href="#i-check"/></svg></button>
-              </form>
-            }
-            else if (Model.Configured && current.Status == "Pending")
-            {
-              <form method="post" action="/billing/checkout" data-once>
-                @Html.AntiForgeryToken()
-                <input type="hidden" name="plan" value="@current.PlanInterval.ToLowerInvariant()">
-                <button class="billing-button primary" type="submit">Resume checkout <svg><use href="#i-lock"/></svg></button>
-              </form>
-            }
-            <a class="billing-button quiet" href="/src/pages/public/pricing/pricing.html#plans">View plans</a>
-          </div>
+      var current = part.Current;
+      var isOrg = part.OrganizationPublicId is not null;
+      var dialogId = "cancel-" + (part.OrganizationPublicId?.ToString("N") ?? "personal");
+      <section class="@(isOrg ? "bl-org" : "bl-section")" aria-labelledby="title-@dialogId">
+        <div class="bl-org-head">
+          <h2 id="title-@dialogId">@(isOrg ? part.Title : "Personal plan")</h2>
+          @if (isOrg) {<span>@part.Role · @(part.CanManage ? "you manage this plan" : "the organization's plan applies to you")</span>}
         </div>
-      </section>
-    }
-
-    <section class="billing-section" aria-labelledby="payments-title">
-      <h2 id="payments-title">Payment history</h2>
-      @if (Model.Payments.Count == 0)
-      {
-        <p class="empty-note">No payments yet. Stripe invoices appear here once Stripe confirms them.</p>
-      }
-      else
-      {
-        <div class="table-scroll">
-          <table>
-            <caption class="sr-only">Stripe Sandbox invoices for your subscriptions</caption>
-            <thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Plan</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead>
-            <tbody>
-              @foreach (var payment in Model.Payments)
+        <div class="bl-sub-grid">
+          <article class="bl-plan-card ds-cycle-card">
+            <div class="bl-plan-head">
+              <p class="bl-kicker">Current plan</p>
+              @if (current is not null) {<span class="bl-tag" data-tone="@(current.IsActive ? "" : "warning")">@current.StatusLabel</span>}
+            </div>
+            <h3>@part.PlanName</h3>
+            @if (current is not null)
+            {
+              <dl class="bl-facts">
+                <div><dt>Billing</dt><dd>@current.PriceText</dd></div>
+                <div><dt>Payment method</dt><dd>@current.ProviderLabel</dd></div>
+                <div><dt>Renewal</dt><dd>@current.RenewalLabel</dd></div>
+                <div><dt>@(current.IsEnding ? "Active until" : "Next renewal")</dt><dd>@Date(current.IsEnding ? current.AccessEndsUtc : current.CurrentPeriodEndUtc)</dd></div>
+              </dl>
+              @if (part.CanManage)
               {
-                <tr>
-                  <td>@Date(payment.PaidAtUtc ?? payment.InvoiceCreatedAtUtc)</td>
-                  <td>@payment.ReasonLabel</td>
-                  <td>@(payment.PlanInterval == "Annual" ? "Plus Annual" : "Plus Monthly")</td>
-                  <td>@payment.AmountText</td>
-                  <td><span class="status-badge small is-@(payment.Status == "Paid" ? "active" : "problem")"><svg aria-hidden="true"><use href="#@(payment.Status == "Paid" ? "i-check" : "i-cross")"/></svg>@(payment.Status == "Paid" ? "Paid" : "Payment failed")</span></td>
-                </tr>
+                <div class="bl-actions">
+                  @if (current.IsJoPacc && current.IsActive)
+                  {
+                    if (part.PendingPayment is Guid open)
+                    {
+                      <a class="ds-cycle-button" href="/billing/payment/@open">Renewal payment pending</a>
+                    }
+                    else
+                    {
+                      <a class="ds-cycle-button" href="/billing/checkout?plan=@part.UpgradeSlug&interval=@(current.IsAnnual ? "annual" : "monthly")@(isOrg ? "&organization=" + part.OrganizationPublicId : "")">Renew with CliQ</a>
+                    }
+                  }
+                  else if (!current.IsJoPacc && Model.StripeReady)
+                  {
+                    <form method="post" action="/billing/subscription/portal" data-once>@Html.AntiForgeryToken()@if (isOrg) {<input type="hidden" name="organization" value="@part.OrganizationPublicId">}<button class="ds-cycle-button" type="submit">Manage billing</button></form>
+                    if (current.IsActive && current.CancelAtPeriodEnd)
+                    {
+                      <form method="post" action="/billing/subscription/resume" data-once>@Html.AntiForgeryToken()@if (isOrg) {<input type="hidden" name="organization" value="@part.OrganizationPublicId">}<button class="bl-button" type="submit">Keep my subscription</button></form>
+                    }
+                    else if (current.IsActive)
+                    {
+                      <button class="bl-button is-danger" type="button" data-open-dialog="@dialogId">Cancel at period end</button>
+                    }
+                  }
+                </div>
+                @if (current.IsJoPacc)
+                {
+                  <p class="bl-fine">CliQ plans don't renew by themselves. Renew before @Date(current.CurrentPeriodEndUtc) to keep @part.PlanName; otherwise the plan returns to @(isOrg ? "Starter" : "Free") and all records stay.</p>
+                }
+                else if (current.IsActive && !current.CancelAtPeriodEnd)
+                {
+                  <dialog class="bl-dialog" id="@dialogId" aria-labelledby="@dialogId-title">
+                    <h2 id="@dialogId-title">Cancel at the end of this period?</h2>
+                    <p>@part.PlanName stays active until @Date(current.CurrentPeriodEndUtc). After that the plan returns to @(isOrg ? "Starter" : "Free"). Records, progress and participants are kept, and nothing is refunded.</p>
+                    <form class="bl-actions" method="post" action="/billing/subscription/cancel" data-once>
+                      @Html.AntiForgeryToken()
+                      @if (isOrg) {<input type="hidden" name="organization" value="@part.OrganizationPublicId">}
+                      <button class="bl-button" type="button" data-close-dialog autofocus>Keep it</button>
+                      <button class="ds-cycle-button" type="submit">Cancel at period end</button>
+                    </form>
+                  </dialog>
+                }
               }
-            </tbody>
-          </table>
-        </div>
-      }
-    </section>
+            }
+            else
+            {
+              <p class="bl-lead">@(isOrg ? "Starter is included for every verified Institution." : "Free includes the complete recovery journey.")</p>
+              @if (part.Pending is { } pendingPlan && part.CanManage)
+              {
+                <p class="bl-note" data-tone="success"><svg aria-hidden="true"><use href="#i-clock"/></svg><span>@pendingPlan.PlanName checkout started (@pendingPlan.ProviderLabel). Nothing is active until the payment is verified.</span></p>
+                @if (part.PendingPayment is Guid waiting)
+                {
+                  <div class="bl-actions"><a class="ds-cycle-button" href="/billing/payment/@waiting">View payment</a></div>
+                }
+              }
+              else if (part.CanManage)
+              {
+                <div class="bl-actions"><a class="ds-cycle-button" href="/pricing?for=@(isOrg ? "organizations" : "personal")">@(isOrg ? "See Growth" : "See Plus")</a></div>
+              }
+            }
+          </article>
 
-    @if (earlier.Count > 0)
-    {
-      <section class="billing-section" aria-labelledby="history-title">
-        <h2 id="history-title">Subscription history</h2>
-        <ol class="history-list">
-          @foreach (var item in earlier)
-          {
-            <li><strong>@item.PlanName</strong><span>@item.StatusLabel</span><time>Started @Date(item.CreatedAtUtc)@(item.EndedAtUtc is null ? "" : " · ended " + Date(item.EndedAtUtc))</time></li>
-          }
-        </ol>
+          <article class="bl-usage ds-cycle-card" aria-label="Usage">
+            <h3>Usage</h3>
+            @if (part.Usage.Count == 0)
+            {
+              <p class="bl-lead">@(isOrg ? "Usage is shown to the organization's staff." : "Usage is shown for Individual accounts.")</p>
+            }
+            @foreach (var line in part.Usage)
+            {
+              <div class="bl-meter @(Model.EnforcementEnabled && line.Share >= .85 ? "is-near" : "")" style="--share:@line.Share.ToString(System.Globalization.CultureInfo.InvariantCulture)">
+                <div class="bl-meter-label"><strong>@line.Label</strong><span>@line.Text</span></div>
+                <div class="bl-meter-track" aria-hidden="true"><span class="bl-meter-fill"></span></div>
+                @if (line.Note is not null) {<small>@line.Note</small>}
+              </div>
+            }
+          </article>
+        </div>
+
+        @if (part.CanManage)
+        {
+          <div class="bl-section">
+            <h3 class="bl-subheading">Payment history</h3>
+            <div class="bl-history ds-cycle-card">
+              @if (part.Payments.Count == 0)
+              {
+                <p class="bl-empty">No payments yet.</p>
+              }
+              else
+              {
+                <table>
+                  <thead><tr><th scope="col">Date</th><th scope="col">Plan</th><th scope="col">Type</th><th scope="col">Method</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead>
+                  <tbody>
+                    @foreach (var payment in part.Payments)
+                    {
+                      <tr>
+                        <td>@Date(payment.PaidAtUtc ?? payment.CreatedAtUtc)</td>
+                        <td>@payment.PlanLabel</td>
+                        <td>@payment.ReasonLabel</td>
+                        <td>@payment.MethodLabel</td>
+                        <td class="num">@payment.AmountText</td>
+                        <td>@if (payment.Reference is Guid reference) {<a class="bl-link" href="/billing/payment/@reference">@payment.StatusLabel</a>} else {@payment.StatusLabel}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              }
+            </div>
+          </div>
+        }
       </section>
     }
-
-    <p class="sandbox-note"><svg aria-hidden="true"><use href="#i-sprout"/></svg> Free features stay available whatever your subscription status. Ending Plus never removes Recovery, Practice or Garden progress, and never changes any workspace role.</p>
   </main>
-
-  @if (current is { IsActive: true, CancelAtPeriodEnd: false })
-  {
-    <dialog id="cancel-dialog" class="billing-dialog" aria-labelledby="cancel-title">
-      <h2 id="cancel-title">Cancel at the end of this period?</h2>
-      <p>Plus stays active until <strong>@Date(current.CurrentPeriodEndUtc)</strong>. After that you continue on Free with all your progress. Stripe will not charge you again. No refund is issued for the current period.</p>
-      <div class="dialog-actions">
-        <form method="post" action="/billing/subscription/cancel" data-once>
-          @Html.AntiForgeryToken()
-          <button class="billing-button danger-fill" type="submit">Cancel at period end</button>
-        </form>
-        <button class="billing-button outline" type="button" data-close-dialog>Keep Plus</button>
-      </div>
-    </dialog>
-  }
   <div data-site-footer></div>
 </body>
 </html>

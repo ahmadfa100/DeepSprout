@@ -4,11 +4,10 @@ const { join } = require('node:path');
 const { chromium } = require('playwright');
 
 (async () => {
-  const { serveInsights, demoAccount, insightsPath, shieldPath } = await import('./helpers/insights-browser.mjs');
-  const baseline = process.env.INSIGHTS_BASELINE;
+  const { serveInsights, demoAccount, insightsPath } = await import('./helpers/insights-browser.mjs');
   const shots = process.env.SHOTS_DIR;
   if (shots) await mkdir(shots, { recursive:true });
-  const server = await serveInsights(baseline);
+  const server = await serveInsights();
   const browser = await chromium.launch({ executablePath:process.env.CHROME_PATH });
   try {
     const context = await browser.newContext({ viewport:{width:1440,height:1000}, reducedMotion:'reduce' });
@@ -16,9 +15,9 @@ const { chromium } = require('playwright');
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(server.origin + insightsPath);
+    await page.goto(server.origin + insightsPath + '#usage');
     await page.locator('#insights[aria-busy="false"]').waitFor();
-    assert.match(await page.locator('#usage-body').innerText(), /No browser usage data available/);
+    assert.match(await page.locator('#usage-summary').innerText(), /No browser usage data available/);
     await page.evaluate(() => window.DeepSproutAccount.load().then(account => {
       const {keyOf, addDays} = window.DeepSproutAccount;
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -46,86 +45,70 @@ const { chromium } = require('playwright');
     await page.reload();
     await page.locator('#insights[aria-busy="false"]').waitFor();
     const usage = page.locator('#usage');
-    const capture = name => usage.screenshot({path:join(shots,name),animations:'disabled',
-      style:'[data-site-header], .azm-chat { visibility: hidden }'});
-    if (baseline) {
-      assert.equal(await usage.locator('button.ins-cell[data-band="over"]').count(), 3);
-      await capture('before.png');
-      await page.setViewportSize({width:320,height:900});
-      console.log('Baseline page overflow at 320px:',await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth));
-      return;
-    }
-    const period = days => usage.getByRole('button',{name:`${days} days`,exact:true});
-    assert.equal(await period(14).getAttribute('aria-pressed'),'true');
-    for (const [days,total,coverage,instagram,youtube] of [[14,'3m 46s',4,'2m 16s','1m 30s'],[7,'2m 31s',3,'1m 1s','1m 30s'],[28,'4m 31s',5,'2m 16s','2m 15s']]) {
-      await period(days).click();
-      assert.equal(await usage.locator('[data-usage-day]').count(),days);
+    // The shared header is outside this page's scope; every Insights element must fit the viewport.
+    const fits = () => page.evaluate(() => [...document.querySelectorAll('#insights *')]
+      .every(el => !el.getClientRects().length || el.getBoundingClientRect().right <= innerWidth + 1));
+    assert.equal(await page.locator('#tab-usage').getAttribute('aria-selected'),'true');
+    assert.equal(await page.locator('#practice').isHidden(),true);
+
+    // Period totals, the per-day average over observed days and the top websites.
+    const site = name => usage.locator('#usage-sites').getByRole('listitem').filter({hasText:name});
+    assert.equal(await page.locator('#usage-period').inputValue(),'7');
+    for (const [days,total,average,instagram,youtube] of [[7,'2m 31s','50s','1m 1s','1m 30s'],[14,'3m 46s','56s','2m 16s','1m 30s'],[28,'4m 31s','54s','2m 16s','2m 15s']]) {
+      await page.locator('#usage-period').selectOption(String(days));
       assert.equal(await usage.locator('#usage-total').innerText(),total);
-      assert.match(await usage.locator('#usage-coverage').innerText(),new RegExp(`${coverage} / ${days} days`));
-      assert.match(await usage.getByRole('listitem').filter({hasText:'instagram.com'}).innerText(),new RegExp(instagram));
-      assert.match(await usage.getByRole('listitem').filter({hasText:'youtube.com'}).innerText(),new RegExp(youtube));
-      assert.match(await usage.getByRole('listitem').filter({hasText:'tiktok.com'}).innerText(),/No data/);
+      assert.equal(await usage.locator('#usage-average').innerText(),average);
+      assert.match(await site('Instagram').innerText(),new RegExp(instagram));
+      assert.match(await site('YouTube').innerText(),new RegExp(youtube));
+      assert.equal(await site('TikTok').count(),0);
     }
-    await period(14).click();
-    assert.equal(await usage.locator('.ins-period-thumb').evaluate(el=>getComputedStyle(el).transitionDuration),'0s');
-    const sameScale = () => usage.getByRole('button',{name:/1m 1s recorded/}).locator('.du-bar').evaluate(el=>
-      [el.style.getPropertyValue('--height'),getComputedStyle(el).backgroundColor]);
-    const originalBar = await sameScale();
-    await page.evaluate(async () => {
-      const account = await window.DeepSproutAccount.load();
-      const snapshot = account.shield().snapshot;
-      snapshot.observedAt=Date.now();
-      snapshot.sequence++;
-      snapshot.periods.at(-1).configurations[0].thresholdSeconds=3600;
-      account.syncShield(snapshot);
-      window.dispatchEvent(new CustomEvent('deepsprout:shield'));
-    });
-    assert.deepEqual(await sameScale(),originalBar);
-    assert.match(await usage.locator('.du-chart-note').innerText(),/1h/);
-    await page.evaluate(async () => {
-      const account = await window.DeepSproutAccount.load();
-      const snapshot = account.shield().snapshot;
-      snapshot.observedAt=Date.now();
-      snapshot.sequence++;
-      snapshot.periods.at(-1).configurations[0].thresholdSeconds=60;
-      account.syncShield(snapshot);
-      window.dispatchEvent(new CustomEvent('deepsprout:shield'));
-    });
-    const bar = usage.getByRole('button',{name:/1m 1s recorded/});
-    await bar.focus();
-    assert.match(await usage.locator('#usage-day-details').innerText(),/Above reminder/);
-    await bar.press('ArrowLeft');
-    assert.match(await usage.locator('#usage-day-details').innerText(),/Zero recorded usage/);
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('ArrowRight');
-    assert.match(await usage.locator('#usage-day-details').innerText(),/No data/);
-    await page.keyboard.press('Escape');
-    await bar.click();
-    assert.match(await usage.locator('#usage-day-details').innerText(),/instagram\.com/);
-    assert.match(await usage.innerText(),/Not enough comparable data to identify a trend yet/);
-    assert.equal(new URL(await usage.getByRole('link',{name:/Digital Shield settings/}).evaluate(el=>el.href)).pathname,shieldPath);
-    await usage.getByText('About this data',{exact:true}).click();
-    assert.match(await usage.locator('#usage-measurement').innerText(),/Last successful sync/);
-    await usage.getByText('About this data',{exact:true}).click();
-    await bar.press('Escape');
-    await page.evaluate(()=>document.activeElement.blur());
-    await page.mouse.move(1,1);
-    if (shots) await capture('after-desktop.png');
+    // The last three calendar days: a recorded zero, a recorded day and today without observations.
+    const days = await usage.locator('.du-day').evaluateAll(items => items.map(item => [item.dataset.state,item.getAttribute('aria-label').split(': ')[1]]));
+    assert.deepEqual(days,[['recorded','0s'],['recorded','1m 1s'],['missing','No data']]);
+    assert.equal(new URL(await usage.getByRole('link',{name:/Digital Shield settings/}).evaluate(el=>el.href)).pathname,'/member/shield');
+    if (shots) await page.screenshot({path:join(shots,'usage-desktop.png'),fullPage:true,animations:'disabled'});
+
     for (const width of [1024,768,390,320]) {
       await page.setViewportSize({width,height:900});
-      await period(28).click();
       assert.equal(await usage.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true,`Usage remains within ${width}px`);
-      assert.equal(await usage.locator('.du-chart').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
-      if (width>=390) assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+      assert.equal(await fits(),true,`No Insights overflow at ${width}px`);
     }
     await page.setViewportSize({width:390,height:900});
-    await period(14).click();
-    if (shots) await capture('after-mobile.png');
-    await page.locator('.ins-section-nav a[href="#adherence"]').click();
-    await page.locator('.ins-section-nav a[href="#adherence"][aria-current="location"]').waitFor();
-    assert.equal(await page.locator('#adherence .ins-day').count(),7);
+    if (shots) await page.screenshot({path:join(shots,'usage-mobile.png'),fullPage:true,animations:'disabled'});
+
+    // Tabs: click, arrow keys, and links from the earlier single-page layout.
+    await page.locator('#tab-practice').click();
+    assert.equal(await page.locator('#tab-practice').getAttribute('aria-selected'),'true');
+    assert.equal(new URL(page.url()).hash,'#practice');
+    assert.equal(await usage.isHidden(),true);
+    await page.locator('#tab-practice').press('ArrowRight');
+    assert.equal(await page.locator('#tab-usage').evaluate(el=>el===document.activeElement&&el.getAttribute('aria-selected')),'true');
+    await page.goto(server.origin + insightsPath + '#adherence');
+    await page.locator('#insights[aria-busy="false"]').waitFor();
+    assert.equal(await page.locator('#tab-practice').getAttribute('aria-selected'),'true');
+    assert.match(await page.locator('#week-progress-value').innerText(),/^\d+ of \d+$|^None due$/);
+    assert.equal(await page.locator('#levels-body [data-practice-level]').count(),4);
+    assert.ok(await page.locator('#recent-body [data-practice]').count()<=3);
+
+    await page.goto(server.origin + insightsPath + '#beyond');
+    await page.locator('#insights[aria-busy="false"]').waitFor();
+    assert.equal(await page.locator('#tab-offline').getAttribute('aria-selected'),'true');
+    const today = page.locator('#month-body [aria-current="date"]');
+    assert.equal(await today.count(),1);
+    const recorded = await page.locator('#month-body [data-state="recorded"]').count();
+    assert.equal(await page.locator('#month-count').innerText(),`${recorded} ${recorded===1?'day':'days'} recorded`);
+    assert.equal(await page.locator('#month-next').isDisabled(),true);
+    assert.equal(await page.locator('#participation-body .ins-row').count()>=2,true);
+    for (const width of [390,320]) {
+      await page.setViewportSize({width,height:900});
+      assert.equal(await fits(),true,`Offline Life fits ${width}px`);
+      await page.locator('#tab-practice').click();
+      assert.equal(await fits(),true,`Plan & Practice fits ${width}px`);
+      await page.locator('#tab-offline').click();
+    }
+    if (shots) await page.screenshot({path:join(shots,'offline-mobile.png'),fullPage:true,animations:'disabled'});
     assert.deepEqual(errors,[]);
-    console.log('PASS Digital Usage period totals, website shares, accessible interactions, responsive layout and plan navigation');
+    console.log('PASS Insights tabs, usage totals and top websites, last three days, weekly progress, practice levels and offline month');
   } finally {
     await browser.close();
     await server.close();

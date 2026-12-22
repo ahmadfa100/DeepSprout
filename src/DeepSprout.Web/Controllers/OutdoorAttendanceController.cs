@@ -39,6 +39,9 @@ public sealed partial class OutdoorAttendanceController(DeepSproutV5DbContext db
             var host = await SessionTeam.Resolve(db, session, input.Host, actor, now, ct);
             var supervisors = await SessionTeam.Supervisors(db, session, input.AttendanceSupervisors, now, ct);
             if (host is null || supervisors is null) return BadRequest("Choose eligible activity staff.");
+            var team = input.AttendanceSupervisors is not null ? supervisors : await db.StaffAppointment.Where(staff =>
+                SessionTeam.Duties(db, session.Id).Any(duty => duty.StaffAppointmentId == staff.Id)).ToArrayAsync(ct);
+            if (await SessionTeam.TeamConflict(db, session, host.Person, team, ct) is { } clash) return Conflict(clash);
             var previousLink = session.ProtectedLinkRef;
             if (input.MeetingLink != null && InitiativeSessions.Allows(session.Mode, "Online"))
             {

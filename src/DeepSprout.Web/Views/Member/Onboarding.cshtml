@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en" style="background:#fbf6ea">
 <head>
-  <link rel="icon" type="image/png" href="../../../../assets/brand/logo.png">
+  <link rel="icon" type="image/png" href="/assets/brand/logo.png">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fbf6ea">
@@ -11,20 +11,20 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@@9..40,400;9..40,500;9..40,600;9..40,700&family=Kalam:wght@@700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="quick-setup.css">
+  <link rel="stylesheet" href="/src/pages/member/onboarding/quick-setup.css">
   <style>@@view-transition{navigation:auto}</style>
-  <script src="../../../js/data/personal-access.js" defer></script>
-  <script src="../../../../src/js/utils/storage.js" defer></script>
-  <script src="../../../../src/js/data/account.js" defer></script>
-  <script src="quick-setup.js" defer></script>
+  <script src="/src/js/data/personal-access.js" defer></script>
+  <script src="/src/js/utils/storage.js" defer></script>
+  <script src="/src/js/data/account.js" defer></script>
+  <script src="/src/pages/member/onboarding/quick-setup.js" defer></script>
 </head>
-<body data-page="onboarding" data-root="../../../../">
+<body data-page="onboarding" data-root="/">
   <div class="qs" id="qs" data-step="meet">
     <svg class="qs-botanical qs-botanical-a" viewBox="0 0 220 260" aria-hidden="true"><path d="M30 250C40 170 70 110 130 60" fill="none" stroke="#7f9c6a" stroke-width="3" stroke-linecap="round"/><path d="M58 170c-30-6-44-26-40-50 26 2 42 22 40 50Z" fill="#c9dbb0" stroke="#7f9c6a" stroke-width="2.4"/><path d="M84 122c-6-30 8-52 34-58 6 26-8 48-34 58Z" fill="#d7e5c2" stroke="#7f9c6a" stroke-width="2.4"/><path d="M110 84c18-24 44-30 66-18-14 22-40 30-66 18Z" fill="#c9dbb0" stroke="#7f9c6a" stroke-width="2.4"/></svg>
     <svg class="qs-botanical qs-botanical-b" viewBox="0 0 240 200" aria-hidden="true"><path d="M230 190C170 170 120 130 90 70" fill="none" stroke="#7f9c6a" stroke-width="3" stroke-linecap="round"/><path d="M160 152c4-30 26-44 50-40-2 26-22 42-50 40Z" fill="#d7e5c2" stroke="#7f9c6a" stroke-width="2.4"/><path d="M118 110c-28-10-38-34-30-56 24 6 36 30 30 56Z" fill="#c9dbb0" stroke="#7f9c6a" stroke-width="2.4"/><circle cx="92" cy="64" r="9" fill="#f6d27a" stroke="#7f9c6a" stroke-width="2.4"/></svg>
 
     <header class="qs-top">
-      <a class="qs-brand" href="../../../../index.html" aria-label="DeepSprout home"><svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="#1f3a2b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 36V20"/><path d="M20 22C10 22 5 16 5 7c9 0 15 5 15 15Z" fill="#a9c58c"/><path d="M20 19c0-9 6-14 15-14 0 9-6 14-15 14Z" fill="#a9c58c"/></svg><span>DeepSprout</span></a>
+      <a class="qs-brand" href="/" aria-label="DeepSprout home"><svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="#1f3a2b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 36V20"/><path d="M20 22C10 22 5 16 5 7c9 0 15 5 15 15Z" fill="#a9c58c"/><path d="M20 19c0-9 6-14 15-14 0 9-6 14-15 14Z" fill="#a9c58c"/></svg><span>DeepSprout</span></a>
       <div class="qs-progress" id="qs-progress" aria-hidden="true">
         <p class="qs-progress-label"><span id="qs-count">Question 1 of 6</span><span class="qs-progress-saved" id="qs-saved"></span></p>
         <div class="qs-progress-track"><span class="qs-progress-fill" id="qs-fill"></span></div>
@@ -46,7 +46,7 @@
         </div>
         <figure class="qs-bimo">
           <span class="qs-bimo-halo" aria-hidden="true"></span>
-          <img src="../../../../assets/hero-v2/bimo-awake.png" alt="Azm, the DeepSprout guide" width="700" height="860">
+          <img src="/assets/hero-v2/bimo-awake.png" alt="Azm, the DeepSprout guide" width="700" height="860">
         </figure>
       </section>
 
@@ -71,8 +71,8 @@
             <button class="qs-btn qs-btn-primary" type="button" id="ready-story">Explore the Story <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
           </div>
           <div class="qs-returning" id="qs-returning" hidden>
-            <a class="qs-btn qs-btn-quiet" href="../../../../index.html">Go to Home</a>
-            <a class="qs-btn qs-btn-quiet" href="?step=setup">Change my answers</a>
+            <a class="qs-btn qs-btn-quiet" href="/">Go to Home</a>
+            <a class="qs-btn qs-btn-quiet" href="/member/onboarding?step=setup">Change my answers</a>
           </div>
         </div>
       </section>

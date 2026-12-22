@@ -19,7 +19,7 @@ export default f => ({
         changed: 'Nothing is recorded until the person completes account creation or a partner application.',
         visible: 'Public pages only: landing, How It Works, pricing, help and legal pages.',
         rules: ['Register shows exactly two top-level choices (§3.2).', 'There is no public Register as Admin, no self-issued Supervisor role and no generic Invited Student card (§2.2).', 'Partner is a registration path, not a security role.'],
-        where: ['index.html', 'register.html', 'partners.html', 'login.html']
+        where: ['', 'register', 'partners', 'login']
       },
       spec: ['§2.2', '§3.1', '§3.2'], scenarios: ['A']
     },
@@ -39,7 +39,7 @@ export default f => ({
         visible: 'Only the person. Their onboarding resumes where they left off on every return.',
         rules: ['One identity, multiple authorized workspaces; never one account per role (§1.3, D45).', 'Normal logout, recovery and login errors exist; OTP for invited students (§3.3).'],
         fails: ['An already-registered email signs in instead of creating a duplicate identity.'],
-        where: ['register.html', 'onboarding.html']
+        where: ['register', 'member/onboarding']
       },
       simulated: 'Authentication, email verification and recovery are local demonstrations in the static client.',
       spec: ['§1.3', '§2.2', '§3.3', 'D45'], scenarios: ['A']
@@ -60,7 +60,7 @@ export default f => ({
         changed: 'Application records move to Submitted / Pending Verification. No workspace access is granted yet.',
         visible: 'Applicants see their pending status; the Platform Admin verification queues receive the applications.',
         rules: ['Institution Representative: person and organization identity, official contact, type, coverage, representative authority and evidence (§15).', 'Outdoor Provider: entity details and operating responsibility (§16).', 'Independent Coach: professional capability under the verification policy (§13).', 'An Institution-invited Coach does not apply here; they accept an invitation (Chapter 3).'],
-        where: ['partners.html', 'admin/organizations', 'admin/providers', 'admin/mentor-applications']
+        where: ['partners', 'admin/organizations', 'admin/providers', 'admin/mentor-applications']
       },
       spec: ['§2.2', '§13', '§15', '§16', '§21.4 A'], scenarios: ['B', 'D', 'E']
     },
@@ -121,7 +121,7 @@ export default f => ({
         changed: 'Nothing.',
         visible: 'Public visitors never see an Admin or Supervisor option.',
         rules: ['Admin is privately provisioned and audited (§3.3, §19).', 'Supervisors are invited by a Representative (Initiative scope) or a Provider (assigned sessions/cohorts) (§17).', 'Continue as Admin (Demo) is permitted only as a clearly labeled simulation (D16).'],
-        where: ['login.html', 'organization/team', 'provider/supervisors']
+        where: ['login', 'organization/team', 'provider/supervisors']
       },
       spec: ['§2.2', '§3.3', '§17', 'D15', 'D16'], scenarios: []
     },

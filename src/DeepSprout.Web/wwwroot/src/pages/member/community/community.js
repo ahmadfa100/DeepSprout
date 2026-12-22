@@ -11,6 +11,7 @@ import { communityRequest } from '../../../js/data/community-api.js';
   const live = document.body.dataset.communityMode === 'server';
   const morePosts = document.querySelector('#load-posts');
   const newPost = document.querySelector('#new-post');
+  const commentComposer = document.querySelector('#comment-composer');
   const postStatus = {Draft:'Awaiting approval', Hidden:'Hidden by moderation', Removed:'Removed'};
   const postPath = id => '/posts/' + encodeURIComponent(id);
   const hiddenThisVisit = new Set();
@@ -21,6 +22,7 @@ import { communityRequest } from '../../../js/data/community-api.js';
     form.querySelector('.dialog-note').textContent = 'Your post appears in the Community feed after Admin approval.';
   } else {
     feed.prepend(document.querySelector('#demo-posts').content.cloneNode(true));
+    feed.querySelectorAll('.post-comments').forEach(panel => panel.append(commentComposer.content.cloneNode(true)));
   }
   const storageKey = 'deepsprout-community-demo-v1';
   let state = { posts: [], liked: {}, saved: {}, reports: [], moderation: {} };
@@ -108,8 +110,9 @@ import { communityRequest } from '../../../js/data/community-api.js';
     element.className = className;
     element.type = 'button';
     element.setAttribute('aria-label', label);
-    if (className !== 'comment-button') element.setAttribute('aria-pressed', 'false');
+    element.setAttribute(className === 'comment-button' ? 'aria-expanded' : 'aria-pressed', 'false');
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('aria-hidden', 'true');
     const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
     use.setAttribute('href', `#icon-${icon}`);
     svg.append(use);
@@ -131,8 +134,10 @@ import { communityRequest } from '../../../js/data/community-api.js';
     card.dataset.search = `${post.title} ${post.message} You ${post.category}`.toLowerCase();
     const avatar = document.createElement('img');
     avatar.className = 'post-avatar';
-    avatar.src = live ? '../../../../assets/brand/floral-mark.png' : '../../../../assets/community/avatar-sara.png';
+    avatar.src = live ? '/assets/brand/floral-mark.png' : '/assets/community/avatar-sara.png';
     avatar.alt = '';
+    avatar.width = 52;
+    avatar.height = 52;
     const author = document.createElement('div');
     author.className = 'post-author';
     const name = document.createElement('strong'); name.textContent = live ? post.author : 'You';
@@ -141,11 +146,11 @@ import { communityRequest } from '../../../js/data/community-api.js';
       time.dateTime = post.publishedAt || post.createdAt;
       time.textContent = new Date(time.dateTime).toLocaleDateString(undefined, {dateStyle:'medium'});
     }
-    author.append(name, time);
     const body = document.createElement('div'); body.className = 'post-body';
     const badge = document.createElement('span');
     badge.className = `post-badge ${post.category}`;
     badge.textContent = ({progress:'✓ Progress',tips:'! Tips & Resources',questions:'? Questions',challenges:'★ Challenges',wins:'★ Wins'})[post.category] || 'Progress';
+    author.append(name, badge, time);
     const title = document.createElement('h2'); title.textContent = post.title;
     const message = document.createElement('p'); message.textContent = post.message;
     const actions = document.createElement('div'); actions.className = 'post-actions';
@@ -161,19 +166,20 @@ import { communityRequest } from '../../../js/data/community-api.js';
       status.textContent = postStatus[post.status];
       actions.append(status);
     }
-    body.append(badge, title, message, actions);
+    body.append(title, message);
     const art = document.createElement('img');
-    art.className = 'post-image'; art.src = '../../../../assets/community/post-win.png'; art.alt = 'A sprout in a sunset landscape';
+    art.className = 'post-image';
+    art.src = '/assets/community/post-win.png';
+    art.alt = '';
+    art.width = 173;
+    art.height = 112;
     const more = document.createElement('button'); more.className = 'post-more'; more.type = 'button'; more.textContent = '•••'; more.setAttribute('aria-label', 'More options for post');
     const comments = document.createElement('div'); comments.className = 'post-comments'; comments.hidden = true;
-    const heading = document.createElement('strong'); heading.textContent = 'Conversation';
     const text = document.createElement('p'); text.textContent = 'Be the first to add encouragement.';
-    const commentForm = document.createElement('form'); commentForm.className = 'comment-form';
-    const input = document.createElement('input'); input.placeholder = 'Add some encouragement...'; input.setAttribute('aria-label', 'Write a comment');
-    input.maxLength = 2000;
-    const submit = document.createElement('button'); submit.type = 'submit'; submit.textContent = 'Post';
-    commentForm.append(input, submit); comments.append(heading, text, commentForm);
-    card.append(avatar, author, body, art, more, comments);
+    const composer = commentComposer.content.cloneNode(true);
+    composer.querySelector('input').maxLength = 2000;
+    comments.append(text, composer);
+    card.append(avatar, author, more, body, art, actions, comments);
     return card;
   };
   const addPost = post => {
@@ -258,6 +264,7 @@ import { communityRequest } from '../../../js/data/community-api.js';
     } else if (target.classList.contains('comment-button')) {
       const comments = card.querySelector('.post-comments');
       comments.hidden = !comments.hidden;
+      target.setAttribute('aria-expanded', String(!comments.hidden));
       if (!comments.hidden) comments.querySelector('input').focus();
     } else if (target.classList.contains('post-more')) {
       const menu = card.querySelector('.post-menu');
@@ -341,19 +348,27 @@ import { communityRequest } from '../../../js/data/community-api.js';
   async function loadComments(card, after = 0) {
     const panel = card.querySelector('.post-comments');
     const { comments, next } = await communityRequest(postPath(card.id) + '/comments?after=' + after);
-    if (!after) panel.querySelectorAll('p, [data-more-comments]').forEach(line => line.remove());
+    if (!after) panel.querySelectorAll(':scope > p, .comment-entry, [data-more-comments]').forEach(line => line.remove());
     const commentForm = panel.querySelector('form');
     for (const comment of comments) {
-      const line = document.createElement('p');
-      line.textContent = comment.author + ': ' + comment.body;
+      const line = document.createElement('div');
+      line.className = 'comment-entry';
+      const avatar = commentForm.querySelector('.comment-avatar').cloneNode(true);
+      const content = document.createElement('div');
+      const author = document.createElement('strong');
+      author.textContent = comment.author;
+      const message = document.createElement('p');
+      message.textContent = comment.body;
+      content.append(author, message);
+      line.append(avatar, content);
       if (!comment.own) {
         const report = document.createElement('button');
         report.type = 'button';
-        report.className = 'cancel-button';
+        report.className = 'comment-report';
         report.dataset.action = 'report-comment';
         report.dataset.comment = comment.id;
         report.textContent = 'Report';
-        line.append(' ', report);
+        line.append(report);
       }
       commentForm.before(line);
     }
@@ -390,6 +405,7 @@ import { communityRequest } from '../../../js/data/community-api.js';
         panel.hidden = false;
         panel.querySelector('input').focus();
       } else panel.hidden = true;
+      target.setAttribute('aria-expanded', String(!panel.hidden));
       return;
     }
     if (target.dataset.moreComments) {
@@ -578,6 +594,21 @@ import { communityRequest } from '../../../js/data/community-api.js';
 
   // Arriving from "Share" on the Garden: open the composer prefilled. The
   // person still decides whether to post — nothing is shared automatically.
+  // Arriving from an Azm draft: the same composer, prefilled with the draft the person edited in Azm.
+  // It is still only posted when they press Post.
+  if (new URLSearchParams(location.search).get('draft') === 'azm') {
+    let draft = null;
+    try { draft = JSON.parse(sessionStorage.getItem('deepsprout-azm-draft') || 'null'); sessionStorage.removeItem('deepsprout-azm-draft'); } catch { draft = null; }
+    if (draft) {
+      if (live) openComposer();
+      const category = form.querySelector('[name="category"]');
+      if ([...category.options].some(option => option.value === draft.category)) category.value = draft.category;
+      form.querySelector('[name="title"]').value = String(draft.title || '').slice(0, 100);
+      form.querySelector('[name="message"]').value = String(draft.message || '').slice(0, 600);
+      if (!live) dialog.showModal();
+      form.querySelector('[name="message"]').focus();
+    }
+  }
   const shared = new URLSearchParams(location.search).get('share');
   if (shared) {
     if (live) openComposer();

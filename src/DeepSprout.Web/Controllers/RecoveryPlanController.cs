@@ -15,7 +15,7 @@ namespace DeepSprout.Web.Controllers;
 [Route("api/recovery-plan")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed partial class RecoveryPlanController(DeepSproutV5DbContext db, IAntiforgery antiforgery,
-    PracticeCatalog catalog, TimeProvider clock) : ControllerBase
+    PracticeCatalog catalog, TimeProvider clock, Entitlements entitlements) : ControllerBase
 {
     [HttpGet]
     public Task<ActionResult<RecoveryPlanState>> Read(CancellationToken ct) => Update(null, null, ct);

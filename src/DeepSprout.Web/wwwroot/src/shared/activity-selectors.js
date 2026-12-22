@@ -9,7 +9,7 @@ import {checkInWindow} from '../workspaces/initiative-rules.js';
 import {kindLabel} from '../workspaces/activity-rules.js';
 import {activityOwnerApproved,activityOpen,activityOwner,seats,occupied,clockDay,nowMs} from '../workspaces/domain.js';
 
-export const activityBookingLink = experienceId => `src/pages/member/explore/explore.html#experience=${encodeURIComponent(experienceId)}`;
+export const activityBookingLink = experienceId => `/member/explore#experience=${encodeURIComponent(experienceId)}`;
 
 export function outdoorActivityCard(s,e,personId){
   const owner=activityOwner(s,e);

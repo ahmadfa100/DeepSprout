@@ -2,17 +2,19 @@ import * as u from '../ui.js';
 import {initiativeBuilder} from '../builders/initiative.js';
 import {builderAction} from '../builders/engine.js';
 import {modesFor} from '../commands/institution.js';
-import {renderDashboard,renderInitiativeDetail,renderInitiativeList} from './institution/initiatives.js';
+import {renderInitiativeDetail,renderInitiativeList} from './institution/initiatives.js';
 import {renderCreate,createAction,createChange} from './institution/create.js';
 import * as admissions from './institution/participants-live.js';
 import * as staff from './staff-live.js';
 import * as groups from './institution/groups-live.js';
-import * as reports from './reports-live.js';
+import * as reports from './institution/live-reports.js';
 import {select} from './institution/common.js';
+import {chooseInitiative} from './institution/initiative-choice.js';
 import {loadGarden,renderLiveGarden} from './institution/garden.js';
 import * as sessions from './institution/sessions-live.js';
 import * as attendance from './attendance-live.js';
 import * as outdoor from './institution/activities-live.js';
+import * as dashboard from './dashboard-live.js';
 
 export function workspacePath(institution, path) {
   return path+(path.includes('?') ? '&' : '?')+'institution='+encodeURIComponent(institution);
@@ -57,7 +59,16 @@ const entry = item => ({
 });
 
 export async function load(route, profile) {
+  if (route.page === 'dashboard') return {profile,dashboard:await dashboard.loadInstitution(profile,route)};
   if (['activities','bookings'].includes(route.page)) return {profile,outdoor:await outdoor.load(route,profile)};
+  if (route.page === 'reports') {
+    try {
+      return {profile,reporting:await reports.load(route,profile)};
+    } catch (error) {
+      const initiatives = (await request(selection(profile.id))).map(entry).filter(item=>item.version);
+      return {profile,initiatives,reportError:error.message};
+    }
+  }
   if (route.page === 'initiatives' && route.id && route.id !== 'new') {
     const revision = route.query.get('revision');
     const record = await request('/'+encodeURIComponent(route.id)+(revision ? '?revision='+encodeURIComponent(revision) : ''));
@@ -68,54 +79,32 @@ export async function load(route, profile) {
   const initiatives = (await request(selection(profile.id))).map(entry);
   if (route.page === 'create') return {profile,initiatives,outdoor:await outdoor.load(route,profile)};
   if (['attendance','excuses'].includes(route.page)) {
-    const published = initiatives.filter(item=>item.version);
-    const id = route.query.get('initiative');
-    const attendanceInitiative = id ? published.find(item=>item.id === id) : published[0];
-    if (id && !attendanceInitiative) return {profile,error:'This Initiative is unavailable to your Institution.'};
+    const {chosen:attendanceInitiative,missing} = chooseInitiative(initiatives.filter(item=>item.version),route,profile.id);
+    if (missing) return {profile,error:'This Initiative is unavailable to your Institution.'};
     return {profile,initiatives,attendanceInitiative,attendance:attendanceInitiative ?
       await attendance.load('Representative',attendanceInitiative.id,route.page,route.id) : null};
   }
   if (route.page === 'sessions') {
-    const published = initiatives.filter(item=>item.version);
-    const id = route.query.get('initiative');
-    const sessionInitiative = id ? published.find(item=>item.id === id) :
-      published.find(item=>['Published','RegistrationClosed'].includes(item.status)) || published[0];
-    if (id && !sessionInitiative) return {profile,error:'This Initiative is unavailable to your Institution.'};
+    const {chosen:sessionInitiative,missing} = chooseInitiative(initiatives.filter(item=>item.version),route,profile.id);
+    if (missing) return {profile,error:'This Initiative is unavailable to your Institution.'};
     return {profile,initiatives,sessionInitiative,schedule:sessionInitiative ?
       await sessions.load('Representative',sessionInitiative.id,route.id) : null};
   }
   if (route.page === 'group-garden') {
-    const published = initiatives.filter(item=>item.version);
-    const id = route.query.get('initiative');
-    const selected = id ? published.find(item=>item.id === id) : published[0];
-    if (id && !selected) return {profile,error:'This Initiative is unavailable to your Institution.'};
+    const {chosen:selected,missing} = chooseInitiative(initiatives.filter(item=>item.version),route,profile.id);
+    if (missing) return {profile,error:'This Initiative is unavailable to your Institution.'};
     return {profile,initiatives,garden:selected ? await loadGarden(selected.id,'Representative') : null};
   }
-  if (route.page === 'reports') {
-    const published = initiatives.filter(item=>item.version);
-    const id = route.query.get('initiative');
-    const initiative = id ? published.find(item=>item.id === id) :
-      published.find(item=>item.status === 'Published') || published[0];
-    if (id && !initiative) return {profile,error:'This Initiative is unavailable to your Institution.'};
-    const [reporting,attendanceReport] = await (initiative ? Promise.all([
-      reports.load('Representative',initiative.id,route.query),attendance.load('Representative',initiative.id,'attendance')]) : [null,null]);
-    return {profile,initiatives,reportInitiative:initiative,reporting,attendanceReport};
-  }
   if (route.page === 'team') {
-    const id = route.query.get('initiative');
-    const staffInitiative = id ? initiatives.find(item=>item.id === id) :
-      initiatives.find(item=>['Published','RegistrationClosed'].includes(item.status)) || initiatives[0];
-    if (id && !staffInitiative) return {profile,error:'This Initiative is unavailable to your Institution.'};
+    const {chosen:staffInitiative,missing} = chooseInitiative(initiatives,route,profile.id);
+    if (missing) return {profile,error:'This Initiative is unavailable to your Institution.'};
     if (route.query.get('tab') === 'groups' && staffInitiative?.version)
       return {profile,initiatives,staffInitiative,groups:staffInitiative ? await groups.load(staffInitiative.id) : null};
     return {profile,initiatives,staffInitiative,staff:staffInitiative ? await staff.request('owned/'+staffInitiative.id) : null};
   }
   if (route.page !== 'participants') return {profile,initiatives};
-  const published = initiatives.filter(item=>item.version);
-  const id = route.query.get('initiative');
-  const admissionInitiative = id ? published.find(item=>item.id === id) :
-    published.find(item=>item.status === 'Published') || published[0];
-  if (id && !admissionInitiative) return {profile,error:'This Initiative is unavailable to your Institution.'};
+  const {chosen:admissionInitiative,missing} = chooseInitiative(initiatives.filter(item=>item.version),route,profile.id);
+  if (missing) return {profile,error:'This Initiative is unavailable to your Institution.'};
   const applications = admissionInitiative ? await admissionRequest('/'+admissionInitiative.id) : [];
   return {profile,initiatives,admissionInitiative,applications};
 }
@@ -133,7 +122,7 @@ export function render(ctx) {
   const scoped = builderContext(ctx);
   const {route:r,institutionData:data} = scoped;
   if (['activities','bookings'].includes(r.page)) return outdoor.render(scoped);
-  if (r.page === 'dashboard') return renderDashboard(scoped,data.initiatives);
+  if (r.page === 'dashboard') return dashboard.renderInstitution(scoped,data.dashboard);
   if (r.page === 'participants') return admissions.render(scoped);
   if (['attendance','excuses'].includes(r.page)) {
     const picker = data.attendanceInitiative ? select('live-attendance-initiative','Initiative',data.initiatives.filter(item=>item.version)
@@ -150,13 +139,7 @@ export function render(ctx) {
       .map(item=>[item.id,item.title]),data.garden.initiativeId) : '';
     return renderLiveGarden(data.garden,picker);
   }
-  if (r.page === 'reports') {
-    if (!data.reporting) return u.header('INSTITUTION REPORTS','Reports from your supervisors','There are no published Initiatives to report on.');
-    const picker = select('live-report-initiative','Initiative',data.initiatives.filter(item=>item.version)
-      .map(item=>[item.id,item.title]),data.reportInitiative.id);
-    return reports.render(scoped,'Representative',data.reportInitiative.id,data.reporting,picker)+
-      attendance.summary(scoped,data.attendanceReport,'Representative',data.reportInitiative.id);
-  }
+  if (r.page === 'reports') return reports.render(scoped);
   if (r.page === 'team') {
     if (data.groups) return staff.teamTabs(scoped,data.staffInitiative,'groups')+
       groups.render(scoped,data.groups,data.staffInitiative,staff.teamPicker(data));
@@ -209,6 +192,11 @@ async function save(ctx, path, draft, publish) {
 }
 
 export async function action(action,target,ctx) {
+  if (ctx.route.page === 'dashboard') {
+    if (action === 'dash-week' && ctx.institutionData.dashboard?.attendance) return dashboard.selectWeek(target,ctx.institutionData.dashboard.attendance);
+    if (action === 'dash-retry') return ctx.render();
+    return;
+  }
   const scoped = builderContext(ctx);
   if (['activities','bookings'].includes(ctx.route.page)) return outdoor.action(action,target,scoped);
   if (ctx.institutionData.attendance && action.startsWith('live-att-'))
@@ -216,8 +204,10 @@ export async function action(action,target,ctx) {
   if (ctx.route.page === 'sessions' && ctx.institutionData.schedule && action.startsWith('live-session-'))
     return sessions.action(action,scoped,ctx.institutionData.schedule,ctx.institutionData.sessionInitiative);
   if (ctx.route.page === 'participants') return admissions.action(action,target,scoped,admissionRequest);
-  if (ctx.route.page === 'reports' && ctx.institutionData.reporting)
-    return reports.action(action,target,scoped,'Representative',ctx.institutionData.reportInitiative.id,ctx.institutionData.reporting);
+  if (ctx.route.page === 'reports') {
+    if (action === 'rp-retry') return ctx.render();
+    return;
+  }
   if (ctx.route.page === 'team') return ctx.institutionData.groups ?
     groups.action(action,target,scoped,ctx.institutionData.groups,ctx.institutionData.staffInitiative) : staff.teamAction(action,target,scoped);
   if (createAction(action,target,scoped)) return;
@@ -275,6 +265,8 @@ export async function action(action,target,ctx) {
 }
 
 export function change(target,ctx) {
+  // The dashboard URL already names the Institution, so it is changed with the unscoped ctx.go.
+  if (ctx.route.page === 'dashboard' && dashboard.change(target,ctx,'organization/dashboard')) return;
   if (target.name === 'live-attendance-initiative') {
     builderContext(ctx).go('organization/'+ctx.route.page+'?initiative='+encodeURIComponent(target.value));
     return;
@@ -285,10 +277,6 @@ export function change(target,ctx) {
   }
   if (ctx.route.page === 'group-garden' && target.name === 'live-garden-initiative') {
     builderContext(ctx).go('organization/group-garden?initiative='+encodeURIComponent(target.value));
-    return;
-  }
-  if (ctx.route.page === 'reports' && target.name === 'live-report-initiative') {
-    builderContext(ctx).go('organization/reports?initiative='+encodeURIComponent(target.value));
     return;
   }
   if (ctx.route.page === 'team' && target.name === 'live-team-initiative') {
@@ -312,7 +300,11 @@ export function change(target,ctx) {
 }
 
 export function submit(form,ctx) {
-  if (form.dataset.form === 'live-report-period') return reports.period(form,builderContext(ctx));
+  if (form.dataset.form === 'institution-report-period') return reports.submit(form,builderContext(ctx));
+}
+
+export function mount(ctx) {
+  if (ctx.route.page === 'reports' && ctx.institutionData?.profile) reports.mount(builderContext(ctx));
 }
 
 export function drop(detail,ctx) {

@@ -6,7 +6,8 @@ import {mountMeetingField} from '../meeting-setup.js';
 import {mountSessionMap} from '../session-location.js';
 import {mountSessionTeam} from '../session-team.js';
 
-export function mount() {
+export function mount(ctx) {
+  initiatives.mount(ctx);
   document.querySelectorAll('[data-form=builder] [data-ms-field]').forEach(mountMeetingField);
   document.querySelectorAll('[data-form=builder] [data-live-session-location]').forEach(mountSessionMap);
   document.querySelectorAll('[data-form=builder] [data-session-team]').forEach(mountSessionTeam);
@@ -90,7 +91,10 @@ export async function load(route) {
         // A Representative with exactly one verified Institution opens it directly.
         const mine = await request('mine');
         if (mine.length === 1) {
-          location.replace('#/organization/'+(route.page || 'dashboard')+'?institution='+encodeURIComponent(mine[0].id));
+          // Keep the rest of the link (dashboard tab, filters) so direct links open the same view.
+          const query = new URLSearchParams(route.query);
+          query.set('institution',mine[0].id);
+          location.replace('#/organization/'+(route.page || 'dashboard')+'?'+query);
           return {error:'Opening your Institution…'};
         }
         return {error:'Choose an Institution from Application status.'};
@@ -176,7 +180,8 @@ export function render(ctx) {
     const org = data.profile;
     return u.header('INSTITUTION PROFILE',org.name,'',
       u.link('Initiatives',initiatives.workspacePath(org.id,'organization/initiatives'),'button primary')+
-      '<a class="button quiet" href="/workspaces.html?partner=live#/auth/application-status">Application status</a>')
+      (org.status === 'Verified' ? '<a class="button quiet" href="/pricing?for=organizations">Premium</a>' : '')+
+      '<a class="button quiet" href="/workspaces?partner=live#/auth/application-status">Application status</a>')
       +u.section('Institution details',`<dl class="preview-facts"><div><dt>Status</dt><dd>${e(org.status)}</dd></div>
         <div><dt>Country</dt><dd>${e(org.countryCode)}</dd></div><div><dt>City</dt><dd>${e(org.headquartersCity || '')}</dd></div>
         <div><dt>Official email</dt><dd>${e(org.officialContactEmail || '')}</dd></div></dl>`);

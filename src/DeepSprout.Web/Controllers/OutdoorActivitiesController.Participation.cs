@@ -115,6 +115,15 @@ public sealed partial class OutdoorActivitiesController
             return Conflict("A place is now available. Reload and choose Book a place.");
         }
         var status = full ? "Queued" : "Confirmed";
+        // The organizer's plan limit on confirmed bookings (only while enforcement is on). Waiting-list places are not counted.
+        if (status == "Confirmed" && await entitlements.BookingBlocked(activity.OrganizationId, ct) is { } planLimit)
+            return Entitlements.Limit(this, planLimit, "growth");
+        // A confirmed place commits the participant to every live session of the activity.
+        if (status == "Confirmed")
+            foreach (var slot in await OutdoorActivitySchedule.Sessions(db, activity.Id).AsNoTracking()
+                .Where(row => row.Status == "Published").ToListAsync(ct))
+                if (await SessionTeam.ScheduleConflict(db, actor, slot, ct) is { } clash)
+                    return Conflict($"“{slot.Title}” overlaps “{clash}”, which is already in your schedule.");
         var booking = new ExperienceBooking
         {
             PublicId = input.RequestId, ExperienceId = activity.Id, PersonId = actor, RevisionId = terms.Id,
@@ -157,6 +166,8 @@ public sealed partial class OutdoorActivitiesController
             activity.Status == "Published" && verified && InWindow(terms, now) && SupportsBooking(terms, details) &&
             pinned.ConsentNoticeVersion == terms.ConsentNoticeVersion)
         {
+            if (await entitlements.BookingBlocked(activity.OrganizationId, ct) is { } planLimit)
+                return Entitlements.Limit(this, planLimit, "growth");
             booking.OfferRespondedAtUtc = now;
             booking.ConfirmedAtUtc = now;
             bookings.Change(booking, "Confirmed", actor, "Individual", now);

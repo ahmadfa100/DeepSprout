@@ -11,37 +11,27 @@ const path = require('node:path');
 // The site is one MVC project: page markup lives in Razor views, assets in wwwroot.
 const web = path.resolve(__dirname, '../../src/DeepSprout.Web');
 const root = path.join(web, 'wwwroot');
-const routes = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(web, 'page-routes.json'), 'utf8')).map(r => [r.path, r.view]));
-const viewFile = page => path.join(web, 'Views', routes[page] + '.cshtml');
+const routes = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(web, 'page-routes.json'), 'utf8')).map(r => [r.path, r]));
+const viewFile = page => path.join(web, 'Views', routes[page].view + '.cshtml');
 const problems = [];
 for (const route of ['lab.html', 'src/pages/member/lab/lab.html', 'src/pages/member/lab/assessment.html']) {
   if (routes[route]) problems.push(`Retired route is still in the active page catalog: ${route}`);
 }
 
-/** Pages to check, as [html, ...scripts the page loads]. */
 const pages = [
-  ['src/pages/member/onboarding/onboarding.html'],
-  ['src/pages/member/onboarding/starting-point.html'],
-  ['src/pages/member/explore/explore.html'],
-  ['src/pages/member/profile/profile.html'],
-  ['src/pages/member/weekly-review/weekly-review.html'],
-  ['src/pages/member/training/training.html'],
-  ['src/pages/member/insights/insights.html'],
-  ['src/pages/member/community/community.html'],
-  ['src/pages/member/recovery-plan/recovery-plan.html'],
-  ['index.html'],
-  ['src/pages/member/garden/garden.html'],
-  ['src/pages/member/shield/shield.html']
+  'member/onboarding', 'member/starting-point', 'member/explore', 'member/profile',
+  'member/weekly-review', 'member/activities', 'member/insights', 'member/community',
+  'member/recovery-plan', '', 'garden', 'member/shield'
 ];
 
-const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const matchAll = (text, pattern) => [...text.matchAll(pattern)].map(match => match[1]);
 
-for (const [page] of pages) {
+for (const page of pages) {
   if (!routes[page] || !fs.existsSync(viewFile(page))) {
     problems.push(`${page}: file is missing`);
     continue;
   }
+  const sourceDir = path.dirname(routes[page].aliases.find(alias => alias.startsWith('src/')));
   const dir = path.dirname(page);
   const html = fs.readFileSync(viewFile(page), 'utf8').replaceAll('@@', '@');
   const baseHref = html.match(/<base\s+href="([^"]+)"/)?.[1] || './';
@@ -57,7 +47,10 @@ for (const [page] of pages) {
   ].filter(ref => !/^(https?:)?\/\//.test(ref) && !ref.startsWith('data:'));
 
   // Root-absolute URLs ("/src/...") are served from wwwroot, not from the file system root.
-  const local = ref => ref.startsWith('/') ? path.join(root, ref.split(/[?#]/)[0]) : path.resolve(baseDir, ref.split(/[?#]/)[0]);
+  const local = ref => {
+    const url = ref.replace(/^~\//, '/').split(/[?#]/)[0];
+    return url.startsWith('/') ? path.join(root, url) : path.resolve(baseDir, url);
+  };
   for (const ref of refs) {
     const target = local(ref);
     if (!fs.existsSync(target)) problems.push(`${page}: missing file "${ref}"`);
@@ -80,7 +73,7 @@ for (const [page] of pages) {
     for (const id of matchAll(code, /\sid="([^"$]+)"/g)) ids.add(id);
 
     // Only check pages' own scripts — shared modules are used by many pages.
-    if (!file.includes(path.resolve(root, dir)) || /[\\/]src[\\/](layouts|js)[\\/]/.test(file)) continue;
+    if (!file.startsWith(path.resolve(root, sourceDir) + path.sep)) continue;
 
     for (const lookup of matchAll(code, /getElementById\('([^']+)'\)/g)) {
       if (!ids.has(lookup)) problems.push(`${page}: ${script} looks up #${lookup}, not in the markup`);

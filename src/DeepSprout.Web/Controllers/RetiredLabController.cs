@@ -12,8 +12,11 @@ public sealed class RetiredLabController : Controller
         message = "DeepSprout Lab has been retired. Its assessment API is closed."
     });
 
-    [Route("lab.html")]
-    [Route("src/pages/member/lab/{**path}")]
+    [AcceptVerbs("GET", "HEAD", Route = "lab.html")]
+    [AcceptVerbs("GET", "HEAD", Route = "src/pages/member/lab/{**path}")]
+    public IActionResult RedirectToNotice() => LocalRedirectPermanent(Url.Content("~/lab") + Request.QueryString);
+
+    [Route("lab")]
     public IActionResult Notice()
     {
         Response.StatusCode = StatusCodes.Status410Gone;

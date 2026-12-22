@@ -21,7 +21,7 @@ public sealed partial class InitiativeApplicationsController
     private const string StudentLinkResource = "institution.InitiativeStudentLink";
     private const string StudentEntry = "/account/student-application";
     private const string StudentRoute = "~" + StudentEntry + "/{id:guid}";
-    private const string StudentHome = "/workspaces.html?partner=live#/student/dashboard?initiative=";
+    private const string StudentHome = "/workspaces?partner=live#/student/dashboard?initiative=";
 
     public sealed record StudentForm(string? Token, [EmailAddress, MaxLength(256)] string? Email, [MaxLength(120)] string? Name,
         string? Password, string? ConfirmPassword, string? Code, bool AcceptTerms,

@@ -164,6 +164,28 @@ export function publicPreview(org, d) {
     <article class="iw-explore-detail"><p class="eyebrow">PUBLIC DETAILS</p><h3>${u.esc(d.title || 'Untitled initiative')}</h3><p>${u.esc(d.summary || 'Short summary not written yet.')}</p><dl class="iw-facts is-compact"><div><dt>Who can join</dt><dd>${u.esc(d.audience || '—')} · ages ${u.esc(d.minAge || 0)}–${u.esc(d.maxAge || 'any')}</dd></div><div><dt>Audience country</dt><dd>${u.esc(d.country === 'Other' ? d.countryOther || 'Not specified' : d.country || 'Any country')}</dd></div><div><dt>Applications</dt><dd>${u.esc(u.date(d.registrationOpen))} – ${u.esc(u.date(d.registrationClose))}</dd></div><div><dt>Consent</dt><dd>${u.esc(d.consent || '—')}</dd></div><div><dt>Completion</dt><dd>${u.esc(d.policies?.completion || '—')}</dd></div></dl><p class="iw-muted">${(d.components || []).length} component(s), each joined separately.</p></article></div>`;
 }
 
+// A draft prepared by Azm (src/shared/azm) arrives once through sessionStorage. It only fills an empty new
+// draft; every session and task stays a planned component until the Representative completes and saves it.
+function applyAzmDraft(d, ctx) {
+  let azm = null;
+  try { azm = JSON.parse(sessionStorage.getItem('deepsprout-azm-initiative-draft') || 'null'); sessionStorage.removeItem('deepsprout-azm-initiative-draft'); } catch { return; }
+  if (!azm || typeof azm.title !== 'string') return;
+  const text = (value, max) => String(value || '').trim().slice(0, max);
+  d.title = text(azm.title, 120);
+  d.summary = text(azm.summary, 400);
+  d.objective = text(azm.objective, 400);
+  d.audience = text(azm.audience, 120);
+  const mode = azm.participationMode === 'Face-to-Face' ? 'In-person' : azm.participationMode;
+  if (DELIVERY_MODES.some(m => m[0] === mode)) d.deliveryMode = mode;
+  const formats = ctx.liveInstitution ? liveFormats(d.deliveryMode) : sessionFormats(d.deliveryMode);
+  const component = (type, title, description, format) => ({id:ctx.liveInstitution && type === 'Session' ? crypto.randomUUID() : id('component'), type, kind:type,
+    title:text(title, 120), description:text(description, 300), format:formats.includes(format) ? format : formats[0], planned:true, publish:true, attendanceRequired:true, expanded:false});
+  for (const s of Array.isArray(azm.sessions) ? azm.sessions.slice(0, 8) : [])
+    d.components.push(component('Session', s.title, `Week ${s.week}. ${s.description || ''}`, s.format === 'Online' ? 'Online' : 'In-person'));
+  for (const t of Array.isArray(azm.tasks) ? azm.tasks.slice(0, 6) : [])
+    d.components.push(component('Structured Group Activity', t.title, t.description));
+}
+
 export function initiativeBuilder(ctx, existing) {
   const org = ctx.liveInstitution || orgFor(ctx.s);
   const revising = ctx.liveInstitution && isPublished(existing?.status);
@@ -178,6 +200,7 @@ export function initiativeBuilder(ctx, existing) {
     const validOutdoor=c.type!=='Outdoor Activity'||ctx.s.experiences.some(e=>e.id===c.resourceId&&e.ownerId===org.id&&!['Cancelled','Archived'].includes(e.status));
     return {...c,planned:!validOutdoor||(!c.resourceId&&['Outdoor Activity','Mentor Program','Competition'].includes(c.type))||!String(c.title||'').trim()||(c.type==='Session'&&(!c.date||!c.time||!c.endTime))};
   });
+  if (!existing && !d.title) applyAzmDraft(d, ctx);
   d.ownerId ||= org.id;
   d.cost ||= {type:'Free', price:0, currency:'JOD'}; d.cover ||= {image:'', alt:''}; d.policies = {...DEFAULT_POLICIES, ...(d.policies || {})};
   // Overall delivery mode: chosen on Create New (?mode=…) for a fresh draft; older drafts derive it from their modes.

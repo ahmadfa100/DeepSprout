@@ -119,7 +119,9 @@
       const { select, trigger } = this;
       const option = select.options[nativeIndex.get.call(select)];
       const placeholder = !option || (option.value === '' && isPlaceholder(select, option));
+      this.wrap.hidden = select.hidden;
       this.valueLabel.textContent = option ? option.textContent.trim() : (select.options[0]?.textContent.trim() || 'Choose…');
+      trigger.title = this.valueLabel.textContent;
       trigger.classList.toggle('is-placeholder', placeholder);
       trigger.disabled = select.disabled;
       trigger.setAttribute('aria-label', labelText(select));

@@ -39,7 +39,7 @@ export function notify(s,recipientId,text,link='',kind='update',metadata={}) {
   (s.notifications||=[]).unshift({id:id('notice'),recipientId,actorId:recipientId,text,link,kind,created:now(),read:false,...metadata});
 }
 export function audit(s,actorId,action,resource,reason='') { s.audit.unshift({id:id('audit'),actorId,action,resource,reason,result:'Saved locally',created:now()}); if(s.settings.emailNotices&&s.profileNotes[actorId]?.notices!==false)s.notifications.unshift({id:id('notice'),actorId,text:`${action}: ${resource}`,created:now(),read:false}); }
-export const bookingDestination=(s,b)=>s.people.find(p=>p.id===b.personId)?.individual?`src/pages/member/explore/explore.html#experience=${encodeURIComponent(b.experienceId)}`:`workspaces.html#/participant/bookings/${b.id}`;
+export const bookingDestination=(s,b)=>s.people.find(p=>p.id===b.personId)?.individual?`/member/explore#experience=${encodeURIComponent(b.experienceId)}`:`/workspaces#/participant/bookings/${b.id}`;
 export function bookingNotice(s,b,text,kind,extra={}){notify(s,b.personId,text,bookingDestination(s,b),kind,{experienceId:b.experienceId,bookingId:b.id,...extra});}
 /** Seat-offer hold time: the activity's own policy, else the platform default (stored under its historical settings key). */
 export const offerHours=(s,e)=>Number(e?.offerHours||s.settings.providerOfferHours||24);

@@ -12,39 +12,47 @@ public sealed class PagesController(PageCatalog pages, DeepSproutV5DbContext db,
 {
     [Authorize]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public Task<IActionResult> ShowProtected(string page, CancellationToken ct) =>
+    public Task<IActionResult> ShowProtected(string? page, CancellationToken ct) =>
         User.HasClaim(PersonalRecords.IndividualClaim, "true") ? Show(page, ct) :
-            Task.FromResult<IActionResult>(LocalRedirect("/workspaces.html?partner=live#/student/dashboard"));
+            Task.FromResult<IActionResult>(LocalRedirect("/workspaces?partner=live#/student/dashboard"));
 
-    public async Task<IActionResult> Show(string page, CancellationToken ct)
+    public async Task<IActionResult> Show(string? page, CancellationToken ct)
     {
         if (!HttpMethods.IsGet(Request.Method) && !HttpMethods.IsHead(Request.Method))
         {
             return StatusCode(StatusCodes.Status405MethodNotAllowed);
         }
 
-        if (!pages.TryGetView(page, out var view))
+        if (!pages.TryGetView(page ?? "", out var view))
         {
             return NotFound();
         }
 
-        if (page.Equals("404.html", StringComparison.OrdinalIgnoreCase))
+        if (page == "member/dashboard") return LocalRedirect(Url.Content("~/") + Request.QueryString);
+        if (page == "partners")
+        {
+            var query = QueryString.Create(Request.Query.Where(pair =>
+                !pair.Key.Equals("partner", StringComparison.OrdinalIgnoreCase))).Add("partner", "true");
+            return LocalRedirect(Url.Content("~/register") + query);
+        }
+
+        if (page == "not-found")
         {
             Response.StatusCode = StatusCodes.Status404NotFound;
             Response.Headers.CacheControl = "no-store";
         }
 
-        var adminPage = page.Equals("admin.html", StringComparison.OrdinalIgnoreCase);
-        var workspacesPage = page.Equals("workspaces.html", StringComparison.OrdinalIgnoreCase);
+        var adminPage = page == "admin";
+        var workspacesPage = page == "workspaces";
         if (adminPage || workspacesPage) Response.Headers.CacheControl = "no-store";
-        if (page == "workspaces.html" && Request.Query["partner"] == "live" && Request.Query["staffInvite"] != "1" &&
+        if (workspacesPage && Request.Query["partner"] == "live" && Request.Query["staffInvite"] != "1" &&
             User.Identity?.IsAuthenticated != true) return Challenge();
         if (adminPage)
         {
             if (User.Identity?.IsAuthenticated != true) return Challenge();
             if (await PersonalRecords.PlatformAdminId(db, User, ct) is null) return Forbid();
             if (!environment.IsDevelopment() || Request.Query["demo"] != "1" && Request.Query["legacy"] != "1")
-                return LocalRedirect("/workspaces.html?community=live#/admin/overview");
+                return LocalRedirect("/workspaces?community=live#/admin/overview");
         }
         var liveAdminWorkspace = workspacesPage && Request.Query["community"] == "live";
         if (liveAdminWorkspace)

@@ -1,4 +1,4 @@
-# DeepSprout v4 (87) → v5 (61) Mapping
+# DeepSprout v4 (87) → v5 (63) Mapping
 
 > Generated. Every v4 table has exactly one disposition.
 
@@ -13,15 +13,17 @@
 | **KEEP + MERGE + REMOVE** | **87** |
 | DEFER (from the 129-table database; not in v4, still not built) | 9 |
 
-87 = 58 + 25 + 4. v5 table count = KEEP + owner-approved additions = 58 + 3 = **61**.
+87 = 58 + 25 + 4. v5 table count = KEEP + owner-approved additions = 58 + 5 = **63**.
 
 ## Owner-approved additions (no v4 ancestor)
 
 | v5 table | Approval |
 |---|---|
-| `billing.Subscription` | Owner approval, Phase 9 (4 December 2026): Stripe Sandbox subscriptions. |
-| `billing.Payment` | Owner approval, Phase 9 (4 December 2026): Stripe Sandbox subscriptions. |
+| `billing.Subscription` | Owner approval, Phase 9 (4 December 2026): Stripe Sandbox subscriptions. Extended with owner approval on 22 December 2026 (v5-lean-5): organization plans and JoPACC/CliQ. |
+| `billing.Payment` | Owner approval, Phase 9 (4 December 2026): Stripe Sandbox subscriptions. Extended with owner approval on 22 December 2026 (v5-lean-5): JoPACC/CliQ payment attempts. |
 | `billing.WebhookEvent` | Owner approval, Phase 9 (4 December 2026): Stripe Sandbox subscriptions. |
+| `billing.UsageCounter` | Owner approval (22 December 2026, v5-lean-5): monthly usage allowances, exactly one table (63rd). |
+| `ops.PushSubscription` | Owner approval (21 December 2026): Azm Web Push, exactly one table (62nd). |
 
 | v4 table | Disposition | v5 destination | Reason |
 |---|---|---|---|
@@ -36,11 +38,11 @@
 | `coach.GroupMembership` | **KEEP** | `coach.GroupMembership` | Kept. |
 | `coach.OperationalGroup` | **KEEP** | `coach.OperationalGroup` | Kept. |
 | `coach.ProgramRevision` | **MERGE** | `coach.CoachProgram` | Current published content lives on the program; completion keeps its own frozen BasisJson. |
-| `commercial.EntitlementAllocation` | **DEFER** | — | Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead (unchanged from v4) |
-| `commercial.PlanFeature` | **DEFER** | — | Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead (unchanged from v4) |
-| `commercial.PlanVersion` | **DEFER** | — | Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead (unchanged from v4) |
-| `commercial.Subscription` | **DEFER** | — | Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead (unchanged from v4) |
-| `commercial.UsageLedger` | **DEFER** | — | Commercial plan catalogue, entitlements and usage not built; Phase 9 Stripe Sandbox billing uses the three billing tables instead (unchanged from v4) |
+| `commercial.EntitlementAllocation` | **DEFER** | — | Commercial plan catalogue not built as tables; v5-lean-5 keeps plans and limits in code (SubscriptionPlans) and uses billing.Subscription, billing.Payment and billing.UsageCounter instead (unchanged from v4) |
+| `commercial.PlanFeature` | **DEFER** | — | Commercial plan catalogue not built as tables; v5-lean-5 keeps plans and limits in code (SubscriptionPlans) and uses billing.Subscription, billing.Payment and billing.UsageCounter instead (unchanged from v4) |
+| `commercial.PlanVersion` | **DEFER** | — | Commercial plan catalogue not built as tables; v5-lean-5 keeps plans and limits in code (SubscriptionPlans) and uses billing.Subscription, billing.Payment and billing.UsageCounter instead (unchanged from v4) |
+| `commercial.Subscription` | **DEFER** | — | Commercial plan catalogue not built as tables; v5-lean-5 keeps plans and limits in code (SubscriptionPlans) and uses billing.Subscription, billing.Payment and billing.UsageCounter instead (unchanged from v4) |
+| `commercial.UsageLedger` | **DEFER** | — | Commercial plan catalogue not built as tables; v5-lean-5 keeps plans and limits in code (SubscriptionPlans) and uses billing.Subscription, billing.Payment and billing.UsageCounter instead (unchanged from v4) |
 | `community.Bookmark` | **MERGE** | `community.PostInteraction` | Kind = Bookmark. |
 | `community.Comment` | **KEEP** | `community.Comment` | Kept. |
 | `community.ContentReport` | **KEEP** | `community.ContentReport` | Kept and absorbs columns of merged tables. |

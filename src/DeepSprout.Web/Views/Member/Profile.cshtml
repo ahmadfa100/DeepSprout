@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <link rel="icon" type="image/png" href="../../../../assets/brand/logo.png">
+  <link rel="icon" type="image/png" href="/assets/brand/logo.png">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f9fcf5">
@@ -10,18 +10,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&family=Fraunces:opsz,wght@@9..144,600;9..144,700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../../../../src/styles/style.css">
-  <link rel="stylesheet" href="../../../../src/styles/member-page.css">
-  <link rel="stylesheet" href="profile.css">
-  <link rel="stylesheet" href="../../../../src/layouts/member-layout/member-layout.css">
+  <link rel="stylesheet" href="/src/styles/style.css">
+  <link rel="stylesheet" href="/src/styles/member-page.css">
+  <link rel="stylesheet" href="/src/pages/member/profile/profile.css">
+  <link rel="stylesheet" href="/src/layouts/member-layout/member-layout.css">
 
-  <script src="../../../js/data/personal-access.js" defer></script>
-  <script src="../../../../src/js/utils/storage.js" defer></script>
-  <script src="../../../../src/js/data/account.js" defer></script>
-  <script src="../../../../src/layouts/member-layout/member-layout.js" defer></script>
-  <script src="profile.js" defer></script>
+  <script src="/src/js/data/personal-access.js" defer></script>
+  <script src="/src/js/utils/storage.js" defer></script>
+  <script src="/src/js/data/account.js" defer></script>
+  <script src="/src/layouts/member-layout/member-layout.js" defer></script>
+  <script src="/src/pages/member/profile/profile.js" defer></script>
 </head>
-<body data-page="profile" data-root="../../../../">
+<body data-page="profile" data-root="/">
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
@@ -79,7 +79,7 @@
         <div class="card-head"><div><h2 id="subscription-title">Membership</h2></div></div>
         <p>Recovery, Meaningful Practice and earned Personal Garden progress are free and never depend on a subscription.</p>
         <p>DeepSprout Plus runs as a Stripe Sandbox demonstration: test cards only, no real money.</p>
-        <div class="btn-row"><a class="btn btn-ghost" href="/billing/subscription">My subscription <svg><use href="#i-arrow"/></svg></a><a class="btn btn-ghost" href="../../public/pricing/pricing.html#plans">View plans</a></div>
+        <div class="btn-row"><a class="btn btn-ghost" href="/billing/subscription">My subscription <svg><use href="#i-arrow"/></svg></a><a class="btn btn-ghost" href="/pricing#plans">View plans</a></div>
       </section>
 
       <section class="card" aria-labelledby="setup-title">
@@ -90,7 +90,7 @@
         <p>These are the answers from your first run. Changing them affects what future activities are suggested — it does not rewrite anything already recorded.</p>
         <dl class="pr-answers" id="setup-answers"></dl>
         <div class="btn-row">
-          <a class="btn btn-ghost" href="../onboarding/onboarding.html?step=setup">Change my answers <svg><use href="#i-arrow"/></svg></a>
+          <a class="btn btn-ghost" href="/member/onboarding?step=setup">Change my answers <svg><use href="#i-arrow"/></svg></a>
         </div>
       </section>
 

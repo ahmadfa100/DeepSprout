@@ -54,7 +54,7 @@ IF SCHEMA_ID(N'billing') IS NULL EXEC(N'CREATE SCHEMA [billing] AUTHORIZATION db
 GO
 
 -- 2.2 Tables: primary keys, defaults, CHECK constraints, plain UNIQUE constraints. Foreign keys are added in 2.3 so circular references (root <-> revision) are safe.
--- (1/61) iam.Person — One identity for every person, in every workspace. Also holds the password hash and the platform-staff role.
+-- (1/63) iam.Person — One identity for every person, in every workspace. Also holds the password hash and the platform-staff role.
 CREATE TABLE [iam].[Person] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_Person_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -74,7 +74,7 @@ CREATE TABLE [iam].[Person] (
     CONSTRAINT [CK_Person_PlatformRole] CHECK (PlatformRole IS NULL OR PlatformRole IN ('Admin','Moderator','ContentEditor'))
 );
 GO
--- (2/61) iam.OtpChallenge — Short-lived one-time codes for email verification, email change and password reset.
+-- (2/63) iam.OtpChallenge — Short-lived one-time codes for email verification, email change and password reset.
 CREATE TABLE [iam].[OtpChallenge] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PersonId] bigint NULL,
@@ -91,7 +91,7 @@ CREATE TABLE [iam].[OtpChallenge] (
     CONSTRAINT [CK_OtpChallenge_Status] CHECK (Status IN ('Issued','Consumed','Expired','Locked'))
 );
 GO
--- (3/61) iam.ConsentRecord — What a person agreed to (privacy notice, Digital Shield telemetry), which text version, and when.
+-- (3/63) iam.ConsentRecord — What a person agreed to (privacy notice, Digital Shield telemetry), which text version, and when.
 CREATE TABLE [iam].[ConsentRecord] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PersonId] bigint NOT NULL,
@@ -105,7 +105,7 @@ CREATE TABLE [iam].[ConsentRecord] (
     CONSTRAINT [CK_ConsentRecord_Decision] CHECK (Decision IN ('Accepted','Withdrawn'))
 );
 GO
--- (4/61) org.Organization — An Institution: name, status, profile and settings. Owns initiatives and outdoor activities (v4.1: Kind is Institution only).
+-- (4/63) org.Organization — An Institution: name, status, profile and settings. Owns initiatives and outdoor activities (v4.1: Kind is Institution only).
 CREATE TABLE [org].[Organization] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_Organization_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -126,7 +126,7 @@ CREATE TABLE [org].[Organization] (
     CONSTRAINT [CK_Organization_SettingsJson_IsJson] CHECK ([SettingsJson] IS NULL OR ISJSON([SettingsJson]) = 1)
 );
 GO
--- (5/61) org.OrganizationMember — Which people may act for an Institution (its human Representatives).
+-- (5/63) org.OrganizationMember — Which people may act for an Institution (its human Representatives).
 CREATE TABLE [org].[OrganizationMember] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [OrganizationId] bigint NOT NULL,
@@ -141,7 +141,7 @@ CREATE TABLE [org].[OrganizationMember] (
     CONSTRAINT [CK_OrganizationMember_Status] CHECK (Status IN ('Active','Revoked'))
 );
 GO
--- (6/61) org.VerificationCase — Admin verification of an Institution and its Representative, including "more information" rounds. Kind Coach is legacy history only (v4.1 removed the Coach application queue).
+-- (6/63) org.VerificationCase — Admin verification of an Institution and its Representative, including "more information" rounds. Kind Coach is legacy history only (v4.1 removed the Coach application queue).
 CREATE TABLE [org].[VerificationCase] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_VerificationCase_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -167,7 +167,7 @@ CREATE TABLE [org].[VerificationCase] (
     CONSTRAINT [CK_VerificationCase_MessagesJson_IsJson] CHECK ([MessagesJson] IS NULL OR ISJSON([MessagesJson]) = 1)
 );
 GO
--- (7/61) org.StaffAppointment — Email invitation, acceptance and removal of Coaches and Supervisors for one initiative, or Supervisors for one outdoor activity. Invitation-only: no self-request.
+-- (7/63) org.StaffAppointment — Email invitation, acceptance and removal of Coaches and Supervisors for one initiative, or Supervisors for one outdoor activity. Invitation-only: no self-request.
 CREATE TABLE [org].[StaffAppointment] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_StaffAppointment_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -195,7 +195,7 @@ CREATE TABLE [org].[StaffAppointment] (
     CONSTRAINT [CK_StaffAppointment_Invited] CHECK (NormalizedEmail IS NOT NULL AND TokenHash IS NOT NULL AND ExpiresAtUtc IS NOT NULL AND InvitedByPersonId IS NOT NULL AND InvitedAtUtc IS NOT NULL)
 );
 GO
--- (8/61) personal.IndividualProfile — The personal (Individual) workspace and journey: onboarding stage, Journey Level, goal, versioned setup answers, preferences, Shield settings.
+-- (8/63) personal.IndividualProfile — The personal (Individual) workspace and journey: onboarding stage, Journey Level, goal, versioned setup answers, preferences, Shield settings.
 CREATE TABLE [personal].[IndividualProfile] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PersonId] bigint NOT NULL,
@@ -221,7 +221,7 @@ CREATE TABLE [personal].[IndividualProfile] (
     CONSTRAINT [CK_IndividualProfile_ShieldSettingsJson_IsJson] CHECK ([ShieldSettingsJson] IS NULL OR ISJSON([ShieldSettingsJson]) = 1)
 );
 GO
--- (9/61) lab.InstrumentVersion — The four optional Lab assessments (Digital Habits, Sustained Attention, Inhibitory Control, Depth Challenge) with their scoring version.
+-- (9/63) lab.InstrumentVersion — The four optional Lab assessments (Digital Habits, Sustained Attention, Inhibitory Control, Depth Challenge) with their scoring version.
 CREATE TABLE [lab].[InstrumentVersion] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [InstrumentCode] nvarchar(32) NOT NULL,
@@ -242,7 +242,7 @@ CREATE TABLE [lab].[InstrumentVersion] (
     CONSTRAINT [CK_InstrumentVersion_ContentJson_IsJson] CHECK ([ContentJson] IS NULL OR ISJSON([ContentJson]) = 1)
 );
 GO
--- (10/61) lab.AssessmentAttempt — One optional Lab attempt: kind (Baseline = first official attempt, Official = historical weekly-window attempt, Practice), progress, responses and score. Never required for plan activation; a missing result is unknown, not zero.
+-- (10/63) lab.AssessmentAttempt — One optional Lab attempt: kind (Baseline = first official attempt, Official = historical weekly-window attempt, Practice), progress, responses and score. Never required for plan activation; a missing result is unknown, not zero.
 CREATE TABLE [lab].[AssessmentAttempt] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_AssessmentAttempt_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -273,7 +273,7 @@ CREATE TABLE [lab].[AssessmentAttempt] (
     CONSTRAINT [CK_AssessmentAttempt_ResponsesJson_IsJson] CHECK ([ResponsesJson] IS NULL OR ISJSON([ResponsesJson]) = 1)
 );
 GO
--- (11/61) recovery.RecoveryCycle — A recovery cycle (about 28 days): Preview → Active → Review → Ended. Activation needs no Lab result.
+-- (11/63) recovery.RecoveryCycle — A recovery cycle (about 28 days): Preview → Active → Review → Ended. Activation needs no Lab result.
 CREATE TABLE [recovery].[RecoveryCycle] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_RecoveryCycle_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -299,7 +299,7 @@ CREATE TABLE [recovery].[RecoveryCycle] (
     CONSTRAINT [CK_RecoveryCycle_Activated] CHECK (Status IN ('Draft','Preview','Cancelled') OR ActivatedAtUtc IS NOT NULL)
 );
 GO
--- (12/61) recovery.PlanRevision — The plan and each adjustment of it (Draft → Accepted → Superseded). The preliminary Week 1 plan is a Draft; only the person's explicit activation accepts it.
+-- (12/63) recovery.PlanRevision — The plan and each adjustment of it (Draft → Accepted → Superseded). The preliminary Week 1 plan is a Draft; only the person's explicit activation accepts it.
 CREATE TABLE [recovery].[PlanRevision] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [CycleId] bigint NOT NULL,
@@ -321,7 +321,7 @@ CREATE TABLE [recovery].[PlanRevision] (
     CONSTRAINT [CK_PlanRevision_PlanJson_IsJson] CHECK (ISJSON([PlanJson]) = 1)
 );
 GO
--- (13/61) recovery.ScheduledAction — A dated, measurable action of the plan (a practice or an offline routine) and whether it was done.
+-- (13/63) recovery.ScheduledAction — A dated, measurable action of the plan (a practice or an offline routine) and whether it was done.
 CREATE TABLE [recovery].[ScheduledAction] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [CycleId] bigint NOT NULL,
@@ -341,7 +341,7 @@ CREATE TABLE [recovery].[ScheduledAction] (
     CONSTRAINT [CK_ScheduledAction_Status] CHECK (Status IN ('Due','Completed','Missed','Rescheduled','Cancelled','Excluded'))
 );
 GO
--- (14/61) recovery.WeeklyReview — The weekly review decision (and the self-reported phone minutes).
+-- (14/63) recovery.WeeklyReview — The weekly review decision (and the self-reported phone minutes).
 CREATE TABLE [recovery].[WeeklyReview] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [CycleId] bigint NOT NULL,
@@ -358,7 +358,7 @@ CREATE TABLE [recovery].[WeeklyReview] (
     CONSTRAINT [CK_WeeklyReview_Decision] CHECK (DecisionCode IN ('AcceptNext','KeepPace','Adjust','AutoContinued'))
 );
 GO
--- (15/61) activity.PracticeDefinition — The catalog of practices (code, type, title, status). Content lives in PracticeVersion.
+-- (15/63) activity.PracticeDefinition — The catalog of practices (code, type, title, status). Content lives in PracticeVersion.
 CREATE TABLE [activity].[PracticeDefinition] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [Code] nvarchar(64) NOT NULL,
@@ -372,7 +372,7 @@ CREATE TABLE [activity].[PracticeDefinition] (
     CONSTRAINT [CK_PracticeDefinition_Status] CHECK (Status IN ('Draft','Published','Deprecated','Retired'))
 );
 GO
--- (16/61) activity.PracticeVersion — Immutable content of one version of a practice. Plans, attempts and assignments point at the version they used, so the original content can always be re-opened (audit B1; provisional owner assumption restored in the submission).
+-- (16/63) activity.PracticeVersion — Immutable content of one version of a practice. Plans, attempts and assignments point at the version they used, so the original content can always be re-opened (audit B1; provisional owner assumption restored in the submission).
 CREATE TABLE [activity].[PracticeVersion] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [DefinitionId] bigint NOT NULL,
@@ -393,7 +393,7 @@ CREATE TABLE [activity].[PracticeVersion] (
     CONSTRAINT [CK_PracticeVersion_RulesJson_IsJson] CHECK ([RulesJson] IS NULL OR ISJSON([RulesJson]) = 1)
 );
 GO
--- (17/61) activity.PracticeAttempt — One run of a practice, with its outcome, score and the resulting tier change.
+-- (17/63) activity.PracticeAttempt — One run of a practice, with its outcome, score and the resulting tier change.
 CREATE TABLE [activity].[PracticeAttempt] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_PracticeAttempt_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -418,7 +418,7 @@ CREATE TABLE [activity].[PracticeAttempt] (
     CONSTRAINT [CK_PracticeAttempt_Progression] CHECK (ProgressionOutcome IS NULL OR ProgressionOutcome IN ('Advanced','Stayed','Regressed'))
 );
 GO
--- (18/61) activity.OfflineRoutine — A routine the person wants to keep away from the screen.
+-- (18/63) activity.OfflineRoutine — A routine the person wants to keep away from the screen.
 CREATE TABLE [activity].[OfflineRoutine] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PersonId] bigint NOT NULL,
@@ -434,7 +434,7 @@ CREATE TABLE [activity].[OfflineRoutine] (
     CONSTRAINT [CK_OfflineRoutine_ScheduleRuleJson_IsJson] CHECK ([ScheduleRuleJson] IS NULL OR ISJSON([ScheduleRuleJson]) = 1)
 );
 GO
--- (19/61) activity.RoutineCheckIn — Done / Skipped for a routine on one local date.
+-- (19/63) activity.RoutineCheckIn — Done / Skipped for a routine on one local date.
 CREATE TABLE [activity].[RoutineCheckIn] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [RoutineId] bigint NOT NULL,
@@ -448,7 +448,7 @@ CREATE TABLE [activity].[RoutineCheckIn] (
     CONSTRAINT [CK_RoutineCheckIn_State] CHECK (State IN ('Done','Skipped'))
 );
 GO
--- (20/61) shield.ExtensionInstallation — A browser extension explicitly paired to a person.
+-- (20/63) shield.ExtensionInstallation — A browser extension explicitly paired to a person.
 CREATE TABLE [shield].[ExtensionInstallation] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PersonId] bigint NOT NULL,
@@ -466,7 +466,7 @@ CREATE TABLE [shield].[ExtensionInstallation] (
     CONSTRAINT [CK_ExtensionInstallation_Status] CHECK (Status IN ('Connected','Disconnected','Revoked'))
 );
 GO
--- (21/61) shield.ProtectionSession — A timed website-protection session.
+-- (21/63) shield.ProtectionSession — A timed website-protection session.
 CREATE TABLE [shield].[ProtectionSession] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_ProtectionSession_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -487,7 +487,7 @@ CREATE TABLE [shield].[ProtectionSession] (
     CONSTRAINT [CK_ProtectionSession_DomainCodesJson_IsJson] CHECK (ISJSON([DomainCodesJson]) = 1)
 );
 GO
--- (22/61) shield.BrowserUsagePeriod — One batch of browser-usage facts from the extension for one local day, with per-site-family seconds.
+-- (22/63) shield.BrowserUsagePeriod — One batch of browser-usage facts from the extension for one local day, with per-site-family seconds.
 CREATE TABLE [shield].[BrowserUsagePeriod] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PersonId] bigint NOT NULL,
@@ -506,7 +506,7 @@ CREATE TABLE [shield].[BrowserUsagePeriod] (
     CONSTRAINT [CK_BrowserUsagePeriod_DomainsJson_IsJson] CHECK ([DomainsJson] IS NULL OR ISJSON([DomainsJson]) = 1)
 );
 GO
--- (23/61) institution.Initiative — The initiative itself: owner organization, lifecycle status, current revision pointer, Builder draft and cancellation.
+-- (23/63) institution.Initiative — The initiative itself: owner organization, lifecycle status, current revision pointer, Builder draft and cancellation.
 CREATE TABLE [institution].[Initiative] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_Initiative_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -529,7 +529,7 @@ CREATE TABLE [institution].[Initiative] (
     CONSTRAINT [CK_Initiative_DraftJson_IsJson] CHECK ([DraftJson] IS NULL OR ISJSON([DraftJson]) = 1)
 );
 GO
--- (24/61) institution.InitiativeRevision — Immutable published terms of an initiative (capacity, dates, cost, audience, form). An edit with a reason creates a new row; applications point at the revision they applied on.
+-- (24/63) institution.InitiativeRevision — Immutable published terms of an initiative (capacity, dates, cost, audience, form). An edit with a reason creates a new row; applications point at the revision they applied on.
 CREATE TABLE [institution].[InitiativeRevision] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [InitiativeId] bigint NOT NULL,
@@ -570,7 +570,7 @@ CREATE TABLE [institution].[InitiativeRevision] (
     CONSTRAINT [CK_InitiativeRevision_PublishedSnapshotJson_IsJson] CHECK (ISJSON([PublishedSnapshotJson]) = 1)
 );
 GO
--- (25/61) institution.InitiativeApplication — A person's application to an initiative, its waiting-list offer and its membership, in one row with a status.
+-- (25/63) institution.InitiativeApplication — A person's application to an initiative, its waiting-list offer and its membership, in one row with a status.
 CREATE TABLE [institution].[InitiativeApplication] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_InitiativeApplication_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -599,7 +599,7 @@ CREATE TABLE [institution].[InitiativeApplication] (
     CONSTRAINT [CK_InitiativeApplication_Status] CHECK (Status IN ('Pending','Queued','Offered','Accepted','Suspended','Rejected','Withdrawn','OfferDeclined','OfferExpired','Removed','Completed','Cancelled','Blocked','BlockLifted'))
 );
 GO
--- (26/61) coach.CoachProgram — RETIRED (v4.1): historical independent coach programs. Read-only; no new programs. Kept so earlier groups, memberships and completions stay attributable.
+-- (26/63) coach.CoachProgram — RETIRED (v4.1): historical independent coach programs. Read-only; no new programs. Kept so earlier groups, memberships and completions stay attributable.
 CREATE TABLE [coach].[CoachProgram] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_CoachProgram_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -621,7 +621,7 @@ CREATE TABLE [coach].[CoachProgram] (
     CONSTRAINT [CK_CoachProgram_PublishedJson_IsJson] CHECK ([PublishedJson] IS NULL OR ISJSON([PublishedJson]) = 1)
 );
 GO
--- (27/61) coach.OperationalGroup — A group under one initiative, with its current coach. ProgramId is legacy history for retired independent programs; new groups need InitiativeId.
+-- (27/63) coach.OperationalGroup — A group under one initiative, with its current coach. ProgramId is legacy history for retired independent programs; new groups need InitiativeId.
 CREATE TABLE [coach].[OperationalGroup] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_OperationalGroup_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -645,7 +645,7 @@ CREATE TABLE [coach].[OperationalGroup] (
     CONSTRAINT [CK_OperationalGroup_Capacity] CHECK (Capacity IS NULL OR (Capacity > 0 AND Capacity <= 500))
 );
 GO
--- (28/61) coach.GroupMembership — Placement in and membership of an initiative group by application. Invited rows are legacy program invitations kept as history.
+-- (28/63) coach.GroupMembership — Placement in and membership of an initiative group by application. Invited rows are legacy program invitations kept as history.
 CREATE TABLE [coach].[GroupMembership] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [GroupId] bigint NOT NULL,
@@ -666,7 +666,7 @@ CREATE TABLE [coach].[GroupMembership] (
     CONSTRAINT [CK_GroupMembership_Identity] CHECK ((Status = 'Invited' AND PersonId IS NULL AND NormalizedEmail IS NOT NULL AND TokenHash IS NOT NULL) OR (Status IN ('Declined','Expired','Revoked') AND (PersonId IS NOT NULL OR (NormalizedEmail IS NOT NULL AND TokenHash IS NOT NULL))) OR (Status IN ('Pending','Active','Ended') AND PersonId IS NOT NULL))
 );
 GO
--- (29/61) task.Assignment — A task a coach gives to a group, with its current text and due date.
+-- (29/63) task.Assignment — A task a coach gives to a group, with its current text and due date.
 CREATE TABLE [task].[Assignment] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_Assignment_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -688,15 +688,17 @@ CREATE TABLE [task].[Assignment] (
     [RevisionNo] int NOT NULL CONSTRAINT [DF_Assignment_RevisionNo] DEFAULT (1),
     [SubmissionOptionsJson] nvarchar(max) NULL,
     [HistoryJson] nvarchar(max) NULL,
+    [AssessmentJson] nvarchar(max) NULL,
     CONSTRAINT [PK_Assignment] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_Assignment_PublicId] UNIQUE ([PublicId]),
     CONSTRAINT [CK_Assignment_Status] CHECK (Status IN ('Draft','Published','Cancelled','Closed')),
     CONSTRAINT [CK_Assignment_ReviewMode] CHECK (ReviewMode IN ('SystemRule','CoachReview')),
     CONSTRAINT [CK_Assignment_SubmissionOptionsJson_IsJson] CHECK ([SubmissionOptionsJson] IS NULL OR ISJSON([SubmissionOptionsJson]) = 1),
-    CONSTRAINT [CK_Assignment_HistoryJson_IsJson] CHECK ([HistoryJson] IS NULL OR ISJSON([HistoryJson]) = 1)
+    CONSTRAINT [CK_Assignment_HistoryJson_IsJson] CHECK ([HistoryJson] IS NULL OR ISJSON([HistoryJson]) = 1),
+    CONSTRAINT [CK_Assignment_AssessmentJson_IsJson] CHECK ([AssessmentJson] IS NULL OR ISJSON([AssessmentJson]) = 1)
 );
 GO
--- (30/61) task.AssignmentRecipient — One student's copy of an assignment and its progress state.
+-- (30/63) task.AssignmentRecipient — One student's copy of an assignment and its progress state.
 CREATE TABLE [task].[AssignmentRecipient] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [AssignmentId] bigint NOT NULL,
@@ -711,7 +713,7 @@ CREATE TABLE [task].[AssignmentRecipient] (
     CONSTRAINT [CK_AssignmentRecipient_Status] CHECK (Status IN ('Assigned','InProgress','Submitted','NeedsRevision','Approved','Rejected','Cancelled','Expired'))
 );
 GO
--- (31/61) task.SubmissionAttempt — Each submission and resubmission by a student (text, file or linked practice).
+-- (31/63) task.SubmissionAttempt — Each submission and resubmission by a student (text, file or linked practice).
 CREATE TABLE [task].[SubmissionAttempt] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [RecipientId] bigint NOT NULL,
@@ -731,7 +733,7 @@ CREATE TABLE [task].[SubmissionAttempt] (
     CONSTRAINT [CK_SubmissionAttempt_AttachmentsJson_IsJson] CHECK ([AttachmentsJson] IS NULL OR ISJSON([AttachmentsJson]) = 1)
 );
 GO
--- (32/61) task.ReviewDecision — A coach's decision on a submission (Approved / NeedsRevision / Rejected) with feedback and an internal note. A correction is a new row that supersedes the old one.
+-- (32/63) task.ReviewDecision — A coach's decision on a submission (Approved / NeedsRevision / Rejected) with feedback and an internal note. A correction is a new row that supersedes the old one.
 CREATE TABLE [task].[ReviewDecision] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [AttemptId] bigint NOT NULL,
@@ -742,11 +744,14 @@ CREATE TABLE [task].[ReviewDecision] (
     [DecidedAtUtc] datetime2(3) NOT NULL,
     [CreatedAtUtc] datetime2(3) NOT NULL CONSTRAINT [DF_ReviewDecision_CreatedAtUtc] DEFAULT (SYSUTCDATETIME()),
     [PrivateNote] nvarchar(max) NULL,
+    [Score] decimal(6,2) NULL,
+    [RubricScoresJson] nvarchar(max) NULL,
     CONSTRAINT [PK_ReviewDecision] PRIMARY KEY CLUSTERED ([Id]),
-    CONSTRAINT [CK_ReviewDecision_Decision] CHECK (Decision IN ('Approved','NeedsRevision','Rejected'))
+    CONSTRAINT [CK_ReviewDecision_Decision] CHECK (Decision IN ('Approved','NeedsRevision','Rejected')),
+    CONSTRAINT [CK_ReviewDecision_RubricScoresJson_IsJson] CHECK ([RubricScoresJson] IS NULL OR ISJSON([RubricScoresJson]) = 1)
 );
 GO
--- (33/61) task.OperationalReport — Coach, initiative-supervisor and provider-supervisor reports; coach reports are reviewed and included in a supervisor report.
+-- (33/63) task.OperationalReport — Coach, initiative-supervisor and provider-supervisor reports; coach reports are reviewed and included in a supervisor report.
 CREATE TABLE [task].[OperationalReport] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_OperationalReport_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -777,7 +782,7 @@ CREATE TABLE [task].[OperationalReport] (
     CONSTRAINT [CK_OperationalReport_ReviewJson_IsJson] CHECK ([ReviewJson] IS NULL OR ISJSON([ReviewJson]) = 1)
 );
 GO
--- (34/61) session.Session — A session (or meeting) of an initiative or an experience, with time, mode, capacity per mode, venue and check-in window.
+-- (34/63) session.Session — A session (or meeting) of an initiative or an experience, with time, mode, capacity per mode, venue and check-in window.
 CREATE TABLE [session].[Session] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_Session_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -821,7 +826,7 @@ CREATE TABLE [session].[Session] (
     CONSTRAINT [CK_Session_DraftScheduleJson_IsJson] CHECK ([DraftScheduleJson] IS NULL OR ISJSON([DraftScheduleJson]) = 1)
 );
 GO
--- (35/61) session.SessionDuty — Which supervisors are responsible for a session.
+-- (35/63) session.SessionDuty — Which supervisors are responsible for a session.
 CREATE TABLE [session].[SessionDuty] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [SessionId] bigint NOT NULL,
@@ -835,7 +840,7 @@ CREATE TABLE [session].[SessionDuty] (
     CONSTRAINT [CK_SessionDuty_Status] CHECK (Status IN ('Active','Revoked'))
 );
 GO
--- (36/61) session.SessionRegistration — A member's registration to a session and the mode (online or on-site).
+-- (36/63) session.SessionRegistration — A member's registration to a session and the mode (online or on-site).
 CREATE TABLE [session].[SessionRegistration] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_SessionRegistration_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -854,7 +859,7 @@ CREATE TABLE [session].[SessionRegistration] (
     CONSTRAINT [CK_SessionRegistration_Status] CHECK (Status IN ('Pending','Confirmed','Cancelled'))
 );
 GO
--- (37/61) session.Attendance — What actually happened: Present / Late / Absent / NotRecorded, how it was recorded, and the outcome.
+-- (37/63) session.Attendance — What actually happened: Present / Late / Absent / NotRecorded, how it was recorded, and the outcome.
 CREATE TABLE [session].[Attendance] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [SessionId] bigint NOT NULL,
@@ -876,7 +881,7 @@ CREATE TABLE [session].[Attendance] (
     CONSTRAINT [CK_Attendance_Source] CHECK ((RegistrationId IS NOT NULL AND BookingId IS NULL) OR (RegistrationId IS NULL AND BookingId IS NOT NULL))
 );
 GO
--- (38/61) session.AbsenceExcuse — A student's excuse for an absence, the supervisor's recommendation and the representative's decision.
+-- (38/63) session.AbsenceExcuse — A student's excuse for an absence, the supervisor's recommendation and the representative's decision.
 CREATE TABLE [session].[AbsenceExcuse] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_AbsenceExcuse_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -900,7 +905,7 @@ CREATE TABLE [session].[AbsenceExcuse] (
     CONSTRAINT [CK_AbsenceExcuse_Status] CHECK (Status IN ('Submitted','MoreInfo','Recommended','Accepted','Rejected','Withdrawn'))
 );
 GO
--- (39/61) session.Completion — Completion of an initiative, a coach program or a provider camp.
+-- (39/63) session.Completion — Completion of an initiative, a coach program or a provider camp.
 CREATE TABLE [session].[Completion] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_Completion_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -922,7 +927,7 @@ CREATE TABLE [session].[Completion] (
     CONSTRAINT [CK_Completion_BasisJson_IsJson] CHECK ([BasisJson] IS NULL OR ISJSON([BasisJson]) = 1)
 );
 GO
--- (40/61) provider.Experience — An Institution-owned outdoor activity, trip or camp: owning Institution, kind, lifecycle status, current revision pointer, Builder draft and cancellation.
+-- (40/63) provider.Experience — An Institution-owned outdoor activity, trip or camp: owning Institution, kind, lifecycle status, current revision pointer, Builder draft and cancellation.
 CREATE TABLE [provider].[Experience] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_Experience_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -946,7 +951,7 @@ CREATE TABLE [provider].[Experience] (
     CONSTRAINT [CK_Experience_DraftJson_IsJson] CHECK ([DraftJson] IS NULL OR ISJSON([DraftJson]) = 1)
 );
 GO
--- (41/61) provider.ExperienceRevision — Immutable published terms of an experience (place, time, price, capacity, eligibility, forms). An edit creates a new row; a booking records the revision it was made on.
+-- (41/63) provider.ExperienceRevision — Immutable published terms of an experience (place, time, price, capacity, eligibility, forms). An edit creates a new row; a booking records the revision it was made on.
 CREATE TABLE [provider].[ExperienceRevision] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [ExperienceId] bigint NOT NULL,
@@ -985,7 +990,7 @@ CREATE TABLE [provider].[ExperienceRevision] (
     CONSTRAINT [CK_ExperienceRevision_PublishedSnapshotJson_IsJson] CHECK (ISJSON([PublishedSnapshotJson]) = 1)
 );
 GO
--- (42/61) provider.ExperienceBooking — A person's booking, waiting-list offer and confirmation for an experience, in one row with a status.
+-- (42/63) provider.ExperienceBooking — A person's booking, waiting-list offer and confirmation for an experience, in one row with a status.
 CREATE TABLE [provider].[ExperienceBooking] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_ExperienceBooking_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -1013,7 +1018,7 @@ CREATE TABLE [provider].[ExperienceBooking] (
     CONSTRAINT [CK_ExperienceBooking_Status] CHECK (Status IN ('Pending','Queued','Offered','Confirmed','Cancelled','OfferDeclined','OfferExpired','Rejected'))
 );
 GO
--- (43/61) provider.ProviderCohort — A cohort (group) of confirmed bookings under one supervisor.
+-- (43/63) provider.ProviderCohort — A cohort (group) of confirmed bookings under one supervisor.
 CREATE TABLE [provider].[ProviderCohort] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [ExperienceId] bigint NOT NULL,
@@ -1030,7 +1035,7 @@ CREATE TABLE [provider].[ProviderCohort] (
     CONSTRAINT [CK_ProviderCohort_Capacity] CHECK (Capacity IS NULL OR (Capacity > 0 AND Capacity <= 500))
 );
 GO
--- (44/61) provider.ProviderIncident — A safety incident reported by provider staff and its resolution.
+-- (44/63) provider.ProviderIncident — A safety incident reported by provider staff and its resolution.
 CREATE TABLE [provider].[ProviderIncident] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_ProviderIncident_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -1049,7 +1054,7 @@ CREATE TABLE [provider].[ProviderIncident] (
     CONSTRAINT [CK_ProviderIncident_Status] CHECK (Status IN ('Open','Reviewed','Closed'))
 );
 GO
--- (45/61) forms.Form — A registration form, survey or competition owned by an initiative or an experience.
+-- (45/63) forms.Form — A registration form, survey or competition owned by an initiative or an experience.
 CREATE TABLE [forms].[Form] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_Form_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -1072,7 +1077,7 @@ CREATE TABLE [forms].[Form] (
     CONSTRAINT [CK_Form_DraftJson_IsJson] CHECK ([DraftJson] IS NULL OR ISJSON([DraftJson]) = 1)
 );
 GO
--- (46/61) forms.FormVersion — A published, immutable version of a form. Responses point at the version they answered.
+-- (46/63) forms.FormVersion — A published, immutable version of a form. Responses point at the version they answered.
 CREATE TABLE [forms].[FormVersion] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [FormId] bigint NOT NULL,
@@ -1093,7 +1098,7 @@ CREATE TABLE [forms].[FormVersion] (
     CONSTRAINT [CK_FormVersion_DefinitionJson_IsJson] CHECK (ISJSON([DefinitionJson]) = 1)
 );
 GO
--- (47/61) forms.FormResponse — One person's response (or competition entry) to a form version, with all answers.
+-- (47/63) forms.FormResponse — One person's response (or competition entry) to a form version, with all answers.
 CREATE TABLE [forms].[FormResponse] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_FormResponse_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -1114,7 +1119,7 @@ CREATE TABLE [forms].[FormResponse] (
     CONSTRAINT [CK_FormResponse_AnswersJson_IsJson] CHECK ([AnswersJson] IS NULL OR ISJSON([AnswersJson]) = 1)
 );
 GO
--- (48/61) forms.CompetitionJudgment — A judge's decision and criterion scores for one competition entry.
+-- (48/63) forms.CompetitionJudgment — A judge's decision and criterion scores for one competition entry.
 CREATE TABLE [forms].[CompetitionJudgment] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [ResponseId] bigint NOT NULL,
@@ -1130,7 +1135,7 @@ CREATE TABLE [forms].[CompetitionJudgment] (
     CONSTRAINT [CK_CompetitionJudgment_ScoresJson_IsJson] CHECK (ISJSON([ScoresJson]) = 1)
 );
 GO
--- (49/61) community.Post — A community post.
+-- (49/63) community.Post — A community post.
 CREATE TABLE [community].[Post] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_Post_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -1148,7 +1153,7 @@ CREATE TABLE [community].[Post] (
     CONSTRAINT [CK_Post_SharedAchievementJson_IsJson] CHECK ([SharedAchievementJson] IS NULL OR ISJSON([SharedAchievementJson]) = 1)
 );
 GO
--- (50/61) community.Comment — A comment under a post.
+-- (50/63) community.Comment — A comment under a post.
 CREATE TABLE [community].[Comment] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PostId] bigint NOT NULL,
@@ -1160,7 +1165,7 @@ CREATE TABLE [community].[Comment] (
     CONSTRAINT [CK_Comment_Status] CHECK (Status IN ('Published','Hidden','Removed'))
 );
 GO
--- (51/61) community.PostInteraction — A reaction or a bookmark of one person on one post.
+-- (51/63) community.PostInteraction — A reaction or a bookmark of one person on one post.
 CREATE TABLE [community].[PostInteraction] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PostId] bigint NOT NULL,
@@ -1174,7 +1179,7 @@ CREATE TABLE [community].[PostInteraction] (
     CONSTRAINT [CK_PostInteraction_Code] CHECK ((Kind = 'Reaction' AND ReactionCode IS NOT NULL) OR (Kind = 'Bookmark' AND ReactionCode IS NULL))
 );
 GO
--- (52/61) community.ContentReport — A report of a post or comment, and the moderator's resolution. Hide/restore actions without a report are recorded in AuditEvent.
+-- (52/63) community.ContentReport — A report of a post or comment, and the moderator's resolution. Hide/restore actions without a report are recorded in AuditEvent.
 CREATE TABLE [community].[ContentReport] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PostId] bigint NULL,
@@ -1195,7 +1200,7 @@ CREATE TABLE [community].[ContentReport] (
     CONSTRAINT [CK_ContentReport_Resolution] CHECK (Resolution IN ('Hide','Remove','Restore','Dismiss'))
 );
 GO
--- (53/61) partnership.PartnershipLink — A link between an initiative and a coach program or provider experience, without moving ownership.
+-- (53/63) partnership.PartnershipLink — A link between an initiative and a coach program or provider experience, without moving ownership.
 CREATE TABLE [partnership].[PartnershipLink] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_PartnershipLink_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -1222,7 +1227,7 @@ CREATE TABLE [partnership].[PartnershipLink] (
     CONSTRAINT [CK_PartnershipLink_DataSharingScopeJson_IsJson] CHECK ([DataSharingScopeJson] IS NULL OR ISJSON([DataSharingScopeJson]) = 1)
 );
 GO
--- (54/61) governance.ContentRelease — Admin-edited content with draft and published versions. Also stores the Garden Rules.
+-- (54/63) governance.ContentRelease — Admin-edited content with draft and published versions. Also stores the Garden Rules.
 CREATE TABLE [governance].[ContentRelease] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [TargetCode] nvarchar(120) NOT NULL,
@@ -1239,7 +1244,7 @@ CREATE TABLE [governance].[ContentRelease] (
     CONSTRAINT [CK_ContentRelease_PayloadJson_IsJson] CHECK (ISJSON([PayloadJson]) = 1)
 );
 GO
--- (55/61) ops.AuditEvent — The one history log: who did what to which row, with before/after status, reason and details. Timelines in the UI are read from it.
+-- (55/63) ops.AuditEvent — The one history log: who did what to which row, with before/after status, reason and details. Timelines in the UI are read from it.
 CREATE TABLE [ops].[AuditEvent] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [ActorPersonId] bigint NULL,
@@ -1257,7 +1262,7 @@ CREATE TABLE [ops].[AuditEvent] (
     CONSTRAINT [CK_AuditEvent_DetailJson_IsJson] CHECK ([DetailJson] IS NULL OR ISJSON([DetailJson]) = 1)
 );
 GO
--- (56/61) ops.Notification — An in-app notification to one person (for example "you were removed from the initiative").
+-- (56/63) ops.Notification — An in-app notification to one person (for example "you were removed from the initiative").
 CREATE TABLE [ops].[Notification] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_Notification_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -1278,7 +1283,7 @@ CREATE TABLE [ops].[Notification] (
     CONSTRAINT [CK_Notification_ParamsJson_IsJson] CHECK ([ParamsJson] IS NULL OR ISJSON([ParamsJson]) = 1)
 );
 GO
--- (57/61) ops.OutboxMessage — Emails waiting to be sent reliably (OTP, invitations, removal notices).
+-- (57/63) ops.OutboxMessage — Emails waiting to be sent reliably (OTP, invitations, removal notices).
 CREATE TABLE [ops].[OutboxMessage] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [EventPublicId] uniqueidentifier NOT NULL,
@@ -1300,7 +1305,7 @@ CREATE TABLE [ops].[OutboxMessage] (
     CONSTRAINT [CK_OutboxMessage_PayloadJson_IsJson] CHECK (ISJSON([PayloadJson]) = 1)
 );
 GO
--- (58/61) files.SecureFile — Every uploaded private file (verification proofs, excuses, incident files, submissions, post images).
+-- (58/63) files.SecureFile — Every uploaded private file (verification proofs, excuses, incident files, submissions, Coach assignment resources, post images).
 CREATE TABLE [files].[SecureFile] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_SecureFile_PublicId] DEFAULT (NEWSEQUENTIALID()),
@@ -1315,20 +1320,23 @@ CREATE TABLE [files].[SecureFile] (
     CONSTRAINT [PK_SecureFile] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [UQ_SecureFile_PublicId] UNIQUE ([PublicId]),
     CONSTRAINT [UQ_SecureFile_ObjectKey] UNIQUE ([ObjectKey]),
-    CONSTRAINT [CK_SecureFile_Purpose] CHECK (Purpose IN ('VerificationEvidence','ExcuseAttachment','SubmissionAttachment','FormAnswer','IncidentAttachment','PostImage')),
-    CONSTRAINT [CK_SecureFile_Status] CHECK (Status IN ('Pending','Available','Quarantined','Deleted'))
+    CONSTRAINT [CK_SecureFile_Status] CHECK (Status IN ('Pending','Available','Quarantined','Deleted')),
+    CONSTRAINT [CK_SecureFile_Purpose] CHECK (Purpose IN ('VerificationEvidence','ExcuseAttachment','SubmissionAttachment','AssignmentResource','FormAnswer','IncidentAttachment','PostImage'))
 );
 GO
--- (59/61) billing.Subscription — One DeepSprout Plus subscription of one person in Stripe Sandbox and its lifecycle. Ended subscriptions stay as history; a person has at most one live subscription.
+-- (59/63) billing.Subscription — One paid subscription and its lifecycle: DeepSprout Plus of one person, or Organization Growth of one organization, paid through Stripe Sandbox or JoPACC/CliQ Sandbox. Ended subscriptions stay as history; a person has at most one live personal subscription and an organization at most one live organization subscription.
 CREATE TABLE [billing].[Subscription] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [PersonId] bigint NOT NULL,
+    [OrganizationId] bigint NULL,
+    [PlanCode] nvarchar(24) NOT NULL CONSTRAINT [DF_Subscription_PlanCode] DEFAULT ('PersonalPlus'),
     [PlanInterval] nvarchar(12) NOT NULL,
+    [Provider] nvarchar(12) NOT NULL CONSTRAINT [DF_Subscription_Provider] DEFAULT ('Stripe'),
     [Status] nvarchar(16) NOT NULL CONSTRAINT [DF_Subscription_Status] DEFAULT ('Pending'),
-    [StripeCustomerId] varchar(255) NOT NULL,
+    [StripeCustomerId] varchar(255) NULL,
     [StripeCheckoutSessionId] varchar(255) NULL,
     [StripeSubscriptionId] varchar(255) NULL,
-    [StripePriceId] varchar(255) NOT NULL,
+    [StripePriceId] varchar(255) NULL,
     [Currency] char(3) NOT NULL CONSTRAINT [DF_Subscription_Currency] DEFAULT ('USD'),
     [UnitAmountMinor] int NOT NULL,
     [CurrentPeriodStartUtc] datetime2(3) NULL,
@@ -1342,33 +1350,43 @@ CREATE TABLE [billing].[Subscription] (
     CONSTRAINT [PK_Subscription] PRIMARY KEY CLUSTERED ([Id]),
     CONSTRAINT [CK_Subscription_PlanInterval] CHECK (PlanInterval IN ('Monthly','Annual')),
     CONSTRAINT [CK_Subscription_Status] CHECK (Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused','Cancelled','Expired')),
-    CONSTRAINT [CK_Subscription_Currency] CHECK (Currency IN ('USD')),
+    CONSTRAINT [CK_Subscription_Currency] CHECK (Currency IN ('USD','JOD')),
     CONSTRAINT [CK_Subscription_Amount] CHECK (UnitAmountMinor > 0),
-    CONSTRAINT [CK_Subscription_Linked] CHECK (Status IN ('Pending','Expired') OR StripeSubscriptionId IS NOT NULL)
+    CONSTRAINT [CK_Subscription_Linked] CHECK (Status IN ('Pending','Expired') OR Provider = 'JoPACC' OR StripeSubscriptionId IS NOT NULL),
+    CONSTRAINT [CK_Subscription_PlanCode] CHECK ((PlanCode = 'PersonalPlus' AND OrganizationId IS NULL) OR (PlanCode = 'OrganizationGrowth' AND OrganizationId IS NOT NULL)),
+    CONSTRAINT [CK_Subscription_Provider] CHECK ((Provider = 'Stripe' AND Currency = 'USD' AND StripeCustomerId IS NOT NULL AND StripePriceId IS NOT NULL) OR (Provider = 'JoPACC' AND Currency = 'JOD' AND StripeCustomerId IS NULL AND StripePriceId IS NULL AND StripeCheckoutSessionId IS NULL AND StripeSubscriptionId IS NULL))
 );
 GO
--- (60/61) billing.Payment — One Stripe Sandbox invoice of a subscription: paid or failed. Only Paid rows count as collected demo revenue.
+-- (60/63) billing.Payment — One payment of a subscription: a Stripe Sandbox invoice (paid or failed) or one JoPACC/CliQ Sandbox payment attempt and its verified outcome. Only Paid rows count as collected demo revenue.
 CREATE TABLE [billing].[Payment] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [SubscriptionId] bigint NOT NULL,
-    [StripeInvoiceId] varchar(255) NOT NULL,
+    [Provider] nvarchar(12) NOT NULL CONSTRAINT [DF_Payment_Provider] DEFAULT ('Stripe'),
+    [StripeInvoiceId] varchar(255) NULL,
     [StripePaymentIntentId] varchar(255) NULL,
+    [IdempotencyKey] uniqueidentifier NULL,
+    [ProviderMessageId] varchar(64) NULL,
+    [ProviderInstructionId] varchar(64) NULL,
+    [ProviderConfirmationId] varchar(64) NULL,
+    [ProviderResult] nvarchar(40) NULL,
     [Status] nvarchar(12) NOT NULL,
     [BillingReason] nvarchar(40) NULL,
     [AmountMinor] int NOT NULL,
     [Currency] char(3) NOT NULL CONSTRAINT [DF_Payment_Currency] DEFAULT ('USD'),
     [InvoiceCreatedAtUtc] datetime2(3) NOT NULL,
     [PaidAtUtc] datetime2(3) NULL,
+    [ExpiresAtUtc] datetime2(3) NULL,
+    [LastCheckedAtUtc] datetime2(3) NULL,
     [CreatedAtUtc] datetime2(3) NOT NULL CONSTRAINT [DF_Payment_CreatedAtUtc] DEFAULT (SYSUTCDATETIME()),
     CONSTRAINT [PK_Payment] PRIMARY KEY CLUSTERED ([Id]),
-    CONSTRAINT [UQ_Payment_StripeInvoiceId] UNIQUE ([StripeInvoiceId]),
-    CONSTRAINT [CK_Payment_Status] CHECK (Status IN ('Paid','Failed')),
-    CONSTRAINT [CK_Payment_Currency] CHECK (Currency IN ('USD')),
+    CONSTRAINT [CK_Payment_Status] CHECK (Status IN ('Pending','Paid','Failed','Cancelled','Expired')),
+    CONSTRAINT [CK_Payment_Currency] CHECK (Currency IN ('USD','JOD')),
     CONSTRAINT [CK_Payment_Amount] CHECK (AmountMinor >= 0),
-    CONSTRAINT [CK_Payment_Paid] CHECK ((Status = 'Paid' AND PaidAtUtc IS NOT NULL) OR (Status <> 'Paid' AND PaidAtUtc IS NULL))
+    CONSTRAINT [CK_Payment_Paid] CHECK ((Status = 'Paid' AND PaidAtUtc IS NOT NULL) OR (Status <> 'Paid' AND PaidAtUtc IS NULL)),
+    CONSTRAINT [CK_Payment_Provider] CHECK ((Provider = 'Stripe' AND Currency = 'USD' AND StripeInvoiceId IS NOT NULL AND IdempotencyKey IS NULL AND Status IN ('Paid','Failed')) OR (Provider = 'JoPACC' AND Currency = 'JOD' AND StripeInvoiceId IS NULL AND StripePaymentIntentId IS NULL AND IdempotencyKey IS NOT NULL))
 );
 GO
--- (61/61) billing.WebhookEvent — One signed Stripe webhook event and whether DeepSprout processed it. No raw payload or payment details are stored.
+-- (61/63) billing.WebhookEvent — One signed Stripe webhook event and whether DeepSprout processed it. No raw payload or payment details are stored.
 CREATE TABLE [billing].[WebhookEvent] (
     [Id] bigint IDENTITY(1,1) NOT NULL,
     [StripeEventId] varchar(255) NOT NULL,
@@ -1385,6 +1403,47 @@ CREATE TABLE [billing].[WebhookEvent] (
     CONSTRAINT [CK_WebhookEvent_Status] CHECK (Status IN ('Received','Processed','Ignored','Failed')),
     CONSTRAINT [CK_WebhookEvent_Deliveries] CHECK (DeliveryCount >= 1),
     CONSTRAINT [CK_WebhookEvent_Processed] CHECK ((Status IN ('Processed','Ignored') AND ProcessedAtUtc IS NOT NULL) OR (Status IN ('Received','Failed') AND ProcessedAtUtc IS NULL))
+);
+GO
+-- (62/63) billing.UsageCounter — Monthly usage of a metered allowance (Azm requests, Azm voice seconds) by one person or one organization.
+CREATE TABLE [billing].[UsageCounter] (
+    [Id] bigint IDENTITY(1,1) NOT NULL,
+    [PersonId] bigint NULL,
+    [OrganizationId] bigint NULL,
+    [Metric] nvarchar(24) NOT NULL,
+    [PeriodStart] date NOT NULL,
+    [Used] int NOT NULL CONSTRAINT [DF_UsageCounter_Used] DEFAULT (0),
+    [LastUsedAtUtc] datetime2(3) NULL,
+    [CreatedAtUtc] datetime2(3) NOT NULL CONSTRAINT [DF_UsageCounter_CreatedAtUtc] DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT [PK_UsageCounter] PRIMARY KEY CLUSTERED ([Id]),
+    CONSTRAINT [CK_UsageCounter_Owner] CHECK ((PersonId IS NOT NULL AND OrganizationId IS NULL) OR (PersonId IS NULL AND OrganizationId IS NOT NULL)),
+    CONSTRAINT [CK_UsageCounter_Metric] CHECK (Metric IN ('AzmRequest','AzmVoiceSeconds')),
+    CONSTRAINT [CK_UsageCounter_Used] CHECK (Used >= 0),
+    CONSTRAINT [CK_UsageCounter_PeriodStart] CHECK (DAY(PeriodStart) = 1)
+);
+GO
+-- (63/63) ops.PushSubscription — One browser on one device where a person allowed DeepSprout Web Push notifications. Payloads are generic and end-to-end encrypted; the notification itself stays in ops.Notification.
+CREATE TABLE [ops].[PushSubscription] (
+    [Id] bigint IDENTITY(1,1) NOT NULL,
+    [PublicId] uniqueidentifier NOT NULL CONSTRAINT [DF_PushSubscription_PublicId] DEFAULT (NEWSEQUENTIALID()),
+    [PersonId] bigint NOT NULL,
+    [Endpoint] varchar(800) NOT NULL,
+    [P256dh] varchar(120) NOT NULL,
+    [Auth] varchar(40) NOT NULL,
+    [DeviceLabel] nvarchar(60) NOT NULL,
+    [LastNotificationId] bigint NOT NULL CONSTRAINT [DF_PushSubscription_LastNotificationId] DEFAULT (0),
+    [FailureCount] int NOT NULL CONSTRAINT [DF_PushSubscription_FailureCount] DEFAULT (0),
+    [LastSuccessAtUtc] datetime2(3) NULL,
+    [LastFailureAtUtc] datetime2(3) NULL,
+    [RevokedAtUtc] datetime2(3) NULL,
+    [RevokeReason] nvarchar(16) NULL,
+    [CreatedAtUtc] datetime2(3) NOT NULL CONSTRAINT [DF_PushSubscription_CreatedAtUtc] DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT [PK_PushSubscription] PRIMARY KEY CLUSTERED ([Id]),
+    CONSTRAINT [UQ_PushSubscription_PublicId] UNIQUE ([PublicId]),
+    CONSTRAINT [UQ_PushSubscription_Endpoint] UNIQUE ([Endpoint]),
+    CONSTRAINT [CK_PushSubscription_RevokeReason] CHECK (RevokeReason IN ('Unsubscribed','SignedOut','Expired','Failed','Replaced')),
+    CONSTRAINT [CK_PushSubscription_Revoked] CHECK ((RevokedAtUtc IS NULL AND RevokeReason IS NULL) OR (RevokedAtUtc IS NOT NULL AND RevokeReason IS NOT NULL)),
+    CONSTRAINT [CK_PushSubscription_FailureCount] CHECK (FailureCount >= 0)
 );
 GO
 
@@ -1540,7 +1599,11 @@ ALTER TABLE [ops].[Notification] ADD CONSTRAINT [FK_Notification_RecipientPerson
 ALTER TABLE [ops].[Notification] ADD CONSTRAINT [FK_Notification_EmailOutboxMessageId] FOREIGN KEY ([EmailOutboxMessageId]) REFERENCES [ops].[OutboxMessage] ([Id]);
 ALTER TABLE [files].[SecureFile] ADD CONSTRAINT [FK_SecureFile_OwnerPersonId] FOREIGN KEY ([OwnerPersonId]) REFERENCES [iam].[Person] ([Id]);
 ALTER TABLE [billing].[Subscription] ADD CONSTRAINT [FK_Subscription_PersonId] FOREIGN KEY ([PersonId]) REFERENCES [iam].[Person] ([Id]);
+ALTER TABLE [billing].[Subscription] ADD CONSTRAINT [FK_Subscription_OrganizationId] FOREIGN KEY ([OrganizationId]) REFERENCES [org].[Organization] ([Id]);
 ALTER TABLE [billing].[Payment] ADD CONSTRAINT [FK_Payment_SubscriptionId] FOREIGN KEY ([SubscriptionId]) REFERENCES [billing].[Subscription] ([Id]);
+ALTER TABLE [billing].[UsageCounter] ADD CONSTRAINT [FK_UsageCounter_PersonId] FOREIGN KEY ([PersonId]) REFERENCES [iam].[Person] ([Id]);
+ALTER TABLE [billing].[UsageCounter] ADD CONSTRAINT [FK_UsageCounter_OrganizationId] FOREIGN KEY ([OrganizationId]) REFERENCES [org].[Organization] ([Id]);
+ALTER TABLE [ops].[PushSubscription] ADD CONSTRAINT [FK_PushSubscription_PersonId] FOREIGN KEY ([PersonId]) REFERENCES [iam].[Person] ([Id]);
 GO
 
 -- 2.4 Filtered unique indexes ("one live X") and query indexes
@@ -1705,12 +1768,21 @@ CREATE NONCLUSTERED INDEX [IX_OutboxMessage_NextAttemptAtUtc] ON [ops].[OutboxMe
 CREATE NONCLUSTERED INDEX [IX_SecureFile_OwnerPersonId] ON [files].[SecureFile] ([OwnerPersonId]);
 CREATE UNIQUE NONCLUSTERED INDEX [UX_Subscription_StripeSubscriptionId_1] ON [billing].[Subscription] ([StripeSubscriptionId]) WHERE StripeSubscriptionId IS NOT NULL;
 CREATE UNIQUE NONCLUSTERED INDEX [UX_Subscription_StripeCheckoutSessionId_2] ON [billing].[Subscription] ([StripeCheckoutSessionId]) WHERE StripeCheckoutSessionId IS NOT NULL;
-CREATE UNIQUE NONCLUSTERED INDEX [UX_Subscription_PersonId_3] ON [billing].[Subscription] ([PersonId]) WHERE Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused');
+CREATE UNIQUE NONCLUSTERED INDEX [UX_Subscription_PersonId_3] ON [billing].[Subscription] ([PersonId]) WHERE OrganizationId IS NULL AND Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused');
+CREATE UNIQUE NONCLUSTERED INDEX [UX_Subscription_OrganizationId_4] ON [billing].[Subscription] ([OrganizationId]) WHERE OrganizationId IS NOT NULL AND Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused');
 CREATE NONCLUSTERED INDEX [IX_Subscription_PersonId_CreatedAtUtc] ON [billing].[Subscription] ([PersonId], [CreatedAtUtc]);
+CREATE NONCLUSTERED INDEX [IX_Subscription_OrganizationId_CreatedAtUtc] ON [billing].[Subscription] ([OrganizationId], [CreatedAtUtc]);
 CREATE NONCLUSTERED INDEX [IX_Subscription_StripeCustomerId] ON [billing].[Subscription] ([StripeCustomerId]);
+CREATE UNIQUE NONCLUSTERED INDEX [UX_Payment_StripeInvoiceId_1] ON [billing].[Payment] ([StripeInvoiceId]) WHERE StripeInvoiceId IS NOT NULL;
+CREATE UNIQUE NONCLUSTERED INDEX [UX_Payment_IdempotencyKey_2] ON [billing].[Payment] ([IdempotencyKey]) WHERE IdempotencyKey IS NOT NULL;
+CREATE UNIQUE NONCLUSTERED INDEX [UX_Payment_ProviderMessageId_3] ON [billing].[Payment] ([ProviderMessageId]) WHERE ProviderMessageId IS NOT NULL;
+CREATE UNIQUE NONCLUSTERED INDEX [UX_Payment_SubscriptionId_4] ON [billing].[Payment] ([SubscriptionId]) WHERE Status = 'Pending';
+CREATE NONCLUSTERED INDEX [IX_Payment_SubscriptionId_InvoiceCreatedAtUtc] ON [billing].[Payment] ([SubscriptionId], [InvoiceCreatedAtUtc]);
 CREATE NONCLUSTERED INDEX [IX_Payment_Status_PaidAtUtc] ON [billing].[Payment] ([Status], [PaidAtUtc]);
-CREATE NONCLUSTERED INDEX [IX_Payment_SubscriptionId] ON [billing].[Payment] ([SubscriptionId]);
 CREATE NONCLUSTERED INDEX [IX_WebhookEvent_Status_ReceivedAtUtc] ON [billing].[WebhookEvent] ([Status], [ReceivedAtUtc]);
+CREATE UNIQUE NONCLUSTERED INDEX [UX_UsageCounter_PersonId_Metric_PeriodStart_1] ON [billing].[UsageCounter] ([PersonId], [Metric], [PeriodStart]) WHERE PersonId IS NOT NULL;
+CREATE UNIQUE NONCLUSTERED INDEX [UX_UsageCounter_OrganizationId_Metric_PeriodStart_2] ON [billing].[UsageCounter] ([OrganizationId], [Metric], [PeriodStart]) WHERE OrganizationId IS NOT NULL;
+CREATE NONCLUSTERED INDEX [IX_PushSubscription_PersonId] ON [ops].[PushSubscription] ([PersonId]);
 GO
 
 -- 2.5 Insert-only history. The application role may read and write everything except UPDATE/DELETE on these tables (no triggers).

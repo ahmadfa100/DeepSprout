@@ -1,0 +1,23 @@
+9 recordings from --practices
+  base.en   practice-listening-l1-a.wav         24.0s audio   0.89s  WER   5.1%
+  base.en   practice-listening-l1-b.wav         25.6s audio   1.12s  WER   5.3%
+  base.en   practice-listening-l1-c.wav         27.0s audio   1.29s  WER   1.2%
+  base.en   practice-listening-l2-a.wav         34.6s audio   1.68s  WER   3.6%
+  base.en   practice-listening-l2-b.wav         36.2s audio   1.59s  WER   2.8%
+  base.en   practice-listening-l2-c.wav         37.7s audio   1.64s  WER   0.9%
+  base.en   practice-listening-l3-a.wav         40.4s audio   1.70s  WER   4.9%
+  base.en   practice-listening-l3-b.wav         41.9s audio   1.74s  WER   2.5%
+  base.en   practice-listening-l3-c.wav         43.4s audio   1.64s  WER   0.8%
+base.en: overall WER 2.9% over 936 words; 311s of audio in 13.3s (23.4x real time)
+
+  small.en  practice-listening-l1-a.wav         24.0s audio   2.70s  WER   3.8%
+  small.en  practice-listening-l1-b.wav         25.6s audio   2.64s  WER   0.0%
+  small.en  practice-listening-l1-c.wav         27.0s audio   2.58s  WER   1.2%
+  small.en  practice-listening-l2-a.wav         34.6s audio   4.73s  WER   2.7%
+  small.en  practice-listening-l2-b.wav         36.2s audio   4.73s  WER   0.0%
+  small.en  practice-listening-l2-c.wav         37.7s audio   4.65s  WER   0.9%
+  small.en  practice-listening-l3-a.wav         40.4s audio   5.04s  WER   0.8%
+  small.en  practice-listening-l3-b.wav         41.9s audio   4.92s  WER   0.0%
+  small.en  practice-listening-l3-c.wav         43.4s audio   5.24s  WER   0.8%
+small.en: overall WER 1.1% over 936 words; 311s of audio in 37.2s (8.4x real time)
+

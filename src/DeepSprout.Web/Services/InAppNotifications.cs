@@ -13,8 +13,8 @@ internal static class InAppNotifications
     internal const string Appointment = "org.StaffAppointment";
     internal const string Excuse = "session.AbsenceExcuse";
     internal const string AttendanceRecord = "session.Attendance";
-    private const string Explore = "/src/pages/member/explore/explore.html";
-    private const string Workspaces = "/workspaces.html?partner=live#/";
+    private const string Explore = "/member/explore";
+    private const string Workspaces = "/workspaces?partner=live#/";
 
     internal static void Add(DeepSproutV5DbContext db, long person, string resource, long id, string template, DateTime now,
         Guid? eventId = null, string? status = null, string? reason = null) => db.Add(new Notification
@@ -67,8 +67,36 @@ internal static class InAppNotifications
         (Excuse, "ExcuseDecided") => new("Excuse decision recorded", "The Institution made a decision on your absence excuse.", "Initiative session"),
         (AttendanceRecord, "AttendanceRecorded") => new("Attendance recorded", "A Supervisor recorded your session attendance.", "Attendance"),
         (AttendanceRecord, "AttendanceCorrected") => new("Attendance updated", "A Supervisor updated your session attendance.", "Attendance"),
+        (AzmReminderWorker.Resource, _) when row.TemplateCode.StartsWith("Azm.", StringComparison.Ordinal) => AzmMessage(row.ParamsJson),
         _ => new("DeepSprout update", "This update has no available details.", "DeepSprout")
     };
+
+    // Azm notifications carry their own short title and text, written by AzmReminderWorker from saved records.
+    private static Message AzmMessage(string? parameters)
+    {
+        var title = "From Azm";
+        var text = "A reminder you set up with Azm.";
+        if (parameters is not null)
+        {
+            using var json = JsonDocument.Parse(parameters);
+            if (json.RootElement.TryGetProperty("title", out var value) && value.ValueKind == JsonValueKind.String) title = value.GetString()!;
+            if (json.RootElement.TryGetProperty("text", out value) && value.ValueKind == JsonValueKind.String) text = value.GetString()!;
+        }
+        return new(title, text, "Azm");
+    }
+
+    // Only links to DeepSprout's own member pages are allowed.
+    private static string AzmLink(Notification notice)
+    {
+        var fallback = notice.TemplateCode == AzmReminderWorker.SummaryTemplate ? "/member/insights" : "/";
+        if (notice.ParamsJson is null) return fallback;
+        using var json = JsonDocument.Parse(notice.ParamsJson);
+        return json.RootElement.TryGetProperty("link", out var link) && link.ValueKind == JsonValueKind.String &&
+            link.GetString() is { } value &&
+            (value.StartsWith("/member/", StringComparison.Ordinal) || value.StartsWith("/src/pages/member/", StringComparison.Ordinal)) &&
+            !value.Contains("//")
+            ? value : fallback;
+    }
 
     private static string InstitutionDecisionText(string? parameters)
     {
@@ -113,6 +141,7 @@ internal static class InAppNotifications
     internal static async Task<string?> Link(DeepSproutV5DbContext db, Notification notice, long person, bool individual,
         DateTime now, CancellationToken ct)
     {
+        if (notice.ResourceKind == AzmReminderWorker.Resource && notice.RecipientPersonId == person) return AzmLink(notice);
         if (notice.ResourceId is not long id || Describe(notice).Context == "DeepSprout" || notice.TemplateCode == "AppointmentRevoked") return null;
         var initiatives = from row in db.Set<Initiative>().AsNoTracking()
                           join org in db.Set<Organization>() on row.InstitutionId equals org.Id

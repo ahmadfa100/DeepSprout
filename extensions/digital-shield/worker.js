@@ -140,7 +140,7 @@ async function handle(m,sender) {
     if(m.command==='notice')return {seconds:p.triggerSeconds??reminderEligibility(owner.periods,p.day,p.triggerConfig).seconds,domains:p.triggerConfig.domains,day:p.day,timezone:p.timezone,coverage:p.coverage};
     p.reminderState=m.command==='continue'?'Acknowledged':'Returned';p.acknowledgedAt=Date.now();history(s,owner.personId,m.command==='continue'?'Continue Anyway':'Back to DeepSprout',p.key);await save(s);
     // This branch never changes protection rules or rewards.
-    if(m.command==='return')await chrome.tabs.create({url:owner.origin+'/src/pages/member/recovery-plan/recovery-plan.html',active:true});
+    if(m.command==='return')await chrome.tabs.create({url:owner.origin+'/member/recovery-plan',active:true});
     return {acknowledged:true};
   }
   if (m.command==='pair' && !internal) {

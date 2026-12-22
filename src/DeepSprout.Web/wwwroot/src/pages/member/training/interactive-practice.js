@@ -88,7 +88,7 @@
         <p class="ip-label">Choose an example</p>
         ${definitions.length ? definitions.map(definition => `<button type="button" class="ip-example" data-definition="${escape(definition.id)}" ${draft || !definition.access.allowed ? 'disabled' : ''}>
           <span><strong>${escape(definition.title)}</strong><small>${escape(definition.access.reason || `${definition.estimatedMinutes} min · ${definition.questionCount ?? definition.questions?.length ?? 4} questions`)}</small></span><span class="ip-round-arrow" aria-hidden="true">↗</span>
-        </button>`).join('') : '<p>Activate your Recovery Plan to open the Level 1 examples.</p><a class="ip-button" href="../recovery-plan/recovery-plan.html">Open your Roadmap</a>'}
+        </button>`).join('') : '<p>Activate your Recovery Plan to open the Level 1 examples.</p><a class="ip-button" href="/member/recovery-plan">Open your Roadmap</a>'}
       </div></section>`;
     root.querySelectorAll('[data-definition]').forEach(button => button.addEventListener('click', () => start(button.dataset.definition)));
     root.querySelector('[data-resume]')?.addEventListener('click', resume);

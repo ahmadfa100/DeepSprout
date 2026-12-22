@@ -19,7 +19,7 @@ export default f => ({
         changed: 'No record changes.',
         visible: 'Explore shows only published listings; mock or demo listings are labeled as such.',
         rules: ['Explore filters by kind, mode (online, in-person, hybrid), topic, date, location and availability (§11.1).', 'Headquarters, coverage, venue and the user’s preferred city are separate fields.', 'Joining an Initiative does not book its sessions (§11.2).'],
-        where: ['explore.html', 'index.html']
+        where: ['member/explore', '']
       },
       spec: ['§11.1', '§11.2', '§21.1'], scenarios: ['B']
     },
@@ -40,7 +40,7 @@ export default f => ({
         visible: 'The applicant’s My Initiatives; the Representative’s Applications & Students; the active Initiative Supervisor’s Applications queue.',
         rules: ['One person applies once per Initiative (§15.3).', 'Phase-1 forms are identified; sensitive answers have narrow readers (§15.4).', 'Initiative admission is separate from personal Quick Setup (§14).'],
         fails: ['Applying again while Pending, Accepted, Suspended or Blocked is refused.', 'An application outside the window or eligibility rules is refused with the reason.'],
-        where: ['explore.html', 'organization/participants', 'supervisor/applications']
+        where: ['member/explore', 'organization/participants', 'supervisor/applications']
       },
       spec: ['§14', '§15.3', '§15.4', '§21.4 D'], scenarios: ['B']
     },
@@ -78,7 +78,7 @@ export default f => ({
         visible: 'The participant’s My Initiatives shows Accepted; both queues update; the student enters the unallocated group pool.',
         rules: [`At most ${f.seats} accepted students per Initiative (D28).`, 'Approval is one operation on one record (D25).', 'A concurrent duplicate approval yields one membership and one seat (ADMIT-03).'],
         fails: [`The ${f.seats + 1}th approval is refused or queued; the application stays unchanged (CAP-05).`, 'If the Initiative is closed or suspended, approval is refused.'],
-        where: ['organization/participants', 'supervisor/applications', 'explore.html']
+        where: ['organization/participants', 'supervisor/applications', 'member/explore']
       },
       spec: ['§15.3', '§21.3', '§25.1 ADMIT-03 / CAP-05', 'D25', 'D28'], scenarios: ['B']
     },
@@ -138,7 +138,7 @@ export default f => ({
         changed: 'Application Pending → Queued.',
         visible: 'Applicant’s My Initiatives; both reviewers’ queues.',
         rules: ['Pending → Accepted | Rejected | Queued | Withdrawn (§15.3).', 'Pending and queued applicants do not consume seats (D28).', 'Each Initiative has its own separate limit.'],
-        where: ['organization/participants', 'organization/dashboard', 'explore.html']
+        where: ['organization/participants', 'organization/dashboard', 'member/explore']
       },
       spec: ['§15.3', '§25.1 CAP-05', 'D28'], scenarios: ['B']
     },
@@ -160,7 +160,7 @@ export default f => ({
         visible: 'The applicant sees the offer and its deadline; reviewers see the held seat.',
         rules: ['Queued → Offered → Accepted | Declined | Expired (§15.3).', 'An offered seat counts as held while valid; expired offers release it.', 'Suspension, by contrast, keeps the seat under the interim default.'],
         fails: ['An expired offer cannot be accepted; the seat is released for the next eligible applicant.'],
-        where: ['organization/participants', 'explore.html']
+        where: ['organization/participants', 'member/explore']
       },
       simulated: 'Offer expiry follows the local demo clock.',
       spec: ['§15.3', '§23.2'], scenarios: ['B']
@@ -239,7 +239,7 @@ export default f => ({
         changed: 'Nothing.',
         visible: 'My Initiatives shows admission; My Registrations shows bookings.',
         rules: ['Joining an Initiative does not book every constituent event (§11.2).', 'Session registration and Provider booking are separate records and seat pools (§15.3).', 'Attendance does not always equal completion (D39).'],
-        where: ['explore.html', 'organization/sessions', 'provider/registrations']
+        where: ['member/explore', 'organization/sessions', 'provider/registrations']
       },
       spec: ['§11.2', '§15.3', '§23.2', 'D39'], scenarios: ['B', 'D']
     }

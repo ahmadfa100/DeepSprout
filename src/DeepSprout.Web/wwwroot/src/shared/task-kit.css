@@ -71,7 +71,8 @@
 .tk-list { display: grid; gap: 10px; }
 .tk-none, .tk-empty { margin: 0; padding: 26px 20px; border: 1px dashed var(--tk-line-strong); border-radius: 16px; color: var(--tk-muted); text-align: center; }
 .tk-empty { display: grid; justify-items: center; gap: 8px; }
-.tk-empty .tk-icon { width: 30px; height: 30px; color: var(--tk-leaf); }
+.tk-empty > .empty-illustration { display: block; width: min(100%, 17rem); height: auto; }
+.tk-empty h2 { margin: 0; color: var(--tk-ink); font-size: 1.25rem; }
 .tk-empty p { max-width: 46ch; margin: 0; }
 
 /* ------------------------------------------------------------ item */

@@ -40,7 +40,7 @@ export default f => ({
         visible: 'The recipient’s invitation preview; the group’s Invitations tab.',
         rules: ['Wrong email cannot claim the grant (§13.2).', 'Existing users reuse their identity; new people verify (§14).'],
         fails: ['Expired, revoked, overused, wrong-email or ineligible invitation: no membership.'],
-        where: ['mentor/groups', 'join.html']
+        where: ['mentor/groups', 'join']
       },
       simulated: 'Email delivery is simulated; the demo shows a copyable invitation link.',
       spec: ['§13.2', '§14', 'D23'], scenarios: ['E']
@@ -59,7 +59,7 @@ export default f => ({
         changed: 'Invitation → Accepted; Group Membership; limited Student access.',
         visible: 'The Coach’s roster; the student’s limited workspace.',
         rules: ['Invited students may use email OTP plus the invitation token (§2.2).', 'No second identity for an existing person (§14).'],
-        where: ['join.html', 'student/dashboard', 'mentor/students']
+        where: ['join', 'student/dashboard', 'mentor/students']
       },
       simulated: 'Token and OTP are local simulations; production requires secure verification.',
       spec: ['§2.2', '§14', '§21.4 L'], scenarios: ['E']
@@ -122,7 +122,7 @@ export default f => ({
         visible: 'Their own Individual pages plus the Group Garden as a separate destination.',
         rules: ['Upgrade preserves membership, work and earned history (§14, D12).', 'The personal journey is offered under the same identity (§14).'],
         fails: ['A duplicate identity is prevented (§21.4 L).'],
-        where: ['student/account', 'onboarding.html', 'garden.html']
+        where: ['student/account', 'member/onboarding', '/garden']
       },
       spec: ['§14', '§21.4 L', 'D12', 'D45'], scenarios: ['E']
     },

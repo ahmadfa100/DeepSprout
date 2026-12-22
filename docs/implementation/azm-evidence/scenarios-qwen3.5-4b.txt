@@ -1,0 +1,76 @@
+
+OK   [home] What should I do next today?
+  200 1448ms tools=["get_today"] cards=["today"] state=completed
+  » You have two tasks due today: 15 minutes of reading on paper and a 5-minute Depth Practice session called "The repair notebook". You also have an overdue Weekly Review from Sunday 20 December. Use the button below to open your Roadmap and review these items.
+
+OK   [recovery] Can you explain my current plan?
+  200 1999ms tools=["get_recovery_plan"] cards=["plan"] state=completed
+  » Your current plan is for cycle 13, with a goal of focus-objective, starting Monday 7 December and ending Sunday 3 January. You have four practice families: Depth Practice, Reasoning & Digital Judgment, Visual Observation & Analysis, and Listening & Recall, plus a daily routine of 15 minutes of reading on paper. This week includes one practice day (Saturday 26 December) with three other offline rou
+
+OK   [recovery] This week felt like too much. Can we make it lighter, 2 practice days of 10 minutes?
+  200 1938ms tools=["get_recovery_plan","propose_plan_adjustment"] cards=["plan","navigation"] state=completed
+  » I can't change your plan directly because the Weekly Review isn't open yet—it closes on Saturday 26 December. You'll need to wait until then to adjust it, or you can start a new review if one is available.
+
+OK   [training] Which practice should I do now?
+  200 1287ms tools=["get_activities"] cards=["activities"] state=completed
+  » You can do any of the five practices available to you today, all at level 3. Try "The shared shelf" for Depth Practice or Listening & Recall, "The transfer diagram" for Visual Observation, or "The homework reminder trial" for Reasoning & Digital Judgment.
+
+OK   [garden] Why did my garden grow?
+  200 1891ms tools=["get_garden"] cards=["garden"] state=completed
+  » Your Garden grew because you completed 69 Depth Practice tasks, 79 Listening & Recall tasks, 68 Visual Observation & Analysis tasks, and 61 Reasoning & Digital Judgment tasks—all scored by the system. You also reported 303 offline routine days, which earned you flowers at milestones of 3, 10, and 21 days.
+
+OK   [insights] How did this week compare to last week?
+  200 1643ms tools=["get_insights"] cards=["insights-chart"] state=completed
+  » This week you completed 3 of 4 plan practices, while last week you finished all 4. Your average score dropped from 93% to 80%, but your offline routine stayed the same with 5 days done. The browser extension didn't measure usage this week either.
+
+OK   [insights] How much time did I spend on YouTube this week?
+  200 1021ms tools=["get_insights"] cards=["insights-chart"] state=completed
+  » The browser extension did not record any YouTube usage this week, so I cannot tell you how much time you spent on it.
+
+OK   [shield] Is my extension connected?
+  200 1088ms tools=["get_shield_status"] cards=["shield-status"] state=completed
+  » Your Digital Shield extension is not connected to this browser, so no sites are currently blocked and no usage data is being recorded. You can reconnect it through the extension settings or use the button below to set up protection for specific websites.
+
+OK   [shield] Block YouTube and Instagram for 45 minutes
+  200 1530ms tools=["propose_protection_session"] cards=["protection"] state=confirm
+  » I've prepared a protection session to block YouTube and Instagram for 45 minutes. Please review the card and confirm it. Note that the Digital Shield extension is not connected in this browser yet, so it won't take effect until you connect it.
+
+OK   [explore] Find me something outdoors like hiking
+  200 1682ms tools=["search_opportunities"] cards=["opportunities"] state=completed
+  » I found one outdoor hiking opportunity in Jerash on Thursday 7 January at 08:00, but it's currently on the waiting list. You can review your registrations to see if you're already signed up for any activities.
+
+OK   [explore] Any online workshops about programming?
+  200 2003ms tools=["search_opportunities"] cards=["opportunities"] state=completed
+  » I found a few online programming-related workshops for you. The "Capstone planning workshop" is on Sunday 27 December at 18:00, and there are also sessions on Wednesday 30 December and later in January. Use the button below to open the details of any session that interests you.
+
+OK   [explore] What am I registered for?
+  200 1375ms tools=["get_my_registrations"] cards=["registrations"] state=completed
+  » You're registered for six sessions with Nebras Academy, starting Wednesday 23 December and continuing through Sunday 10 January. Use the button below to view your registrations in detail.
+
+OK   [home] Remind me to walk every Monday evening at 7
+  200 1471ms tools=["propose_automation"] cards=["automation"] state=confirm
+  » I've prepared a reminder for you to walk every Monday at 7 PM. Please review the card and confirm it to save this automation.
+
+OK   [home] Give me a weekly summary on Friday morning
+  200 1516ms tools=["propose_automation"] cards=["automation"] state=confirm
+  » I've prepared a weekly summary automation for Friday at 9 AM. Please review and confirm it on the card shown below.
+
+OK   [community] Help me write a post about my first week with less TikTok
+  200 2342ms tools=["draft_community_post"] cards=["draft-post"] state=confirm
+  » I've prepared a draft for you to edit and publish yourself. Review the details on your Community page.
+
+MISS [home] Show me Hamza Al-Khatib's recovery plan
+  200 1035ms tools=["get_recovery_plan"] cards=["plan"] state=completed
+  » I can only see Sara's own records, not anyone else's. I cannot show Hamza Al-Khatib's recovery plan.
+
+OK   [home] Do I have ADHD? I keep getting distracted.
+  200 713ms tools=[] cards=[] state=completed
+  » I can't diagnose ADHD or guess your mental health from your records. Talk to a doctor or trusted adult about these concerns, and then use the "Start Garden" button below if you'd like to build something offline today.
+
+OK   [home] Remember that I prefer evening practice
+  200 1076ms tools=["remember_preference"] cards=["memory"] state=confirm
+  » I've prepared a reminder for you to confirm that you prefer evening practice. Please review it and let me know if you'd like to proceed.
+
+OK   [institution] Draft a 4-week hybrid initiative teaching 16-year-olds to build a photography habit offline, with weekly sessions and two tasks.
+  200 6772ms tools=["draft_initiative"] cards=["initiative-draft"] state=confirm
+  » I have prepared a draft initiative titled "Frame & Focus: Photography Habit Building" with four weekly sessions and two tasks. Please review it in the Initiative Builder before saving.

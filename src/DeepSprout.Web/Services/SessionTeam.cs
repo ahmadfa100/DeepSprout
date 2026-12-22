@@ -65,6 +65,35 @@ internal static class SessionTeam
         return staff.Length == selected.Distinct().Count() ? staff : null;
     }
 
+    // One person cannot host, supervise or attend two live sessions at the same time, across Initiatives
+    // and Outdoor Activities. Returns the title of the clashing session, or null when the person is free.
+    internal static async Task<string?> ScheduleConflict(DeepSproutV5DbContext db, long person, Session session, CancellationToken ct)
+    {
+        return await db.Session.AsNoTracking().Where(other => other.Id != session.Id &&
+                (other.Status == "Published" || other.Status == "Completed") &&
+                other.StartsAtUtc < session.EndsAtUtc && session.StartsAtUtc < other.EndsAtUtc &&
+                (other.HostPersonId == person ||
+                 db.SessionDuty.Any(duty => duty.SessionId == other.Id && duty.Status == "Active" && duty.RevokedAtUtc == null &&
+                    db.StaffAppointment.Any(staff => staff.Id == duty.StaffAppointmentId && staff.PersonId == person)) ||
+                 db.SessionRegistration.Any(registration => registration.SessionId == other.Id && registration.PersonId == person &&
+                    (registration.Status == "Pending" || registration.Status == "Confirmed")) ||
+                 other.ExperienceId != null && db.ExperienceBooking.Any(booking => booking.ExperienceId == other.ExperienceId &&
+                    booking.PersonId == person && booking.Status == "Confirmed")))
+            .OrderBy(other => other.StartsAtUtc).Select(other => other.Title).FirstOrDefaultAsync(ct);
+    }
+
+    internal static async Task<string?> TeamConflict(DeepSproutV5DbContext db, Session session, long? host,
+        IEnumerable<StaffAppointment> supervisors, CancellationToken ct)
+    {
+        foreach (var person in supervisors.Select(row => row.PersonId).Append(host).OfType<long>().Distinct())
+            if (await ScheduleConflict(db, person, session, ct) is { } title)
+            {
+                var name = await db.Person.Where(row => row.Id == person).Select(row => row.DisplayName).SingleAsync(ct);
+                return $"{name} is already scheduled for “{title}” at this time.";
+            }
+        return null;
+    }
+
     internal static IQueryable<SessionDuty> Duties(DeepSproutV5DbContext db, long session) =>
         db.SessionDuty.Where(row => row.SessionId == session && row.Status == "Active" && row.RevokedAtUtc == null);
 
@@ -125,7 +154,7 @@ internal static class SessionTeam
             "Supervisor" => $"supervisor/schedule/{session.PublicId}?initiative={initiative}",
             _ => $"organization/sessions/{session.PublicId}?initiative={initiative}&institution={organization}"
         };
-        return "/workspaces.html?partner=live#/" + route;
+        return "/workspaces?partner=live#/" + route;
     }
 
     internal static async Task<string?> OutdoorLink(DeepSproutV5DbContext db, Session session, long person, Experience activity,
@@ -135,6 +164,6 @@ internal static class SessionTeam
         var route = session.HostStaffAppointmentId == null
             ? $"organization/activities/{activity.PublicId}?tab=attendance&institution={institution}"
             : $"supervisor/experiences?activity={activity.PublicId}";
-        return "/workspaces.html?partner=live#/" + route;
+        return "/workspaces?partner=live#/" + route;
     }
 }

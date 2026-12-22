@@ -34,32 +34,43 @@ public sealed class InitiativeGroupsController(DeepSproutV5DbContext db, TimePro
                              where appointment.InitiativeId == initiative.Id
                              orderby person.DisplayName
                              select new { appointment.Id, appointment.PersonId, publicId = appointment.PublicId, name = person.DisplayName }).ToListAsync(ct);
+        // A completed Initiative keeps its roster: students who completed stay in the group they finished in.
         var students = await (from application in db.Set<InitiativeApplication>()
                               join person in db.Set<Person>() on application.PersonId equals person.Id
-                              where application.InitiativeId == initiative.Id && application.Status == "Accepted" && person.Status == "Active"
+                              where application.InitiativeId == initiative.Id && person.Status == "Active" &&
+                                  (application.Status == "Accepted" || application.Status == "Completed")
                               orderby person.DisplayName
-                              select new { application.Id, publicId = application.PublicId, name = person.DisplayName }).ToListAsync(ct);
+                              select new { application.Id, publicId = application.PublicId, name = person.DisplayName, application.Status }).ToListAsync(ct);
         var placements = await InitiativeGroupRecords.Placements(db, initiative.Id).AsNoTracking()
             .OrderByDescending(row => row.Id).ToListAsync(ct);
         var latest = placements.ToLookup(row => row.ApplicationId);
         var groupIds = groups.ToDictionary(row => row.Id, row => row.PublicId);
         var canManage = await InitiativeStaffAccess.EligibleInitiatives(db, now).AnyAsync(row => row.Id == initiative.Id, ct);
+        // Names of the Coaches the groups had, even after the Initiative ended and the appointment is no longer eligible.
+        var coachPeople = groups.Where(row => row.CoachPersonId.HasValue).Select(row => row.CoachPersonId!.Value).Distinct().ToList();
+        var coachNames = await db.Set<Person>().AsNoTracking().Where(person => coachPeople.Contains(person.Id))
+            .ToDictionaryAsync(person => person.Id, person => person.DisplayName, ct);
         return Ok(new
         {
             canManage,
+            completed = initiative.Status == "Completed",
             groups = groups.Select(row =>
             {
                 var coach = coaches.Find(item => item.Id == row.CoachStaffAppointmentId && item.PersonId == row.CoachPersonId);
                 return new { id = row.PublicId, row.Name, row.Purpose, row.Description, row.Capacity, row.Status,
                     version = Version(row.RowVersion), hasCoachAllocation = row.CoachStaffAppointmentId.HasValue || row.CoachPersonId.HasValue,
-                    appointmentId = coach?.publicId, coachName = coach?.name,
-                    placements = placements.Count(item => item.GroupId == row.Id && item.Status == "Active") };
+                    appointmentId = coach?.publicId,
+                    coachName = coach?.name ?? (row.CoachPersonId is { } coachId && coachNames.TryGetValue(coachId, out var name) ? name : null),
+                    placements = placements.Count(item => item.GroupId == row.Id &&
+                        (item.Status == "Active" || item.EndReason == "Completed")) };
             }),
             students = students.Select(row =>
             {
                 var history = latest[row.Id];
-                var current = history.FirstOrDefault(item => item.Status == "Active");
-                return new { id = row.publicId, row.name, groupId = current is null ? (Guid?)null : groupIds[current.GroupId],
+                var current = history.FirstOrDefault(item => item.Status == "Active") ??
+                    (row.Status == "Completed" ? history.FirstOrDefault(item => item.EndReason == "Completed") : null);
+                return new { id = row.publicId, row.name, completed = row.Status == "Completed",
+                    groupId = current is null ? (Guid?)null : groupIds[current.GroupId],
                     version = PlacementVersion(history.FirstOrDefault()) };
             }),
             coaches = coaches.Select(row => new { id = row.publicId, row.name })

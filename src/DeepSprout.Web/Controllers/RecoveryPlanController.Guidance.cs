@@ -9,9 +9,9 @@ namespace DeepSprout.Web.Controllers;
 
 public sealed partial class RecoveryPlanController
 {
-    private const string MemberPath = "/src/pages/member/";
-    private const string RoadmapPath = MemberPath + "recovery-plan/recovery-plan.html#recovery-control";
-    private const string ActivitiesPath = MemberPath + "training/training.html";
+    private const string MemberPath = "/member/";
+    private const string RoadmapPath = MemberPath + "recovery-plan#recovery-control";
+    private const string ActivitiesPath = MemberPath + "activities";
     private const string RuleBasedGuidance = "Rule-based guidance";
     private sealed record GuidanceSelection(GuidanceAction Action, GuidanceExplanationRequest Facts);
 
@@ -84,12 +84,12 @@ public sealed partial class RecoveryPlanController
                     "Answer six quick questions", "Start your journey", PersonalRecords.OnboardingPath);
             if (profile.OnboardingStage == "Story")
                 return Guidance(GuidanceActionType.HeroReels, GuidanceReason.StoryPending, GuidanceSource.QuickSetup,
-                    "Your introduction", "Open HeroReels", "/hero-reels-lab.html?flow=onboarding");
+                    "Your introduction", "Open HeroReels", "/hero-reels?flow=onboarding");
 
             return Guidance(GuidanceActionType.PlanPreview,
                 cycle?.CycleNo > 1 ? GuidanceReason.ContinuationPreview : GuidanceReason.FirstPlanNotActive,
                 GuidanceSource.RecoveryPlan, cycle?.CycleNo > 1 ? "Your next cycle preview" : "Your Week 1 proposal",
-                "Review my plan preview", MemberPath + "onboarding/starting-point.html");
+                "Review my plan preview", MemberPath + "starting-point");
         }
 
         var today = RecoveryPlanRules.Today(now, cycle.TimeZoneId);
@@ -118,7 +118,7 @@ public sealed partial class RecoveryPlanController
                 if (review is not null)
                     return Guidance(GuidanceActionType.WeeklyReview, GuidanceReason.ReviewOpen, GuidanceSource.WeeklyReview,
                         $"Week {review.Week} review", "Open Weekly Review",
-                        MemberPath + $"weekly-review/weekly-review.html?week={review.Week}");
+                        MemberPath + $"weekly-review?week={review.Week}");
             }
             var practice = actions.Where(item => item.Kind == "Practice" && item.ScoreSupported &&
                     item.CompletedAttemptId is null && PracticeCatalog.ScheduledPracticeAvailable(cycle, item.Date, item.Status, today) &&
@@ -147,7 +147,7 @@ public sealed partial class RecoveryPlanController
                 "Your offline routine", "Open Offline Routine", ActivitiesPath + "#offline-routine");
         if (actions.Any(item => item.Result is not null) || reviews.Any(item => item.DecisionCode != "AutoContinued"))
             return Guidance(GuidanceActionType.Insights, GuidanceReason.ProgressRecorded, GuidanceSource.ProgressRecords,
-                "Review your recorded progress", "Open Insights", MemberPath + "insights/insights.html#glance");
+                "Review your recorded progress", "Open Insights", MemberPath + "insights#glance");
         return null;
     }
 

@@ -243,6 +243,9 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValueSql("0");
 
+                    b.Property<string>("AssessmentJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<long>("AuthorPersonId")
                         .HasColumnType("bigint");
 
@@ -330,6 +333,8 @@ namespace DeepSprout.Infrastructure.V5.Migrations
 
                     b.ToTable("Assignment", "task", t =>
                         {
+                            t.HasCheckConstraint("CK_Assignment_AssessmentJson_IsJson", "[AssessmentJson] IS NULL OR ISJSON([AssessmentJson]) = 1");
+
                             t.HasCheckConstraint("CK_Assignment_HistoryJson_IsJson", "[HistoryJson] IS NULL OR ISJSON([HistoryJson]) = 1");
 
                             t.HasCheckConstraint("CK_Assignment_ReviewMode", "ReviewMode IN ('SystemRule','CoachReview')");
@@ -3002,11 +3007,46 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .HasDefaultValueSql("'USD'")
                         .IsFixedLength();
 
+                    b.Property<DateTime?>("ExpiresAtUtc")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<Guid?>("IdempotencyKey")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("InvoiceCreatedAtUtc")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<DateTime?>("LastCheckedAtUtc")
                         .HasColumnType("datetime2(3)");
 
                     b.Property<DateTime?>("PaidAtUtc")
                         .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)")
+                        .HasDefaultValueSql("'Stripe'");
+
+                    b.Property<string>("ProviderConfirmationId")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("ProviderInstructionId")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("ProviderMessageId")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("ProviderResult")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -3014,7 +3054,6 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .HasColumnType("nvarchar(12)");
 
                     b.Property<string>("StripeInvoiceId")
-                        .IsRequired()
                         .HasMaxLength(255)
                         .IsUnicode(false)
                         .HasColumnType("varchar(255)");
@@ -3032,20 +3071,35 @@ namespace DeepSprout.Infrastructure.V5.Migrations
 
                     b.HasIndex(new[] { "Status", "PaidAtUtc" }, "IX_Payment_Status_PaidAtUtc");
 
-                    b.HasIndex(new[] { "SubscriptionId" }, "IX_Payment_SubscriptionId");
+                    b.HasIndex(new[] { "SubscriptionId", "InvoiceCreatedAtUtc" }, "IX_Payment_SubscriptionId_InvoiceCreatedAtUtc");
 
-                    b.HasIndex(new[] { "StripeInvoiceId" }, "UQ_Payment_StripeInvoiceId")
-                        .IsUnique();
+                    b.HasIndex(new[] { "IdempotencyKey" }, "UX_Payment_IdempotencyKey_2")
+                        .IsUnique()
+                        .HasFilter("IdempotencyKey IS NOT NULL");
+
+                    b.HasIndex(new[] { "ProviderMessageId" }, "UX_Payment_ProviderMessageId_3")
+                        .IsUnique()
+                        .HasFilter("ProviderMessageId IS NOT NULL");
+
+                    b.HasIndex(new[] { "StripeInvoiceId" }, "UX_Payment_StripeInvoiceId_1")
+                        .IsUnique()
+                        .HasFilter("StripeInvoiceId IS NOT NULL");
+
+                    b.HasIndex(new[] { "SubscriptionId" }, "UX_Payment_SubscriptionId_4")
+                        .IsUnique()
+                        .HasFilter("Status = 'Pending'");
 
                     b.ToTable("Payment", "billing", t =>
                         {
                             t.HasCheckConstraint("CK_Payment_Amount", "AmountMinor >= 0");
 
-                            t.HasCheckConstraint("CK_Payment_Currency", "Currency IN ('USD')");
+                            t.HasCheckConstraint("CK_Payment_Currency", "Currency IN ('USD','JOD')");
 
                             t.HasCheckConstraint("CK_Payment_Paid", "(Status = 'Paid' AND PaidAtUtc IS NOT NULL) OR (Status <> 'Paid' AND PaidAtUtc IS NULL)");
 
-                            t.HasCheckConstraint("CK_Payment_Status", "Status IN ('Paid','Failed')");
+                            t.HasCheckConstraint("CK_Payment_Provider", "(Provider = 'Stripe' AND Currency = 'USD' AND StripeInvoiceId IS NOT NULL AND IdempotencyKey IS NULL AND Status IN ('Paid','Failed')) OR (Provider = 'JoPACC' AND Currency = 'JOD' AND StripeInvoiceId IS NULL AND StripePaymentIntentId IS NULL AND IdempotencyKey IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Payment_Status", "Status IN ('Pending','Paid','Failed','Cancelled','Expired')");
                         });
                 });
 
@@ -3739,6 +3793,94 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DeepSprout.Domain.V5.PushSubscription", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<string>("DeviceLabel")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(800)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(800)");
+
+                    b.Property<int>("FailureCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValueSql("0");
+
+                    b.Property<DateTime?>("LastFailureAtUtc")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<long>("LastNotificationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValueSql("0");
+
+                    b.Property<DateTime?>("LastSuccessAtUtc")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<long>("PersonId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("PublicId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWSEQUENTIALID()");
+
+                    b.Property<string>("RevokeReason")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_PushSubscription");
+
+                    b.HasIndex(new[] { "PersonId" }, "IX_PushSubscription_PersonId");
+
+                    b.HasIndex(new[] { "Endpoint" }, "UQ_PushSubscription_Endpoint")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "PublicId" }, "UQ_PushSubscription_PublicId")
+                        .IsUnique();
+
+                    b.ToTable("PushSubscription", "ops", t =>
+                        {
+                            t.HasCheckConstraint("CK_PushSubscription_FailureCount", "FailureCount >= 0");
+
+                            t.HasCheckConstraint("CK_PushSubscription_RevokeReason", "RevokeReason IN ('Unsubscribed','SignedOut','Expired','Failed','Replaced')");
+
+                            t.HasCheckConstraint("CK_PushSubscription_Revoked", "(RevokedAtUtc IS NULL AND RevokeReason IS NULL) OR (RevokedAtUtc IS NOT NULL AND RevokeReason IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("DeepSprout.Domain.V5.RecoveryCycle", b =>
                 {
                     b.Property<long>("Id")
@@ -3869,6 +4011,12 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                     b.Property<long>("ReviewerPersonId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("RubricScoresJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<decimal?>("Score")
+                        .HasColumnType("decimal(6,2)");
+
                     b.Property<long?>("SupersedesId")
                         .HasColumnType("bigint");
 
@@ -3888,6 +4036,8 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                     b.ToTable("ReviewDecision", "task", t =>
                         {
                             t.HasCheckConstraint("CK_ReviewDecision_Decision", "Decision IN ('Approved','NeedsRevision','Rejected')");
+
+                            t.HasCheckConstraint("CK_ReviewDecision_RubricScoresJson_IsJson", "[RubricScoresJson] IS NULL OR ISJSON([RubricScoresJson]) = 1");
                         });
                 });
 
@@ -4078,7 +4228,7 @@ namespace DeepSprout.Infrastructure.V5.Migrations
 
                     b.ToTable("SecureFile", "files", t =>
                         {
-                            t.HasCheckConstraint("CK_SecureFile_Purpose", "Purpose IN ('VerificationEvidence','ExcuseAttachment','SubmissionAttachment','FormAnswer','IncidentAttachment','PostImage')");
+                            t.HasCheckConstraint("CK_SecureFile_Purpose", "Purpose IN ('VerificationEvidence','ExcuseAttachment','SubmissionAttachment','AssignmentResource','FormAnswer','IncidentAttachment','PostImage')");
 
                             t.HasCheckConstraint("CK_SecureFile_Status", "Status IN ('Pending','Available','Quarantined','Deleted')");
                         });
@@ -4607,13 +4757,30 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                     b.Property<DateTime?>("EndedAtUtc")
                         .HasColumnType("datetime2(3)");
 
+                    b.Property<long?>("OrganizationId")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("PersonId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("PlanCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)")
+                        .HasDefaultValueSql("'PersonalPlus'");
 
                     b.Property<string>("PlanInterval")
                         .IsRequired()
                         .HasMaxLength(12)
                         .HasColumnType("nvarchar(12)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)")
+                        .HasDefaultValueSql("'Stripe'");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -4628,13 +4795,11 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .HasColumnType("varchar(255)");
 
                     b.Property<string>("StripeCustomerId")
-                        .IsRequired()
                         .HasMaxLength(255)
                         .IsUnicode(false)
                         .HasColumnType("varchar(255)");
 
                     b.Property<string>("StripePriceId")
-                        .IsRequired()
                         .HasMaxLength(255)
                         .IsUnicode(false)
                         .HasColumnType("varchar(255)");
@@ -4655,13 +4820,19 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                     b.HasKey("Id")
                         .HasName("PK_Subscription");
 
+                    b.HasIndex(new[] { "OrganizationId", "CreatedAtUtc" }, "IX_Subscription_OrganizationId_CreatedAtUtc");
+
                     b.HasIndex(new[] { "PersonId", "CreatedAtUtc" }, "IX_Subscription_PersonId_CreatedAtUtc");
 
                     b.HasIndex(new[] { "StripeCustomerId" }, "IX_Subscription_StripeCustomerId");
 
+                    b.HasIndex(new[] { "OrganizationId" }, "UX_Subscription_OrganizationId_4")
+                        .IsUnique()
+                        .HasFilter("OrganizationId IS NOT NULL AND Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused')");
+
                     b.HasIndex(new[] { "PersonId" }, "UX_Subscription_PersonId_3")
                         .IsUnique()
-                        .HasFilter("Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused')");
+                        .HasFilter("OrganizationId IS NULL AND Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused')");
 
                     b.HasIndex(new[] { "StripeCheckoutSessionId" }, "UX_Subscription_StripeCheckoutSessionId_2")
                         .IsUnique()
@@ -4675,13 +4846,75 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         {
                             t.HasCheckConstraint("CK_Subscription_Amount", "UnitAmountMinor > 0");
 
-                            t.HasCheckConstraint("CK_Subscription_Currency", "Currency IN ('USD')");
+                            t.HasCheckConstraint("CK_Subscription_Currency", "Currency IN ('USD','JOD')");
 
-                            t.HasCheckConstraint("CK_Subscription_Linked", "Status IN ('Pending','Expired') OR StripeSubscriptionId IS NOT NULL");
+                            t.HasCheckConstraint("CK_Subscription_Linked", "Status IN ('Pending','Expired') OR Provider = 'JoPACC' OR StripeSubscriptionId IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_Subscription_PlanCode", "(PlanCode = 'PersonalPlus' AND OrganizationId IS NULL) OR (PlanCode = 'OrganizationGrowth' AND OrganizationId IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_Subscription_PlanInterval", "PlanInterval IN ('Monthly','Annual')");
 
+                            t.HasCheckConstraint("CK_Subscription_Provider", "(Provider = 'Stripe' AND Currency = 'USD' AND StripeCustomerId IS NOT NULL AND StripePriceId IS NOT NULL) OR (Provider = 'JoPACC' AND Currency = 'JOD' AND StripeCustomerId IS NULL AND StripePriceId IS NULL AND StripeCheckoutSessionId IS NULL AND StripeSubscriptionId IS NULL)");
+
                             t.HasCheckConstraint("CK_Subscription_Status", "Status IN ('Pending','Incomplete','Active','PastDue','Unpaid','Paused','Cancelled','Expired')");
+                        });
+                });
+
+            modelBuilder.Entity("DeepSprout.Domain.V5.UsageCounter", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<DateTime?>("LastUsedAtUtc")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Metric")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<long?>("OrganizationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly>("PeriodStart")
+                        .HasColumnType("date");
+
+                    b.Property<long?>("PersonId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Used")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValueSql("0");
+
+                    b.HasKey("Id")
+                        .HasName("PK_UsageCounter");
+
+                    b.HasIndex(new[] { "OrganizationId", "Metric", "PeriodStart" }, "UX_UsageCounter_OrganizationId_Metric_PeriodStart_2")
+                        .IsUnique()
+                        .HasFilter("OrganizationId IS NOT NULL");
+
+                    b.HasIndex(new[] { "PersonId", "Metric", "PeriodStart" }, "UX_UsageCounter_PersonId_Metric_PeriodStart_1")
+                        .IsUnique()
+                        .HasFilter("PersonId IS NOT NULL");
+
+                    b.ToTable("UsageCounter", "billing", t =>
+                        {
+                            t.HasCheckConstraint("CK_UsageCounter_Metric", "Metric IN ('AzmRequest','AzmVoiceSeconds')");
+
+                            t.HasCheckConstraint("CK_UsageCounter_Owner", "(PersonId IS NOT NULL AND OrganizationId IS NULL) OR (PersonId IS NULL AND OrganizationId IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_UsageCounter_PeriodStart", "DAY(PeriodStart) = 1");
+
+                            t.HasCheckConstraint("CK_UsageCounter_Used", "Used >= 0");
                         });
                 });
 
@@ -5972,6 +6205,16 @@ namespace DeepSprout.Infrastructure.V5.Migrations
                         .HasConstraintName("FK_ProviderIncident_SessionId");
                 });
 
+            modelBuilder.Entity("DeepSprout.Domain.V5.PushSubscription", b =>
+                {
+                    b.HasOne("DeepSprout.Domain.V5.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_PushSubscription_PersonId");
+                });
+
             modelBuilder.Entity("DeepSprout.Domain.V5.RecoveryCycle", b =>
                 {
                     b.HasOne("DeepSprout.Domain.V5.Person", null)
@@ -6216,12 +6459,33 @@ namespace DeepSprout.Infrastructure.V5.Migrations
 
             modelBuilder.Entity("DeepSprout.Domain.V5.Subscription", b =>
                 {
+                    b.HasOne("DeepSprout.Domain.V5.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_Subscription_OrganizationId");
+
                     b.HasOne("DeepSprout.Domain.V5.Person", null)
                         .WithMany()
                         .HasForeignKey("PersonId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_Subscription_PersonId");
+                });
+
+            modelBuilder.Entity("DeepSprout.Domain.V5.UsageCounter", b =>
+                {
+                    b.HasOne("DeepSprout.Domain.V5.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_UsageCounter_OrganizationId");
+
+                    b.HasOne("DeepSprout.Domain.V5.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_UsageCounter_PersonId");
                 });
 
             modelBuilder.Entity("DeepSprout.Domain.V5.VerificationCase", b =>

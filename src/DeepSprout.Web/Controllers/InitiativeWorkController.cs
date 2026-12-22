@@ -21,12 +21,12 @@ public sealed partial class InitiativeWorkController(DeepSproutV5DbContext db, T
     public sealed record AssignmentInput(Guid GroupId, [Required, MaxLength(200)] string Title,
         [Required, MaxLength(8000)] string Instructions, DateTimeOffset? StartsAtUtc, DateTimeOffset? DueAtUtc,
         bool IsRequired, bool AllowLate, Guid[]? StudentApplicationIds, string? Version, [MaxLength(800)] string? Reason,
-        SubmissionOptions? Submission);
+        SubmissionOptions? Submission, AssignmentAssessment? Assessment = null);
     public sealed record CancelInput(string? Version, [Required, MaxLength(800)] string Reason);
     public sealed record WorkInput(int ExpectedAttemptNo, int RevisionNo, [MaxLength(12000)] string? Body,
         [MaxLength(16)] string? Method = null);
     public sealed record ReviewInput(int AttemptNo, [Required] string Decision, [MaxLength(2000)] string? Feedback,
-        [MaxLength(4000)] string? PrivateNote);
+        [MaxLength(4000)] string? PrivateNote, decimal? Score = null, RubricScore[]? RubricScores = null);
 
     [HttpGet("coach/{initiativeId:guid}")]
     public async Task<IActionResult> Coach(Guid initiativeId, CancellationToken ct)
@@ -61,11 +61,12 @@ public sealed partial class InitiativeWorkController(DeepSproutV5DbContext db, T
         var byAssignment = recipients.ToLookup(item => item.AssignmentId);
         return Ok(new
         {
-            groups, students, assignments = rows.Where(row => row.Task.Status != "Draft" || row.Task.AuthorPersonId == actor).Select(row =>
+            groups, students, uploadLimits = files.Limits, assignments = rows.Where(row => row.Task.Status != "Draft" || row.Task.AuthorPersonId == actor).Select(row =>
             {
                 var work = byAssignment[row.Task.Id];
                 return new { id = row.Task.PublicId, groupId = row.Team.PublicId, groupName = row.Team.Name, row.Author,
                     row.Task.Status, version = Version(row.Task.RowVersion), terms = Snapshot(row.Task), history = History(row.Task),
+                    resources = Resources(row.Task),
                     row.Task.CancelReason, canEdit = row.Task.AuthorPersonId == actor && row.Task.Status == "Published" &&
                         row.Task.PracticeVersionId == null && row.Task.DueAtUtc > now && work.All(item => item.Status == "Assigned"),
                     canCancel = row.Task.AuthorPersonId == actor && row.Task.Status == "Published", recipients = work };
@@ -83,6 +84,7 @@ public sealed partial class InitiativeWorkController(DeepSproutV5DbContext db, T
             return BadRequest("Enter a title and instructions.");
         if (input.StudentApplicationIds?.Length > 135) return BadRequest("Choose up to 135 accepted students.");
         if (input.Submission?.Error() is { } submissionError) return BadRequest(submissionError);
+        if (input.Assessment?.Error() is { } assessmentError) return BadRequest(assessmentError);
         if (await PersonalRecords.PersonId(db, User, ct) is not { } actor) return Unauthorized();
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var initiative = await Lock(db, initiativeId, ct);
@@ -145,6 +147,9 @@ public sealed partial class InitiativeWorkController(DeepSproutV5DbContext db, T
         task.AllowLate = input.AllowLate;
         if (created || input.Submission is not null)
             task.SubmissionOptionsJson = input.Submission is null ? null : JsonSerializer.Serialize(input.Submission, Json);
+        if (created || input.Assessment is not null)
+            task.AssessmentJson = input.Assessment is null ? null :
+                JsonSerializer.Serialize(input.Assessment.Clean(Assessment(task)?.Resources), Json);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -237,7 +242,8 @@ public sealed partial class InitiativeWorkController(DeepSproutV5DbContext db, T
             var active = row.Team.Status != "Archived" && activeGroups.Contains(row.Team.Id);
             response.Add(new { id = task.PublicId, initiativeId = row.Initiative.PublicId, groupName = row.Team.Name, row.Author,
                 r.Status, r.LastAttemptNo, terms, attempts = attempts[r.Id], task.CancelReason, assignmentStatus = task.Status,
-                uploadLimits = new { maxCount = files.CountLimit, maxBytes = files.ByteLimit },
+                resources = Resources(task),
+                uploadLimits = files.Limits,
                 canWork = active && CanRespond(task, r, now), overdue = active && task.Status == "Published" && task.DueAtUtc < now &&
                     r.Status is "Assigned" or "InProgress" or "NeedsRevision" });
         }
@@ -337,7 +343,9 @@ public sealed partial class InitiativeWorkController(DeepSproutV5DbContext db, T
         var canDecide = assigned && currentStudent && row.Task.Status == "Published" && recipient.Status == "Submitted" &&
             recipient.PersonId != actor;
         var awaitingReceipt = recipient.Status == "Submitted" && !await ReadyForReview(recipient, ct);
-        return Ok(new { id, recipientId, student, groupName = row.Team.Name, terms = Snapshot(row.Task), recipient.Status,
+        var terms = row.Task.RevisionNo == recipient.AssignedRevisionNo ? Snapshot(row.Task) :
+            History(row.Task).FirstOrDefault(version => version.RevisionNo == recipient.AssignedRevisionNo) ?? Snapshot(row.Task);
+        return Ok(new { id, recipientId, student, groupName = row.Team.Name, terms, resources = Resources(row.Task), recipient.Status,
             recipient.LastAttemptNo, canReview = canDecide && !awaitingReceipt, canConfirmReceipt = canDecide && awaitingReceipt,
             awaitingReceipt,
             attempts = attempts[recipientId] });
@@ -371,15 +379,22 @@ public sealed partial class InitiativeWorkController(DeepSproutV5DbContext db, T
             return Conflict("A decision already exists or the attempt is unavailable.");
         if (attempt.SubmissionMethod == "Physical" && attempt.ReceivedAtUtc is null)
             return Conflict("Confirm physical receipt before reviewing this attempt.");
+        // The student is graded under the assignment version they were given.
+        var assessment = task.RevisionNo == recipient.AssignedRevisionNo ? Assessment(task) :
+            History(task).FirstOrDefault(version => version.RevisionNo == recipient.AssignedRevisionNo)?.Assessment;
+        if ((assessment ?? new AssignmentAssessment()).GradeError(input.Decision, input.Score, input.RubricScores) is { } gradeError)
+            return BadRequest(gradeError);
         if (input.Decision == "Approved" && task.PracticeVersionId is long practice &&
             !await db.Set<PracticeAttempt>().AnyAsync(row => row.Id == attempt.PracticeAttemptId && row.PersonId == recipient.PersonId &&
                 row.PracticeVersionId == practice && row.Source == "Assignment" && row.Status == "Completed" &&
                 row.Valid == true && row.EndedAtUtc <= now, ct))
             return Conflict("Approval of this historical practice requires verified assignment evidence.");
         db.Add(new ReviewDecision { AttemptId = attempt.Id, ReviewerPersonId = actor, Decision = input.Decision,
-            Feedback = feedback, PrivateNote = input.PrivateNote?.Trim(), DecidedAtUtc = now, CreatedAtUtc = now });
+            Feedback = feedback, PrivateNote = input.PrivateNote?.Trim(), Score = input.Score,
+            RubricScoresJson = input.RubricScores is null ? null : JsonSerializer.Serialize(input.RubricScores, Json),
+            DecidedAtUtc = now, CreatedAtUtc = now });
         Audit(db, RecipientResource, recipient.Id, actor, "Coach", "WorkReviewed", recipient.Status, input.Decision, null, now,
-            new { attemptId = attempt.Id, attempt.AttemptNo });
+            new { attemptId = attempt.Id, attempt.AttemptNo, input.Score });
         OperationalNotifications.Publish(db, recipient.PersonId, RecipientResource, recipient.Id,
             input.Decision == "NeedsRevision" ? "AssignmentRevisionRequested" : "AssignmentReviewed", now);
         recipient.Status = input.Decision;
@@ -400,7 +415,8 @@ public sealed partial class InitiativeWorkController(DeepSproutV5DbContext db, T
                                join person in db.Set<Person>() on review.ReviewerPersonId equals person.Id
                                where ids.Contains(review.AttemptId)
                                orderby review.Id
-                               select new { review.AttemptId, review.Decision, review.Feedback, review.DecidedAtUtc,
+                               select new { review.AttemptId, review.Decision, review.Feedback, review.DecidedAtUtc, review.Score,
+                                   review.RubricScoresJson,
                                    reviewer = person.DisplayName, privateNote = supervisor || coach && review.ReviewerPersonId == actor
                                        ? review.PrivateNote : null }).ToListAsync(ct);
         var byAttempt = decisions.ToLookup(item => item.AttemptId);
@@ -413,7 +429,9 @@ public sealed partial class InitiativeWorkController(DeepSproutV5DbContext db, T
             files = (Read<Attachment[]>(item.AttachmentsJson) ?? []).Select(file => new { file.Id, file.Name,
                 url = $"/api/initiative-work/files/{item.Id}/{file.Id}" }),
             reviews = byAttempt[item.Id].Select(review => supervisor || coach ?
-                (object)new { review.Decision, review.Feedback, review.reviewer, decidedAtUtc = Utc(review.DecidedAtUtc), review.privateNote } :
-                new { review.Decision, review.Feedback, review.reviewer, decidedAtUtc = Utc(review.DecidedAtUtc) }) });
+                (object)new { review.Decision, review.Feedback, review.reviewer, decidedAtUtc = Utc(review.DecidedAtUtc), review.privateNote,
+                    review.Score, rubricScores = Read<RubricScore[]>(review.RubricScoresJson) } :
+                new { review.Decision, review.Feedback, review.reviewer, decidedAtUtc = Utc(review.DecidedAtUtc),
+                    review.Score, rubricScores = Read<RubricScore[]>(review.RubricScoresJson) }) });
     }
 }

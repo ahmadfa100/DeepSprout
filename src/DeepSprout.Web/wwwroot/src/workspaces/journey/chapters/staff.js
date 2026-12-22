@@ -36,7 +36,7 @@ export default f => ({
           visible: 'The recipients see an invitation preview; the Representative’s staff list shows both as Pending with their expiry.',
           rules: ['An invitation names one email, one role and one Initiative scope.', 'A pending invitation never grants access or counts as an active appointment.', 'Publication can happen before any Supervisor accepts (D38).'],
           fails: ['A mistyped address simply never matches: the invitation stays Pending and grants nothing.', 'The Representative can resend or cancel a pending invitation.'],
-          where: ['organization/team', 'organization/initiatives', 'join.html']
+          where: ['organization/team', 'organization/initiatives', 'join']
         },
         simulated: 'Email delivery is simulated: the demo shows a local notice and a copyable invitation link instead of sending mail.',
         spec: ['§15.1', '§15.2 stage 4', '§21.4 C', 'D21', 'D22'], scenarios: ['B', 'C']
@@ -56,7 +56,7 @@ export default f => ({
           visible: 'The Representative’s staff list shows both as Active. The recipients can now switch to the Coach or Supervisor workspace, showing only this Initiative.',
           rules: ['Institution-invited Coaches and Supervisors need no separate Platform Admin approval (D21, D22).', 'Acceptance requires the invited email; an existing person keeps one identity (D23, D45).', `At most ${f.supervisors} active Supervisors per Initiative; pending invitations are tracked separately (D28).`],
           fails: ['Wrong email: the invitation stays Pending and grants nothing.', 'Expired, cancelled or revoked invitations cannot be accepted.'],
-          where: ['organization/team', 'supervisor/dashboard', 'mentor/dashboard', 'join.html']
+          where: ['organization/team', 'supervisor/dashboard', 'mentor/dashboard', 'join']
         },
         simulated: 'Sign-in, email matching and OTP are local demonstrations, not production authentication.',
         spec: ['§13', '§17', '§21.3', 'D21', 'D22', 'D23'], scenarios: ['B', 'C']
@@ -78,7 +78,7 @@ export default f => ({
           visible: 'The person’s workspace switcher lists the new Initiative scope alongside any Individual or other access they already hold.',
           rules: ['One identity across Individual, Coach, Supervisor and Student access (§1.3, D45).', 'A workspace switcher never grants access by itself; the active grant does (§2.3).'],
           fails: ['Verification code expired or wrong: the invitation remains Pending until a valid verification.', 'Signed in with a different email: acceptance is refused and the invitation remains Pending.'],
-          where: ['join.html', 'login.html', 'register.html']
+          where: ['join', 'login', 'register']
         },
         simulated: 'OTP codes and email verification are simulated in the static demo.',
         spec: ['§2.2', '§14', '§21.4 L', 'D23', 'D45'], scenarios: ['C', 'E']
@@ -143,7 +143,7 @@ export default f => ({
           changed: 'Invitation Pending → Expired (or Cancelled). No grant was created.',
           visible: 'The Representative’s staff list shows the final state; the recipient’s link shows that the invitation is no longer valid.',
           rules: ['Expired, cancelled, revoked or wrong-email invitations never grant scope (JOIN-01 / STAFF-02).', 'A new invitation is a new record; history of the old one is kept.'],
-          where: ['organization/team', 'join.html']
+          where: ['organization/team', 'join']
         },
         simulated: 'Invitation expiry follows the local demo clock.',
         spec: ['§21.2', '§25.1 JOIN-01', 'D23'], scenarios: ['B']

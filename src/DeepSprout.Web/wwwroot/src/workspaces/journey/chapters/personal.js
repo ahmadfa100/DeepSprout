@@ -18,7 +18,7 @@ export default f => ({
         changed: 'Private preferences and self-reported context for the preliminary Week 1 plan.',
         visible: 'Only the Individual. Progress is saved at every meaningful stage.',
         rules: ['The six answers are personalization inputs, not cognitive scores.', 'Watching or skipping HeroReels leads to Home at Journey Level 1.', 'One small personal offline commitment is required before explicit plan activation.'],
-        where: ['onboarding.html']
+        where: ['member/onboarding']
       },
       spec: ['§4.1', '§4.2', '§4.3', 'D04'], scenarios: ['A']
     },
@@ -36,7 +36,7 @@ export default f => ({
         changed: 'Recovery Plan Draft → Preview → Active; first cycle and Week 1 schedule.',
         visible: 'Home, Recovery Plan and Activities.',
         rules: ['Six questions → HeroReels → Home at Journey Level 1.', 'Activation requires the person to review and accept the plan preview and offline commitment.', '28 days is a product default, not a promise of recovery.'],
-        where: ['src/pages/member/onboarding/starting-point.html', 'recovery-plan.html', 'index.html']
+        where: ['member/starting-point', 'member/recovery-plan', '']
       },
       spec: ['§4.5', '§5.1', '§5.7', 'D04'], scenarios: ['A']
     },
@@ -55,7 +55,7 @@ export default f => ({
         changed: 'A plan revision with reason and dates; the next week’s detailed schedule.',
         visible: 'Recovery Plan and Home.',
         rules: ['Accept Next Week, Keep Current Pace or Adjust; never silently raise difficulty (§5.5).', 'Missed days are neutral, not relapse (§5.6).', 'Weekly Review sets the next week’s plan.'],
-        where: ['weekly-review.html', 'recovery-plan.html']
+        where: ['member/weekly-review', 'member/recovery-plan']
       },
       spec: ['§5.2', '§5.5', '§5.6'], scenarios: ['A']
     },
@@ -76,7 +76,7 @@ export default f => ({
         changed: 'One Practice Attempt; one Depth-tree progress effect under the policy version.',
         visible: 'Garden, Activities history and Insights → Meaningful Practice.',
         rules: ['Exactly four Personal trees, mapped one-to-one to the four practices; no central fifth tree (D07, D08).', 'No recent data is neutral; nothing dims or wilts (D06).', 'Thresholds and species remain open policy values.'],
-        where: ['training.html', 'garden.html', 'insights.html']
+        where: ['member/activities', '/garden', 'member/insights']
       },
       spec: ['§7.2', '§9.1', '§9.2', 'D06', 'D07', 'D08'], scenarios: ['A']
     },
@@ -94,7 +94,7 @@ export default f => ({
         changed: 'One self-reported routine record; possibly one bounded flower effect.',
         visible: 'Activities → My Offline Routine, Garden and Insights → Offline & Experiences.',
         rules: ['Eligible routine → bounded flower (D09).', 'Never infinite growth from self-authored tasks (§7.4).'],
-        where: ['training.html', 'garden.html']
+        where: ['member/activities', '/garden']
       },
       spec: ['§7.4', '§9.2', 'D09'], scenarios: ['A']
     },
@@ -115,7 +115,7 @@ export default f => ({
         changed: 'Shield settings; protection sessions; reminder prompts.',
         visible: 'Shield and, when supported, Insights → Digital Usage.',
         rules: ['Exactly two capabilities (§6).', 'The reminder offers Continue Anyway or Back to DeepSprout and does not override an active strict block (§6.2).', 'No claim of bypass-proof or mobile-app enforcement (§6.4).'],
-        where: ['shield.html', 'insights.html']
+        where: ['member/shield', 'member/insights']
       },
       simulated: 'Blocking and usage measurement require the optional browser extension; the current page is a local preview.',
       spec: ['§6', '§6.4', '§24.5'], scenarios: ['A']
@@ -137,7 +137,7 @@ export default f => ({
         changed: 'Nothing is recorded; Insights reads sources.',
         visible: 'Only the Individual.',
         rules: ['Four domains: Digital Usage, Plan Adherence, Meaningful Practice, Offline & Experiences (§10.2).', 'Without extension data: “No browser usage data available” (§10.2).', 'Self-reported, browser-observed, system-scored and Supervisor-confirmed evidence are never interchangeable (§1.3).'],
-        where: ['insights.html']
+        where: ['member/insights']
       },
       spec: ['§10.1', '§10.2', '§10.3'], scenarios: ['A']
     },
@@ -155,7 +155,7 @@ export default f => ({
         changed: 'Nothing until the person applies, books or posts.',
         visible: 'Explore listings are public to members; Community posts are moderated.',
         rules: ['Explore is not the Activities tab for browsing practices (§7.7).', 'Sharing and likes grant no Garden growth (§7.5, §12.1).', 'Community’s final redesign is deliberately postponed (§12).'],
-        where: ['explore.html', 'community.html', 'admin/moderation']
+        where: ['member/explore', 'member/community', 'admin/moderation']
       },
       spec: ['§11', '§12', '§7.5'], scenarios: ['A']
     },
@@ -179,7 +179,7 @@ export default f => ({
         visible: 'Only the Individual sees their private records.',
         rules: ['Private Shield and Recovery data is outside every partner role’s scope (§23.1).', 'Initiative or camp participation never fabricates Shield or Recovery improvement (D46).', 'An unrelated awareness Initiative does not alter a personal recovery score (§1.1).'],
         fails: ['A partner role requesting these records is denied (PRIV-18).'],
-        where: ['recovery-plan.html', 'shield.html', 'admin/users']
+        where: ['member/recovery-plan', 'member/shield', 'admin/users']
       },
       spec: ['§1.3', '§23.1', '§24.1', '§25.1 PRIV-18', 'D46'], scenarios: ['A', 'C']
     }

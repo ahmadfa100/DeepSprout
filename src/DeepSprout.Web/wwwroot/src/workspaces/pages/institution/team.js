@@ -9,12 +9,12 @@ import {renderGroups} from './participants.js';
 import {staffFor} from '../../../shared/selectors.js';
 import {MAX_SUPERVISORS} from '../../initiative-rules.js';
 
-export const inviteLink = token => { const url = new URL('workspaces.html', location.href); url.hash = `/auth/staff-invitation/${token}`; return url.href; };
+export const inviteLink = token => { const url = new URL('/workspaces', location.href); url.hash = `/auth/staff-invitation/${token}`; return url.href; };
 
 export function renderTeam(ctx, initiatives) {
   const {s, route:r} = ctx;
   const i = initiatives.find(x => x.id === (r.query.get('initiative') || ctx.localUI.initiativeId)) || initiatives.find(x => x.status === 'Published') || initiatives[0];
-  if (!i) return head({eyebrow:'TEAM & GROUPS', title:'Team & Groups'}) + emptyState('Create an initiative first.', 'Supervisors and Coaches are invited to a specific initiative.', u.link('Create an initiative', 'organization/initiatives/new', 'button primary'));
+  if (!i) return head({eyebrow:'TEAM & GROUPS', title:'Team & Groups'}) + emptyState('Create an initiative first.', 'Supervisors and Coaches are invited to a specific initiative.', u.link('Create an initiative', 'organization/initiatives/new', 'button primary'), 'people');
   ctx.localUI.initiativeId = i.id;
   const tab = r.query.get('tab') || 'staff';
   const nav = tabs([['Staff & invitations', withInitiative('organization/team?tab=staff', i), 'staff'], ['Groups & allocation', withInitiative('organization/team?tab=groups', i), 'groups']], tab);

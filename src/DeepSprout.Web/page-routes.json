@@ -1,182 +1,209 @@
 [
   {
+    "path": "",
+    "view": "Home/Index",
+    "aliases": [
+      "index.html",
+      "src/pages/public/home/home.html"
+    ]
+  },
+  {
+    "path": "landing",
+    "view": "Public/Landing",
+    "aliases": [
+      "landing.html",
+      "src/pages/public/landing/home.html"
+    ]
+  },
+  {
+    "path": "login",
+    "view": "Auth/Login",
+    "aliases": [
+      "login.html",
+      "src/pages/auth/login/login.html"
+    ]
+  },
+  {
+    "path": "register",
+    "view": "Auth/Register",
+    "aliases": [
+      "register.html",
+      "src/pages/auth/register/register.html"
+    ]
+  },
+  {
+    "path": "pricing",
+    "view": "Public/Pricing",
+    "aliases": [
+      "pricing.html",
+      "src/pages/public/pricing/pricing.html"
+    ]
+  },
+  {
+    "path": "partners",
+    "view": "Entry/Partners",
+    "aliases": [
+      "partners.html"
+    ]
+  },
+  {
+    "path": "demo",
+    "view": "Demo/Presenter",
+    "aliases": [
+      "demo.html",
+      "src/pages/demo/presenter.html"
+    ]
+  },
+  {
+    "path": "join",
+    "view": "Workspaces/Join",
+    "aliases": [
+      "join.html"
+    ]
+  },
+  {
+    "path": "workspaces",
+    "view": "Workspaces/Index",
+    "aliases": [
+      "workspaces.html"
+    ]
+  },
+  {
+    "path": "admin",
+    "view": "Admin/Index",
+    "aliases": [
+      "admin.html"
+    ]
+  },
+  {
+    "path": "hero-lab",
+    "view": "Labs/Hero",
+    "aliases": [
+      "hero-lab.html"
+    ]
+  },
+  {
+    "path": "hero-lab-v2",
+    "view": "Labs/HeroV2",
+    "aliases": [
+      "hero-lab-v2.html"
+    ]
+  },
+  {
+    "path": "hero-reels",
+    "view": "Labs/HeroReels",
+    "aliases": [
+      "hero-reels-lab.html"
+    ]
+  },
+  {
+    "path": "not-found",
+    "view": "Shared/NotFound",
+    "aliases": [
+      "404.html"
+    ]
+  },
+  {
+    "path": "member/dashboard",
+    "view": "Member/Dashboard",
+    "aliases": [
+      "dashboard.html",
+      "src/pages/member/dashboard/dashboard.html"
+    ]
+  },
+  {
+    "path": "member/community",
+    "view": "Member/Community",
+    "aliases": [
+      "community.html",
+      "src/pages/member/community/community.html"
+    ]
+  },
+  {
+    "path": "member/explore",
+    "view": "Member/Explore",
+    "aliases": [
+      "explore.html",
+      "src/pages/member/explore/explore.html"
+    ]
+  },
+  {
+    "path": "member/insights",
+    "view": "Member/Insights",
+    "aliases": [
+      "insights.html",
+      "src/pages/member/insights/insights.html"
+    ]
+  },
+  {
+    "path": "member/onboarding",
+    "view": "Member/Onboarding",
+    "aliases": [
+      "onboarding.html",
+      "src/pages/member/onboarding/onboarding.html"
+    ]
+  },
+  {
+    "path": "member/starting-point",
+    "view": "Member/StartingPoint",
+    "aliases": [
+      "src/pages/member/onboarding/starting-point.html"
+    ]
+  },
+  {
+    "path": "member/profile",
+    "view": "Member/Profile",
+    "aliases": [
+      "profile.html",
+      "src/pages/member/profile/profile.html"
+    ]
+  },
+  {
+    "path": "member/recovery-plan",
+    "view": "Member/RecoveryPlan",
+    "aliases": [
+      "recovery-plan.html",
+      "src/pages/member/recovery-plan/recovery-plan.html"
+    ]
+  },
+  {
+    "path": "member/shield",
+    "view": "Member/Shield",
+    "aliases": [
+      "shield.html",
+      "src/pages/member/shield/shield.html"
+    ]
+  },
+  {
+    "path": "member/activities",
+    "view": "Member/Training",
+    "aliases": [
+      "training.html",
+      "src/pages/member/training/training.html"
+    ]
+  },
+  {
+    "path": "member/weekly-review",
+    "view": "Member/WeeklyReview",
+    "aliases": [
+      "weekly-review.html",
+      "src/pages/member/weekly-review/weekly-review.html"
+    ]
+  },
+  {
+    "path": "garden",
+    "view": "Member/Garden",
+    "aliases": [
+      "garden.html",
+      "src/pages/member/garden/garden.html"
+    ]
+  },
+  {
     "path": "terms-of-service",
     "view": "Public/TermsOfService"
   },
   {
     "path": "privacy-policy",
     "view": "Public/PrivacyPolicy"
-  },
-  {
-    "path": "404.html",
-    "view": "Shared/NotFound"
-  },
-  {
-    "path": "admin.html",
-    "view": "Admin/Index"
-  },
-  {
-    "path": "community.html",
-    "view": "Entry/Community"
-  },
-  {
-    "path": "dashboard.html",
-    "view": "Entry/Dashboard"
-  },
-  {
-    "path": "demo.html",
-    "view": "Entry/Demo"
-  },
-  {
-    "path": "explore.html",
-    "view": "Entry/Explore"
-  },
-  {
-    "path": "garden.html",
-    "view": "Entry/Garden"
-  },
-  {
-    "path": "hero-lab-v2.html",
-    "view": "Labs/HeroV2"
-  },
-  {
-    "path": "hero-lab.html",
-    "view": "Labs/Hero"
-  },
-  {
-    "path": "hero-reels-lab.html",
-    "view": "Labs/HeroReels"
-  },
-  {
-    "path": "index.html",
-    "view": "Home/Index"
-  },
-  {
-    "path": "insights.html",
-    "view": "Entry/Insights"
-  },
-  {
-    "path": "join.html",
-    "view": "Workspaces/Join"
-  },
-  {
-    "path": "landing.html",
-    "view": "Entry/Landing"
-  },
-  {
-    "path": "login.html",
-    "view": "Entry/Login"
-  },
-  {
-    "path": "onboarding.html",
-    "view": "Entry/Onboarding"
-  },
-  {
-    "path": "partners.html",
-    "view": "Entry/Partners"
-  },
-  {
-    "path": "pricing.html",
-    "view": "Entry/Pricing"
-  },
-  {
-    "path": "profile.html",
-    "view": "Entry/Profile"
-  },
-  {
-    "path": "recovery-plan.html",
-    "view": "Entry/RecoveryPlan"
-  },
-  {
-    "path": "register.html",
-    "view": "Entry/Register"
-  },
-  {
-    "path": "shield.html",
-    "view": "Entry/Shield"
-  },
-  {
-    "path": "src/pages/auth/login/login.html",
-    "view": "Auth/Login"
-  },
-  {
-    "path": "src/pages/auth/register/register.html",
-    "view": "Auth/Register"
-  },
-  {
-    "path": "src/pages/demo/presenter.html",
-    "view": "Demo/Presenter"
-  },
-  {
-    "path": "src/pages/member/community/community.html",
-    "view": "Member/Community"
-  },
-  {
-    "path": "src/pages/member/dashboard/dashboard.html",
-    "view": "Member/Dashboard"
-  },
-  {
-    "path": "src/pages/member/explore/explore.html",
-    "view": "Member/Explore"
-  },
-  {
-    "path": "src/pages/member/garden/garden.html",
-    "view": "Member/Garden"
-  },
-  {
-    "path": "src/pages/member/insights/insights.html",
-    "view": "Member/Insights"
-  },
-  {
-    "path": "src/pages/member/onboarding/onboarding.html",
-    "view": "Member/Onboarding"
-  },
-  {
-    "path": "src/pages/member/onboarding/starting-point.html",
-    "view": "Member/StartingPoint"
-  },
-  {
-    "path": "src/pages/member/profile/profile.html",
-    "view": "Member/Profile"
-  },
-  {
-    "path": "src/pages/member/recovery-plan/recovery-plan.html",
-    "view": "Member/RecoveryPlan"
-  },
-  {
-    "path": "src/pages/member/shield/shield.html",
-    "view": "Member/Shield"
-  },
-  {
-    "path": "src/pages/member/training/training.html",
-    "view": "Member/Training"
-  },
-  {
-    "path": "src/pages/member/weekly-review/weekly-review.html",
-    "view": "Member/WeeklyReview"
-  },
-  {
-    "path": "src/pages/public/home/home.html",
-    "view": "Public/HomeEntry"
-  },
-  {
-    "path": "src/pages/public/landing/home.html",
-    "view": "Public/Landing"
-  },
-  {
-    "path": "src/pages/public/pricing/pricing.html",
-    "view": "Public/Pricing"
-  },
-  {
-    "path": "training.html",
-    "view": "Entry/Training"
-  },
-  {
-    "path": "weekly-review.html",
-    "view": "Entry/WeeklyReview"
-  },
-  {
-    "path": "workspaces.html",
-    "view": "Workspaces/Index"
   }
 ]

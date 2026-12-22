@@ -43,21 +43,33 @@ const writeStored = (key, value) => {
 
 /* --------------------------------------------------------------- progress */
 
+const showWeeklyMessage = message => {
+  document.getElementById('weekly-plan-count').textContent = message;
+  document.getElementById('weekly-segments').hidden = true;
+};
+
 const updateProgress = () => {
   if (!account) return;
-  const plan = account.plan();
-  const label = document.getElementById('weekly-plan-count');
-  const message = document.getElementById('progress-message');
-  if (!plan) {
-    label.textContent = 'No plan yet — practise freely';
-    message.hidden = true;
+  if (!account.plan()) {
+    showWeeklyMessage('Activate your Roadmap to track weekly practice.');
     return;
   }
-  const adherence = account.adherence();
-  label.textContent = `This week: ${adherence.completed} of ${adherence.due} due practices · recorded evidence`;
-  const today = account.attemptsOn(account.today).filter(attempt => attempt.valid).length;
-  message.hidden = !today;
-  message.textContent = today ? `${today} done today` : '';
+  const { completed, due } = account.adherence();
+  if (!due) {
+    showWeeklyMessage('No practices are due yet this week.');
+    return;
+  }
+  const label = document.getElementById('weekly-plan-count');
+  const count = document.createElement('strong');
+  count.textContent = `${completed} of ${due}`;
+  label.replaceChildren(count, ` due ${due === 1 ? 'practice' : 'practices'} completed`);
+  const segments = document.getElementById('weekly-segments');
+  segments.replaceChildren(...Array.from({ length: due }, (_, index) => {
+    const segment = document.createElement('span');
+    segment.classList.toggle('is-complete', index < completed);
+    return segment;
+  }));
+  segments.hidden = false;
 };
 
 /* Up next: the practice the roadmap schedules for today, if there is one. */
@@ -193,7 +205,7 @@ function chooseContent(focus = false) {
   byId('session-title').textContent = familyTitle(selectedType);
   if (!account.serverAuthenticated()) {
     byId('session-description').textContent = 'Scored practice requires a signed-in Individual account.';
-    player.innerHTML = renderPracticeGuide(selectedType) + '<p><a href="/src/pages/auth/login/login.html">Sign in to practise</a></p>';
+    player.innerHTML = renderPracticeGuide(selectedType) + '<p><a href="/login">Sign in to practise</a></p>';
     return;
   }
   byId('session-description').textContent = 'Choose an example at your current level.';
@@ -426,48 +438,50 @@ sessionDialog.addEventListener('close', async () => {
     }
     if (account) refreshPracticePage();
   } catch (error) {
-    const status = document.getElementById('weekly-plan-count');
-    if (status) status.textContent = error.message;
+    showWeeklyMessage(error.message);
   }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseLeaving(); });
 window.addEventListener('pagehide', () => pauseLeaving(true)?.catch(() => {}));
 const FAMILY = {
-  depth: {icon:'i-book',tone:'amber',noun:'Reading + questions',steps:['Read the passage','Answer the questions','Evidence is saved']},
-  listening: {icon:'i-headphones',tone:'sky',noun:'Playback + recall',steps:['Listen once','Answer from memory','Evidence is saved']},
-  'visual-observation': {icon:'i-shapes',tone:'fern',noun:'Visual analysis',steps:['Study the scene','Answer four questions','Review the details']},
-  'digital-judgment': {icon:'i-evidence',tone:'linen',noun:'Evidence evaluation',steps:['Read the claim','Compare the sources','Review the reasoning']},
+  depth: {icon:'i-book',tone:'amber'},
+  listening: {icon:'i-headphones',tone:'sky'},
+  'visual-observation': {icon:'i-shapes',tone:'fern'},
+  'digital-judgment': {icon:'i-evidence',tone:'linen'},
   practical: {icon:'i-pencil',tone:'lilac'}, 'protected-work': {icon:'i-timer',tone:'peach'}
 };
 const helpTip=(label,text)=>window.DeepSproutUI?window.DeepSproutUI.help(label,text):'';
 const dayLabel=key=>{const d=new Date(`${key}T12:00:00`);return Number.isNaN(d.getTime())?esc(key):d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});};
 /** For You: one actionable recommendation, chosen from what the engine allows today. */
 function renderForYou(){
- const pick=document.getElementById('foryou-pick');if(!pick)return;
+ const pick=document.getElementById('foryou-pick');
+ const copy=document.getElementById('practice-suggestion');
+ const companion=pick.querySelector('.fy-companion');
+ const restoreFocus=copy.contains(document.activeElement);
  const plan=account.plan(),goal=account.profile().goal,today=account.schedule().find(d=>d.isToday);
  const scheduledType=today?.action?.kind==='practice'&&today.state!=='completed'?today.action.activityType:null;
  const allowed=account.practiceDefinitions().filter(d=>d.access.allowed&&(d.access.core||d.level===account.training().find(t=>t.id===d.practiceType)?.level));
  const byGoal=allowed.filter(d=>d.goalTags.includes(goal?.id));
  const d=(scheduledType&&allowed.find(d=>d.practiceType===scheduledType&&d.access.core))||byGoal.find(d=>d.practiceType!==scheduledType)||byGoal[0]||allowed[0]||null;
- document.getElementById('practice-suggestion').textContent=d?`${sessions[SESSION_BY_TYPE[d.practiceType]].title} · ${d.title} · Level ${d.level}`:'';
+ companion.hidden=!d;
  if(!d){
   pick.dataset.family='none';
-  pick.innerHTML=`<div class="fy-empty"><span class="fy-empty-icon" aria-hidden="true"><svg><use href="#i-sprout"/></svg></span><div><h3>${plan?'Nothing more to start today':'Recommendations start with your plan'}</h3><p>${plan?'Your scheduled work is done or resting. Tick something off your offline routine instead.':'Activate your Recovery Plan and each practice starts at its own level.'}</p></div><a class="ds-btn" data-size="sm" href="${plan?'#offline-routine':'../recovery-plan/recovery-plan.html'}">${plan?'Open my routine':'Go to Recovery Plan'}<svg><use href="#i-arrow"/></svg></a></div>`;
+  copy.innerHTML=`<h2 id="for-you-title">${plan?'You’re all set for today':'Start with your Roadmap'}</h2>
+   <p>${plan?'Try something in your offline routine.':'Activate your Recovery Plan to get a practice recommendation.'}</p>
+   <a class="fy-start ds-cycle-button" href="${plan?'#offline-routine':'/member/recovery-plan'}">${plan?'Open my routine':'Go to Roadmap'}<svg aria-hidden="true"><use href="#i-arrow"/></svg></a>`;
+  if(restoreFocus) copy.querySelector('.fy-start').focus({preventScroll:true});
   return;
  }
- const scheduled=d.practiceType===scheduledType,f=FAMILY[d.practiceType];
- const why=scheduled?`Scheduled on your plan today · day ${plan.day}`:goal?`Optional · good for “${goal.label}”`:'Optional practice';
+ const session=SESSION_BY_TYPE[d.practiceType];
+ const scheduled=d.practiceType===scheduledType&&d.access.core;
  pick.dataset.family=d.practiceType;
- pick.innerHTML=`<div class="fy-art tone-${f.tone}" aria-hidden="true"><svg class="practice-glyph" viewBox="0 0 32 32"><use href="#${f.icon}"/></svg></div>
-  <div class="fy-copy">
-   <p class="fy-why">${scheduled?'<span class="fy-live" aria-hidden="true"></span>':''}${esc(why)}</p>
-   <h3>${esc(d.title)}</h3>
-   <p class="fy-family">${esc(sessions[SESSION_BY_TYPE[d.practiceType]].title)} · Level ${d.level}</p>
-   <p class="fy-instructions">${esc(d.instructions)}</p>
-   <ol class="fy-steps">${f.steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol>
-   <div class="fy-foot"><span class="fy-meta"><svg><use href="#i-clock"/></svg>About ${d.estimatedMinutes} min · ${esc(f.noun)}</span><button type="button" class="ds-btn fy-start">${scheduled?'Start today’s practice':'Start'}<svg><use href="#i-arrow"/></svg></button></div>
-  </div>`;
- pick.querySelector('.fy-start').onclick=()=>openSession(SESSION_BY_TYPE[d.practiceType], d.id);
+ copy.innerHTML=`<p class="fy-why">${scheduled?'Scheduled for today':'Suggested for today'}</p>
+   <h2 id="for-you-title">${esc(sessions[session].title)}</h2>
+   <p class="fy-family">Level ${d.level} · ${scheduled?'Roadmap':'Optional'}</p>
+   <button type="button" class="fy-start ds-cycle-button">Start practice<svg aria-hidden="true"><use href="#i-arrow"/></svg></button>`;
+ const start=copy.querySelector('.fy-start');
+ start.onclick=()=>openSession(session,d.id);
+ if(restoreFocus) start.focus({preventScroll:true});
 }
 function renderPracticeSummary(){
  const policy=account.practicePolicy();
@@ -519,6 +533,8 @@ function renderCardLevels(){
 document.getElementById('practice-levels').onclick=async event=>{
  const button=event.target.closest('[data-choice]');
  if (!button) return;
+ const errorMessage=document.getElementById('practice-level-error');
+ errorMessage.hidden=true;
  const {levelType,choice}=button.dataset;
  button.disabled=true;
  try {
@@ -528,12 +544,72 @@ document.getElementById('practice-levels').onclick=async event=>{
   } else account.decidePracticeLevel(levelType,choice);
   refreshPracticePage();
  } catch (error) {
-  document.getElementById('weekly-plan-count').textContent=error.message;
+  errorMessage.textContent=error.message;
+  errorMessage.hidden=false;
   button.disabled=false;
  }
 };
 
 /* ----------------------------------------------------------------- startup */
+
+const activitiesPage = document.querySelector('.activities-page');
+const tabList = activitiesPage.querySelector('.practice-nav');
+const tabs = [...tabList.querySelectorAll('[role="tab"]')];
+const panelFor = tab => document.getElementById(tab.getAttribute('aria-controls'));
+const tabFor = hash => tabs.find(tab => tab.hash === hash) ||
+  ({ '#progress': tabs[0], '#digital-shield': tabs[2] })[hash];
+let activeTab = null;
+
+function showTab(tab, { updateUrl = false, focus = null } = {}) {
+  const panel = panelFor(tab);
+  const changed = activeTab !== tab;
+  const restoreFocus = changed && activeTab && (tabList.contains(document.activeElement) || panelFor(activeTab).contains(document.activeElement));
+  if (updateUrl && tab.hash !== location.hash) history.pushState(null, '', tab.hash);
+  if (changed) {
+    for (const item of tabs) {
+      const selected = item === tab;
+      item.setAttribute('aria-selected', String(selected));
+      item.tabIndex = selected ? 0 : -1;
+      panelFor(item).hidden = !selected;
+    }
+    if (activeTab && window.scrollY) window.scrollTo({ top: 0, behavior: 'instant' });
+    activeTab = tab;
+  }
+  const focusTarget = focus || (restoreFocus ? tab : null);
+  focusTarget?.focus({ preventScroll: true });
+}
+
+const showLinkedTab = () => showTab(tabFor(location.hash) || tabs[0]);
+showLinkedTab();
+window.addEventListener('popstate', showLinkedTab);
+window.addEventListener('hashchange', showLinkedTab);
+if (tabFor(location.hash)) window.addEventListener('load', () => window.scrollTo({ top: 0, behavior: 'instant' }), { once: true });
+
+activitiesPage.addEventListener('click', event => {
+  const link = event.target.closest('a[href^="#"]');
+  if (!link || event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const tab = tabFor(link.hash);
+  if (!tab) return;
+  event.preventDefault();
+  const focus = link.matches('.routine-preview-add') ? document.getElementById('routine-input')
+    : tabList.contains(link) ? tab : panelFor(tab);
+  showTab(tab, { updateUrl: true, focus });
+});
+
+tabList.addEventListener('keydown', event => {
+  const index = tabs.indexOf(event.target);
+  if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const next = {
+    ArrowLeft: (index + tabs.length - 1) % tabs.length,
+    ArrowRight: (index + 1) % tabs.length,
+    Home: 0,
+    End: tabs.length - 1,
+    ' ': index
+  }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  showTab(tabs[next], { updateUrl: true, focus: tabs[next] });
+});
 
 const params = new URLSearchParams(window.location.search);
 const requestedSession = params.get('session');
@@ -556,7 +632,9 @@ Account?.load().then(loaded => {
   window.addEventListener('deepsprout:account', () => { updateProgress(); renderUpNext(); });
 }).catch(() => {
   if (window.DeepSproutPersonal?.denied()) { try { window.DeepSproutPersonal.requireAccess(); } catch {} return; }
-  document.getElementById('weekly-plan-count').textContent = 'Your progress couldn’t be loaded';
+  showWeeklyMessage('Your progress couldn’t be loaded.');
+  document.getElementById('practice-suggestion').innerHTML = '<h2 id="for-you-title">Suggested for today</h2><p>Your suggestion couldn’t be loaded.</p>';
+  document.getElementById('practice-history').innerHTML = '<p class="ds-cycle-empty" role="alert">Your practice history couldn’t be loaded. Refresh to try again.</p>';
   openRequested();
 });
 
@@ -601,22 +679,9 @@ try {
       grid.append(card);
     }
     host.append(heading, note, grid);
-    document.getElementById('training-types').after(host);
+    document.getElementById('training-types').append(host);
   }
 } catch { /* Keep the built-in page if demo storage is unavailable. */ }
-
-// Sections rise into view as they are reached.
-if ('IntersectionObserver' in window && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-  const observer = new IntersectionObserver(entries => entries.forEach(entry => {
-    if (!entry.isIntersecting) return;
-    entry.target.classList.add('is-visible');
-    observer.unobserve(entry.target);
-  }), { threshold: .12 });
-  document.querySelectorAll('.block, .shield-band').forEach(node => {
-    node.classList.add('js-reveal');
-    observer.observe(node);
-  });
-}
 
 function renderOptionalShield(){const target=document.getElementById('practice-shield-status'),v=window.DeepSproutShield?.view();if(target)target.textContent=`Optional extension support: ${v?.state||'Unverified'}.`;}
 window.addEventListener('deepsprout:shield',renderOptionalShield);renderOptionalShield();

@@ -4,7 +4,7 @@ export const COMMUNITY_KEY='deepsprout-community-demo-v1';
 let originals=null;
 export async function loadCommunity(){
  if(originals)return;
- const response=await fetch(new URL('../pages/member/community/community.html',import.meta.url));
+ const response=await fetch(new URL('/member/community',import.meta.url));
  if(!response.ok)throw new Error('Community posts could not be loaded. Refresh to try again.');
  const doc=new DOMParser().parseFromString(await response.text(),'text/html');
  originals=[...(doc.querySelector('#demo-posts')?.content || doc).querySelectorAll('.post-card[data-id]')].map(card=>({id:card.dataset.id,title:card.querySelector('h2')?.textContent,body:card.querySelector('.post-body > p')?.textContent,author:card.querySelector('.post-author strong')?.textContent,category:card.dataset.category,source:'Existing community post'}));

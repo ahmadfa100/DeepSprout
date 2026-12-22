@@ -22,9 +22,9 @@ flowchart LR
   community["community (4)"]
   partnership["partnership (1)"]
   governance["governance (1)"]
-  ops["ops (3)"]
+  ops["ops (4)"]
   files["files (1)"]
-  billing["billing (3)"]
+  billing["billing (4)"]
   org -->|6| iam
   org -->|1| files
   org -->|1| institution
@@ -72,9 +72,10 @@ flowchart LR
   partnership -->|1| provider
   partnership -->|3| iam
   governance -->|1| iam
-  ops -->|2| iam
+  ops -->|3| iam
   files -->|1| iam
-  billing -->|1| iam
+  billing -->|2| iam
+  billing -->|2| org
 ```
 
 Arrow = "has foreign keys into"; the number is how many FK columns cross that boundary.
@@ -867,6 +868,11 @@ erDiagram
     bigint Id PK
     nvarchar Status
   }
+  ops_PushSubscription {
+    bigint Id PK
+    bigint PersonId FK
+  }
+  iam_Person ||--o{ ops_PushSubscription : "PersonId"
   iam_Person {
     bigint Id PK
   }
@@ -894,9 +900,11 @@ erDiagram
   billing_Subscription {
     bigint Id PK
     bigint PersonId FK
+    bigint OrganizationId FK
     nvarchar Status
   }
   iam_Person ||--o{ billing_Subscription : "PersonId"
+  org_Organization |o--o{ billing_Subscription : "OrganizationId"
   billing_Payment {
     bigint Id PK
     bigint SubscriptionId FK
@@ -907,7 +915,17 @@ erDiagram
     bigint Id PK
     nvarchar Status
   }
+  billing_UsageCounter {
+    bigint Id PK
+    bigint PersonId FK
+    bigint OrganizationId FK
+  }
+  iam_Person |o--o{ billing_UsageCounter : "PersonId"
+  org_Organization |o--o{ billing_UsageCounter : "OrganizationId"
   iam_Person {
+    bigint Id PK
+  }
+  org_Organization {
     bigint Id PK
   }
 ```

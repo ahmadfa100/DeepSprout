@@ -1,76 +1,142 @@
 @model DeepSprout.Web.Account.ProfileViewModel
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+@{
+    var googleLinked = ViewData["GoogleLinked"] is true;
+    var facebookLinked = ViewData["FacebookLinked"] is true;
+    var canLinkGoogle = ViewData["CanLinkGoogle"] is true;
+    var canLinkFacebook = ViewData["CanLinkFacebook"] is true;
+}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#fffefa">
+  <meta name="theme-color" content="#f7f8f2">
   <title>Account security — DeepSprout</title>
   <link rel="icon" type="image/png" href="/assets/brand/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; box-sizing:border-box; background:#f7f8f2; color:#173c33; font:16px/1.5 'DM Sans',sans-serif; }
-    main { width:min(100%,440px); padding:36px; box-sizing:border-box; border:1px solid #dfe8dc; border-radius:22px; background:#fffefa; }
-    img { width:52px; height:52px; object-fit:contain; }
-    h1 { margin:18px 0 8px; font-size:30px; line-height:1.2; }
-    p { margin:0 0 24px; color:#596b62; }
-    dl { margin:0 0 26px; } dt { color:#596b62; font-size:13px; } dd { margin:2px 0 16px; font-weight:600; overflow-wrap:anywhere; }
-    a,button { display:inline-block; border-radius:12px; padding:12px 18px; font:600 15px 'DM Sans',sans-serif; }
-    a { background:#123f34; color:white; text-decoration:none; }
-    button { border:1px solid #b9cec0; background:transparent; color:#123f34; cursor:pointer; }
-    a:focus-visible,button:focus-visible { outline:3px solid #168557; outline-offset:3px; }
-    .actions { display:flex; flex-wrap:wrap; gap:10px; }
-    .email-state { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:999px; background:#eef4ec; color:#3f6252; font-size:12px; font-weight:600; }
-  </style>
+  <link rel="stylesheet" href="~/src/styles/style.css" asp-append-version="true">
+  <link rel="stylesheet" href="~/src/pages/auth/shared/account-security.css" asp-append-version="true">
 </head>
-<body>
-  <main>
-    <img src="/assets/brand/floral-mark.png" alt="">
-    <h1>Account security</h1>
-    <p>Your signed-in DeepSprout account.</p>
-    @if (TempData["GoogleNotice"] is string googleNotice)
-    {
-      <p role="status">@googleNotice</p>
-    }
-    @if (TempData["FacebookNotice"] is string facebookNotice)
-    {
-      <p role="status">@facebookNotice</p>
-    }
-    <dl><dt>Name</dt><dd>@Model.DisplayName</dd><dt>Email</dt><dd>@Model.Email <span class="email-state">@(ViewData["EmailConfirmed"] is true ? "Confirmed" : "Not confirmed yet")</span></dd></dl>
-    @if (ViewData["GoogleLinked"] is true)
-    {
-      <p>Google sign-in is connected.</p>
-    }
-    @if (ViewData["FacebookLinked"] is true)
-    {
-      <p>Facebook sign-in is connected.</p>
-    }
-    <div class="actions">
-      @if (ViewData["EmailConfirmed"] is false)
+<body class="account-page">
+  <div class="account-shell">
+    <header class="account-brand">
+      <img src="/assets/brand/floral-mark.png" alt="" width="35" height="40">
+      <span translate="no">DeepSprout</span>
+    </header>
+
+    <main class="account-panel" aria-labelledby="account-title">
+      <header class="account-header">
+        <div>
+          <h1 id="account-title">Account security</h1>
+          <p>Manage your account details and sign-in methods.</p>
+        </div>
+        <a class="account-primary" href="/member/dashboard">
+          Continue to DeepSprout <span class="account-arrow" aria-hidden="true">→</span>
+        </a>
+      </header>
+
+      @if (TempData["GoogleNotice"] is string googleNotice)
       {
-        <a href="/account/verify-email">Confirm your email</a>
+        <p class="account-notice" role="status">@googleNotice</p>
       }
-      @if (ViewData["CanLinkGoogle"] is true)
+      @if (TempData["FacebookNotice"] is string facebookNotice)
       {
-        <a href="/account/google/link">Connect Google sign-in</a>
+        <p class="account-notice" role="status">@facebookNotice</p>
       }
-      @if (ViewData["CanLinkFacebook"] is true)
-      {
-        <a href="/account/facebook/link">Connect Facebook sign-in</a>
-      }
-      <a href="/src/pages/member/dashboard/dashboard.html">Continue to DeepSprout</a>
-      <a href="/partner/application">Institution application</a>
-      <a href="/terms-of-service">Terms of Service</a>
-      <a href="/privacy-policy">Privacy Policy</a>
-      <a href="/workspaces.html?partner=live#/auth/staff-access">Staff appointments</a>
-      @if (ViewData["HasStudentParticipation"] is true)
-      {
-        <a href="/workspaces.html?partner=live#/student/dashboard">Student workspace</a>
-      }
-      <form method="post" action="/account/logout">@Html.AntiForgeryToken()<button type="submit">Log out</button></form>
-    </div>
-  </main>
+
+      <div class="account-settings">
+        <section class="account-details" aria-labelledby="account-details-title">
+          <h2 id="account-details-title">Account details</h2>
+          <dl>
+            <div>
+              <dt>Name</dt>
+              <dd>@Model.DisplayName</dd>
+            </div>
+            <div>
+              <dt>Email</dt>
+              <dd><bdi>@Model.Email</bdi></dd>
+              <dd class="account-email-status">
+                @if (ViewData["EmailConfirmed"] is true)
+                {
+                  <span class="account-status">Confirmed</span>
+                }
+                else
+                {
+                  <span class="account-status account-status-pending">Not confirmed yet</span>
+                }
+                @if (ViewData["EmailConfirmed"] is false)
+                {
+                  <a class="account-link" href="/account/verify-email">Confirm your email</a>
+                }
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        @if (googleLinked || canLinkGoogle || facebookLinked || canLinkFacebook)
+        {
+          <section class="account-signin" aria-labelledby="account-signin-title">
+            <h2 id="account-signin-title">Sign-in methods</h2>
+            <ul class="account-providers">
+              @if (googleLinked || canLinkGoogle)
+              {
+                <li>
+                  <span class="account-provider-name"><span class="account-provider-mark" aria-hidden="true">G</span> Google</span>
+                  @if (googleLinked)
+                  {
+                    <span class="account-status">Connected</span>
+                  }
+                  else
+                  {
+                    <a class="account-connect" href="/account/google/link" aria-label="Connect Google sign-in">Connect</a>
+                  }
+                </li>
+              }
+              @if (facebookLinked || canLinkFacebook)
+              {
+                <li>
+                  <span class="account-provider-name"><span class="account-provider-mark" aria-hidden="true">f</span> Facebook</span>
+                  @if (facebookLinked)
+                  {
+                    <span class="account-status">Connected</span>
+                  }
+                  else
+                  {
+                    <a class="account-connect" href="/account/facebook/link" aria-label="Connect Facebook sign-in">Connect</a>
+                  }
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      </div>
+
+      <nav class="account-workspaces" aria-labelledby="account-workspaces-title">
+        <h2 id="account-workspaces-title">Workspace access</h2>
+        <ul>
+          <li><a href="/partner/application">Institution application <span aria-hidden="true">→</span></a></li>
+          <li><a href="/workspaces?partner=live#/auth/staff-access">Staff appointments <span aria-hidden="true">→</span></a></li>
+          @if (ViewData["HasStudentParticipation"] is true)
+          {
+            <li><a href="/workspaces?partner=live#/student/dashboard">Student workspace <span aria-hidden="true">→</span></a></li>
+          }
+        </ul>
+      </nav>
+    </main>
+
+    <footer class="account-footer">
+      <nav aria-label="Legal">
+        <a class="account-link" href="/terms-of-service">Terms of Service</a>
+        <a class="account-link" href="/privacy-policy">Privacy Policy</a>
+      </nav>
+      <form method="post" action="/account/logout">
+        @Html.AntiForgeryToken()
+        <button class="account-link" type="submit">Log out</button>
+      </form>
+    </footer>
+  </div>
 </body>
 </html>

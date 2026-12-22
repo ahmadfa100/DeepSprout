@@ -30,6 +30,10 @@
   const doneList = $('routine-done-list');
   const weekStrip = $('routine-week');
   const input = $('routine-input');
+  const previewList = $('routine-preview-list');
+  const previewNote = $('routine-preview-note');
+  const previewStatus = $('routine-preview-status');
+  const previewPending = new Set();
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -45,7 +49,7 @@
     try { localStorage.setItem(doingKey, JSON.stringify([...doingIds])); } catch {}
   }
 
-  async function moveItem(item, lane) {
+  async function moveItem(item, lane, notify = flash) {
     if (!item || item.paused || !['todo', 'doing', 'done'].includes(lane)) return;
     const status = account.routineStatusOn(item, account.today);
     const current = status === 'done' ? 'done' : doingIds.has(item.id) ? 'doing' : 'todo';
@@ -59,12 +63,20 @@
       else if (lane !== 'done' && (status === 'done' || lane === 'doing' && status === 'skipped')) await account.routineCommand({ type: 'routine.log', id: item.id, status: null });
       else render();
       if (lane === 'done') burst(doneList.querySelector(`[data-id="${item.id}"] .routine-tick`));
-      flash(`“${item.title}” moved to ${lane === 'todo' ? 'To do' : lane === 'doing' ? 'Doing' : 'Done'}${lane === 'done' ? ' · self-reported for today' : ''}.`);
+      notify(`“${item.title}” moved to ${lane === 'todo' ? 'To do' : lane === 'doing' ? 'Doing' : 'Done'}${lane === 'done' ? ' · self-reported for today' : ''}.`);
     } catch (error) {
       doingIds = previous;
       saveDoing();
       render();
-      flash(error.message);
+      notify(error.message, true);
+    }
+  }
+
+  async function moveWithFocus(item, lane, control, selector) {
+    const hadFocus = document.activeElement === control;
+    await moveItem(item, lane);
+    if (hadFocus && document.activeElement === document.body) {
+      $('routine-board').querySelector(`[data-id="${item.id}"] ${selector}`)?.focus({ preventScroll: true });
     }
   }
 
@@ -107,8 +119,7 @@
       const lanes = ['todo', 'doing', 'done'];
       const current = row.closest('.routine-lane')?.dataset.lane || 'todo';
       const next = lanes[Math.max(0, Math.min(2, lanes.indexOf(current) + (event.key === 'ArrowRight' ? 1 : -1)))];
-      moveItem(item, next);
-      if (next !== current) requestAnimationFrame(() => $('routine-board').querySelector(`[data-id="${item.id}"] .routine-drag-handle`)?.focus());
+      if (next !== current) moveWithFocus(item, next, handle, '.routine-drag-handle');
     });
   }
 
@@ -234,7 +245,6 @@
   function renderList() {
     const items = account.routine().items;
     $('routine-empty').hidden = true;
-    $('routine-board-count').textContent = `${items.length} ${items.length === 1 ? 'item' : 'items'}`;
     const dates = weekDates();
     const rows = { todo: [], doing: [], done: [] };
 
@@ -269,7 +279,7 @@
       tick.setAttribute('aria-label', status === 'done' ? `Move “${item.title}” back to To do` : `Mark “${item.title}” as done today (your own report)`);
       tick.innerHTML = '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>';
       tick.disabled = item.paused;
-      tick.addEventListener('click', () => moveItem(item, status === 'done' ? 'todo' : 'done'));
+      tick.addEventListener('click', () => moveWithFocus(item, status === 'done' ? 'todo' : 'done', tick, '.routine-tick'));
 
       const body = document.createElement('div');
       body.className = 'routine-body';
@@ -286,7 +296,7 @@
       move.setAttribute('aria-label', `Move “${item.title}” to`);
       move.disabled = item.paused;
       move.innerHTML = `<option value="todo"${lane === 'todo' ? ' selected' : ''}>To do</option><option value="doing"${lane === 'doing' ? ' selected' : ''}>Doing</option><option value="done"${lane === 'done' ? ' selected' : ''}>Done</option>`;
-      move.addEventListener('change', () => { moveItem(item, move.value); requestAnimationFrame(() => $('routine-board').querySelector(`[data-id="${item.id}"] .routine-move`)?.focus()); });
+      move.addEventListener('change', () => moveWithFocus(item, move.value, move, '.routine-move'));
       actions.append(move);
       if (scheduled && !item.paused) {
         const skip = document.createElement('button');
@@ -348,12 +358,47 @@
     const due = items.filter(item => account.routineScheduledOn(item, account.today));
     const done = due.filter(item => account.routineStatusOn(item, account.today) === 'done').length;
     const optionalDone = items.filter(item => !account.routineScheduledOn(item, account.today) && account.routineStatusOn(item, account.today) === 'done').length;
-    $('routine-ring-count').textContent = due.length ? `${done} / ${due.length}` : '—';
+    $('routine-ring-count').textContent = due.length ? `${done} / ${due.length} done` : 'No tasks due';
     $('routine-ring').style.setProperty('--fill', String(due.length ? done / due.length : 0));
-    $('routine-foot').textContent = !items.length ? 'Start with one thing. Small is fine.'
-      : !due.length ? optionalDone ? `${optionalDone} optional ${optionalDone === 1 ? 'activity' : 'activities'} done today.` : 'Nothing is scheduled today. You can still complete an optional activity.'
-        : done === due.length ? 'Everything for today is done. Skipped days are fine too — they are recorded as skipped, not as failures.'
-          : `${due.length - done} left for today.`;
+    $('routine-foot').textContent = optionalDone ? `${optionalDone} optional ${optionalDone === 1 ? 'activity' : 'activities'} done today.` : '';
+    renderPreview(due.filter(item => !item.paused));
+  }
+
+  function renderPreview(due) {
+    const focused = previewList.contains(document.activeElement) ? document.activeElement.dataset.routineId : null;
+    const rows = due.slice(0, 3).map(item => {
+      const done = account.routineStatusOn(item, account.today) === 'done';
+      const row = document.createElement('li');
+      const tick = document.createElement('button');
+      tick.type = 'button';
+      tick.dataset.routineId = item.id;
+      tick.setAttribute('aria-pressed', String(done));
+      tick.setAttribute('aria-label', `${item.title}, done today`);
+      if (previewPending.has(item.id)) tick.setAttribute('aria-disabled', 'true');
+      tick.innerHTML = '<span class="routine-preview-check" aria-hidden="true"><svg><use href="#i-check"/></svg></span>';
+      tick.append(item.title);
+      tick.onclick = async () => {
+        if (previewPending.has(item.id)) return;
+        previewPending.add(item.id);
+        tick.setAttribute('aria-disabled', 'true');
+        previewStatus.textContent = '';
+        try {
+          await moveItem(item, done ? 'todo' : 'done', (message, failed) => {
+            previewStatus.classList.toggle('visually-hidden', !failed);
+            previewStatus.textContent = message;
+          });
+        } finally {
+          previewPending.delete(item.id);
+          [...previewList.querySelectorAll('button')].find(button => button.dataset.routineId === item.id)?.removeAttribute('aria-disabled');
+        }
+      };
+      row.append(tick);
+      return row;
+    });
+    previewList.replaceChildren(...rows);
+    if (focused) rows.find(row => row.firstChild.dataset.routineId === focused)?.firstChild.focus({ preventScroll: true });
+    previewNote.hidden = due.length > 0;
+    if (!due.length) previewNote.textContent = 'No offline tasks scheduled for today.';
   }
 
   const render = () => {
@@ -459,8 +504,9 @@
     render();
     window.addEventListener('deepsprout:account', render);
   }).catch(() => {
+    previewNote.textContent = 'Your routine couldn’t be loaded.';
     $('routine-board').hidden = true;
     $('routine-empty').hidden = false;
-    $('routine-empty').lastChild.textContent = 'Your routine couldn’t be loaded. Nothing is shown rather than an empty list that isn’t true.';
+    $('routine-ring-count').textContent = 'Progress unavailable';
   });
 })();

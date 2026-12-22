@@ -15,7 +15,8 @@ namespace DeepSprout.Web.Controllers;
 [Authorize(Policy = PersonalRecords.IndividualPolicy)]
 [Route("api/activities")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class DepthPracticeController(DeepSproutV5DbContext db, PracticeCatalog catalog, TimeProvider clock) : ControllerBase
+public sealed class DepthPracticeController(DeepSproutV5DbContext db, PracticeCatalog catalog, TimeProvider clock,
+    Entitlements entitlements) : ControllerBase
 {
     [HttpGet("depth/{actionId:long}/attempt")]
     public Task<ActionResult<DepthPracticeAttemptState>> ReadDepth(long actionId, CancellationToken ct) =>
@@ -177,6 +178,10 @@ public sealed class DepthPracticeController(DeepSproutV5DbContext db, PracticeCa
                     row.Date == today && row.Attempt.Status is "Started" or "Paused"))
                     return Conflict("Resume or end the original attempt before starting this example again.");
                 if (PracticeCatalog.OptionalLimit(history, today)) return Conflict("The optional practice limit has been reached today.");
+                // Plan limit on extra practices per Monday–Sunday week (only while enforcement is on).
+                var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+                if (await entitlements.ExtraPracticeBlocked(personId, history.Count(row => row.Attempt.Source == "OnDemand" && row.Date >= monday), ct) is { } planLimit)
+                    return Entitlements.Limit(this, planLimit, "plus");
                 if (PracticeCatalog.RecentlyRewarded(history, exercise.Code, today))
                     return Conflict("Choose a different example during this exercise's reward cooldown.");
                 if (await db.Set<ScheduledAction>().AnyAsync(item => item.PersonId == personId && item.LocalDate == today &&

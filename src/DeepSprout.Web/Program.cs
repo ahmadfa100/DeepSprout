@@ -76,6 +76,11 @@ builder.Services.AddHostedService(services => services.GetRequiredService<Instit
 builder.Services.AddSingleton<ShieldExtensionPackage>();
 // Stripe Sandbox subscriptions (Phase 9). Refuses live keys; missing keys show an honest "unavailable" state.
 builder.Services.AddSingleton<StripeBilling>();
+// JoPACC/CliQ Sandbox payments (Sandbox host only) and plan entitlements. Subscriptions:EnforcementEnabled
+// (appsettings, default false) switches commercial limits on; see docs/implementation/subscriptions-and-entitlements.md.
+builder.Services.AddHttpClient<JoPaccClient>();
+builder.Services.AddScoped<JoPaccPayments>();
+builder.Services.AddScoped<Entitlements>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -93,15 +98,29 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("billing-checkout", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value ?? "anonymous",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(10) }));
+    // Each JoPACC status check calls the Sandbox; the payment page polls gently and the person can press "Check again".
+    options.AddPolicy("billing-verify", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(10) }));
+    // Azm calls the local model; one person gets a generous but bounded number of turns.
+    options.AddPolicy("azm", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value ?? "anonymous",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }));
     options.OnRejected = async (context, ct) =>
     {
+        if (context.HttpContext.Request.Path.StartsWithSegments("/api/azm"))
+        {
+            context.HttpContext.Response.ContentType = "text/plain; charset=utf-8";
+            await context.HttpContext.Response.WriteAsync("Azm needs a short pause. Please try again in a few minutes.", ct);
+            return;
+        }
         context.HttpContext.Response.ContentType = "text/html; charset=utf-8";
         if (context.HttpContext.Request.Path.StartsWithSegments("/billing"))
         {
             await context.HttpContext.Response.WriteAsync("<!doctype html><meta name=viewport content=\"width=device-width\">" +
                 "<title>Please wait — DeepSprout</title><body style=\"font:16px/1.5 system-ui;max-width:420px;margin:15vh auto;padding:0 20px;color:#173c33\">" +
                 "<h1 style=\"font-size:24px\">Too many checkout attempts.</h1><p>Nothing was charged. Please try again in a few minutes.</p>" +
-                "<p><a href=\"/src/pages/public/pricing/pricing.html\" style=\"color:#123f34\">Return to Pricing</a></p></body>", ct);
+                "<p><a href=\"/pricing\" style=\"color:#123f34\">Return to Premium</a></p></body>", ct);
             return;
         }
         await context.HttpContext.Response.WriteAsync("<!doctype html><meta name=viewport content=\"width=device-width\">" +
@@ -117,6 +136,21 @@ builder.Services.AddHttpClient<GeminiGuidanceService>(client =>
     })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     .RemoveAllLoggers();
+// Azm: the local AI guide (Ollama and a local audio service, both on 127.0.0.1).
+// See docs/implementation/azm-ai-integration.md.
+var azm = AzmSettings.Read(builder.Configuration);
+builder.Services.AddSingleton(azm);
+builder.Services.AddHttpClient<OllamaClient>(client => client.Timeout = TimeSpan.FromSeconds(azm.ChatTimeoutSeconds + 15))
+    .RemoveAllLoggers();
+builder.Services.AddHttpClient<AzmAudioClient>(client => client.Timeout = TimeSpan.FromSeconds(60)).RemoveAllLoggers();
+builder.Services.AddScoped<AzmTools>();
+builder.Services.AddScoped<AzmAgent>();
+if (azm.Enabled && azm.RemindersEnabled) builder.Services.AddHostedService<AzmReminderWorker>();
+// Web Push: the push service URL is the only outside address, allow-listed in AzmPush; no redirects or cookies.
+builder.Services.AddHttpClient<AzmPush>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RemoveAllLoggers();
+builder.Services.AddHostedService<AzmPushWorker>();
 builder.Services.AddScoped<OutdoorActivityBookings>();
 builder.Services.AddHostedService<OutdoorActivityOfferWorker>();
 builder.Services.AddHostedService<InitiativeOfferWorker>();
@@ -221,7 +255,7 @@ var authentication = builder.Services.AddAuthentication(JwtBearerDefaults.Authen
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                     return Task.CompletedTask;
                 }
-                context.Response.Redirect("/src/pages/auth/login/login.html?returnUrl=" +
+                context.Response.Redirect("/login?returnUrl=" +
                     Uri.EscapeDataString(context.Request.PathBase + context.Request.Path + context.Request.QueryString));
                 return Task.CompletedTask;
             }
@@ -233,6 +267,12 @@ builder.Services.AddAuthorization(options => options.AddPolicy(PersonalRecords.I
     policy => policy.RequireAuthenticatedUser().RequireClaim(PersonalRecords.IndividualClaim, "true")));
 
 var app = builder.Build();
+// Development-only showcase data: dotnet run --project src/DeepSprout.Web -- --seed-showcase [--reset]
+if (args.Contains("--seed-showcase"))
+{
+    Environment.ExitCode = await ShowcaseSeed.Run(app, args);
+    return;
+}
 await GraduationDemoSeed.ConfigureDevelopment(app);
 var pages = app.Services.GetRequiredService<PageCatalog>();
 
@@ -276,15 +316,15 @@ app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api") &&
     context.Request.Path != "/account/session" &&
     !context.Request.Path.StartsWithSegments("/account/verify-email") &&
     !context.Request.Path.StartsWithSegments("/account/confirm-email") &&
-    !context.Request.Path.Equals("/admin.html", StringComparison.OrdinalIgnoreCase) &&
-    !(context.Request.Path.Equals("/workspaces.html", StringComparison.OrdinalIgnoreCase) &&
+    !context.Request.Path.Equals("/admin", StringComparison.OrdinalIgnoreCase) &&
+    !(context.Request.Path.Equals("/workspaces", StringComparison.OrdinalIgnoreCase) &&
         context.Request.Query["community"] == "live"),
-    branch => branch.UseStatusCodePagesWithReExecute("/404.html"));
+    branch => branch.UseStatusCodePagesWithReExecute("/not-found"));
 if (app.Environment.IsDevelopment())
 {
     app.Use(async (context, next) =>
     {
-        if (context.Request.Path.Equals("/workspaces.html", StringComparison.OrdinalIgnoreCase))
+        if (context.Request.Path.Equals("/workspaces", StringComparison.OrdinalIgnoreCase))
         {
             // Clear only the HTTP cache for this local demo origin. An older
             // unversioned module graph may otherwise survive a rebuilt view.
@@ -334,32 +374,36 @@ app.Use(async (context, next) =>
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
-// Page URLs keep their historical .html form, so the Razor views in Views/ own them.
-// Static files contain assets only; the historical .html URLs resolve to MVC endpoints.
+// Static files contain assets only. Page URLs resolve to MVC endpoints.
 #pragma warning disable ASP0014
 app.UseEndpoints(endpoints =>
 {
     endpoints.MapControllers();
-    endpoints.MapControllerRoute("home", "", new { controller = "Pages", action = "Show", page = "index.html" });
-
-    endpoints.MapControllerRoute("account-login", "src/pages/auth/login/login.html", new { controller = "Account", action = "Login" });
-    endpoints.MapControllerRoute("account-register", "src/pages/auth/register/register.html", new { controller = "Account", action = "Register" });
+    endpoints.MapControllerRoute("account-login", "login", new { controller = "Account", action = "Login" });
+    endpoints.MapControllerRoute("account-register", "register", new { controller = "Account", action = "Register" });
     endpoints.MapControllerRoute("account-logout", "account/logout", new { controller = "Account", action = "Logout" });
     endpoints.MapControllerRoute("account-session", "account/session", new { controller = "Account", action = "Session" });
     endpoints.MapControllerRoute("account-profile", "account/profile", new { controller = "Account", action = "Profile" });
-    endpoints.MapControllerRoute("pricing", "src/pages/public/pricing/pricing.html", new { controller = "Billing", action = "Pricing" });
+    endpoints.MapControllerRoute("pricing", "pricing", new { controller = "Billing", action = "Pricing" });
 
-    var number = 0;
-    foreach (var path in pages.Paths)
+    foreach (var route in pages.Routes)
     {
-        if (path is "src/pages/auth/login/login.html" or "src/pages/auth/register/register.html"
-            or "src/pages/public/pricing/pricing.html") continue;
-        var protectedPage = path.StartsWith("src/pages/member/", StringComparison.OrdinalIgnoreCase)
-            || path is "dashboard.html" or "profile.html" or "community.html" or "explore.html"
-                or "garden.html" or "insights.html" or "onboarding.html"
-                or "recovery-plan.html" or "shield.html" or "training.html" or "weekly-review.html";
-        endpoints.MapControllerRoute($"page-{number++}", path,
-            new { controller = "Pages", action = protectedPage ? "ShowProtected" : "Show", page = path });
+        var path = route.Path;
+        if (path is not ("login" or "register" or "pricing"))
+        {
+            var protectedPage = path.StartsWith("member/", StringComparison.Ordinal) || path == "garden";
+            endpoints.MapControllerRoute(path.Length == 0 ? "home" : $"page-{path}", path,
+                new { controller = "Pages", action = protectedPage ? "ShowProtected" : "Show", page = path });
+        }
+
+        foreach (var alias in route.Aliases ?? [])
+        {
+            // Old login and registration forms can still submit to their saved action URLs.
+            var methods = path is "login" or "register" ? new[] { "GET", "HEAD", "POST" } : new[] { "GET", "HEAD" };
+            endpoints.MapMethods("/" + alias, methods, (HttpContext context) =>
+                Results.LocalRedirect(context.Request.PathBase + "/" + path + context.Request.QueryString,
+                    permanent: true, preserveMethod: HttpMethods.IsPost(context.Request.Method)));
+        }
     }
 });
 #pragma warning restore ASP0014

@@ -89,7 +89,7 @@ function reviewDetail(ctx){
 
 /* ------------------------------------------------------------- actions */
 
-function inviteLinkModal(token){const url=new URL('join.html',location.href);url.searchParams.set('token',token);u.modal('Your private invitation link',`${u.note('No email is sent in this demonstration. Copy this link and share it with the invited person yourself.')}${u.field('link','Invitation link',url.href,'text',false,'readonly')}`,()=>{},'Done');}
+function inviteLinkModal(token){const url=new URL('/join',location.href);url.searchParams.set('token',token);u.modal('Your private invitation link',`${u.note('No email is sent in this demonstration. Copy this link and share it with the invited person yourself.')}${u.field('link','Invitation link',url.href,'text',false,'readonly')}`,()=>{},'Done');}
 export async function action(action,target,ctx){const d=target.dataset;if(action==='report-export'&&d.program)action='preport-export';if(builderAction(action,target,ctx)||sharedAction(action,target,ctx))return;
  const {s}=ctx;
  if(action==='coach-scope'){ctx.localUI.coachScope=d.scope;const base=['dashboard','groups','students','programs','assignments','reviews','group-garden','reports'].includes(ctx.route.page)?ctx.route.page:'dashboard';ctx.go(`mentor/${base}?scope=${d.scope}`);return;}
@@ -100,7 +100,7 @@ export async function action(action,target,ctx){const d=target.dataset;if(action
   u.modal(g?'Edit your circle':'Create a group',ind.groupForm(ctx,g),(v,f)=>{const gid=ctx.run('mentor.group.save',{...v,id:g?.id,approval:f.elements.approval.checked||v.enrollment==='Approval required'},g?'Group updated.':'Your new circle is ready.');ctx.go(`mentor/groups/${gid}`);ctx.render();},g?'Save group':'Create Group');return;
  }
  if(action==='invite-create'){const g=s.groups.find(x=>x.id===d.group),pr=s.programs.find(x=>x.id===g?.programId),days=pr?.invitationPolicy?.expiryDays||14,def=new Date(Date.parse(clockDay(s)+'T12:00:00+03:00')+days*86400000).toISOString().slice(0,10);u.modal('Invite someone into your circle',u.field('email','Recipient email','','email',true)+u.field('expires','Invitation expires',def,'date',true)+u.note(`One email, one use. The person signs in with this email (or verifies it as a new Invited Student) and accepts. Default expiry follows the Program policy (${days} days). No email is sent.`),v=>{const token=ctx.run('mentor.invite.create',{...v,groupId:d.group},'Invitation created. Copy its private link.');ctx.render();/* open after this dialog has closed */document.getElementById('workspace-dialog').addEventListener('close',()=>setTimeout(()=>inviteLinkModal(token)),{once:true});},'Create invitation');return;}
- if(action==='invite-copy'){const url=new URL('join.html',location.href);url.searchParams.set('token',d.token);try{await navigator.clipboard.writeText(url.href);u.toast('Invitation link copied.');}catch{inviteLinkModal(d.token);}return;}
+ if(action==='invite-copy'){const url=new URL('/join',location.href);url.searchParams.set('token',d.token);try{await navigator.clipboard.writeText(url.href);u.toast('Invitation link copied.');}catch{inviteLinkModal(d.token);}return;}
  if(action==='invite-resend'){const token=ctx.run('mentor.invite.resend',{id:d.id},'A fresh link replaces the earlier one.');ctx.render();inviteLinkModal(token);return;}
  if(action==='assignment-create'){
   const all=coachGroups(ctx).filter(g=>!['Archived','Completed','Closed'].includes(g.status)&&(isInst(g)||s.programs.find(p=>p.id===g.programId)?.status==='Published'));

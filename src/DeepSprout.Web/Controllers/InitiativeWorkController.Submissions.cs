@@ -94,6 +94,103 @@ public sealed partial class InitiativeWorkController
         return Ok(new { receivedAtUtc = Utc(attempt.ReceivedAtUtc) });
     }
 
+    internal static object[] Resources(Assignment task) => (Assessment(task)?.Resources ?? []).Select(file => (object)new
+        { file.Id, file.Name, url = $"/api/initiative-work/resources/{task.PublicId}/{file.Id}" }).ToArray();
+
+    [HttpPost("coach/{initiativeId:guid}/{id:guid}/resources")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(AssignmentFiles.RequestLimit)]
+    public async Task<IActionResult> AddResources(Guid initiativeId, Guid id, [FromForm] List<IFormFile> resources, CancellationToken ct)
+    {
+        if (await PersonalRecords.PersonId(db, User, ct) is not long actor) return Unauthorized();
+        if (resources.Count is < 1 or > AssignmentFiles.ResourceLimit)
+            return BadRequest($"Choose between 1 and {AssignmentFiles.ResourceLimit} files.");
+        List<AssignmentFiles.Upload> validated = [];
+        try
+        {
+            foreach (var upload in resources) validated.Add(await files.Validate(upload, false, ct));
+        }
+        catch (InvalidDataException error) { return BadRequest(error.Message); }
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        if (await Lock(db, initiativeId, ct) is null) return NotFound();
+        var now = PersonalRecords.Now(clock);
+        var assigned = InitiativeStaffAccess.CoachGroups(db, actor, initiativeId, now);
+        var task = await db.Set<Assignment>().SingleOrDefaultAsync(row => row.PublicId == id && row.AuthorPersonId == actor &&
+            assigned.Any(team => team.Id == row.GroupId), ct);
+        if (task is null) return NotFound();
+        if (task.Status != "Published") return Conflict("Resource files can be added to published assignments only.");
+        var assessment = Assessment(task) ?? new AssignmentAssessment();
+        var current = assessment.Resources ?? [];
+        if (current.Length + validated.Count > AssignmentFiles.ResourceLimit)
+            return BadRequest($"An assignment can have up to {AssignmentFiles.ResourceLimit} resource files.");
+        var staged = new List<InstitutionEvidence.StagedFile>();
+        try
+        {
+            foreach (var upload in validated)
+                staged.Add(await files.Store(upload, actor, now, ct, AssignmentFiles.ResourcePurpose));
+            db.AddRange(staged.Select(row => row.File));
+            var added = staged.Zip(validated, (file, upload) => new AssignmentFile(file.File.PublicId, upload.Name, upload.Hash)).ToArray();
+            task.AssessmentJson = JsonSerializer.Serialize(assessment with { Resources = [.. current, .. added] }, Json);
+            Audit(db, AssignmentResource, task.Id, actor, "Coach", "AssignmentResourcesAdded", task.Status, task.Status, null, now,
+                new { files = added.Select(file => file.Name) });
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            foreach (var file in staged) file.Committed = true;
+            return Ok(new { resources = Resources(task) });
+        }
+        finally
+        {
+            foreach (var file in staged) file.Dispose();
+        }
+    }
+
+    [HttpDelete("coach/{initiativeId:guid}/{id:guid}/resources/{fileId:guid}")]
+    public async Task<IActionResult> RemoveResource(Guid initiativeId, Guid id, Guid fileId, CancellationToken ct)
+    {
+        if (await PersonalRecords.PersonId(db, User, ct) is not long actor) return Unauthorized();
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        if (await Lock(db, initiativeId, ct) is null) return NotFound();
+        var now = PersonalRecords.Now(clock);
+        var assigned = InitiativeStaffAccess.CoachGroups(db, actor, initiativeId, now);
+        var task = await db.Set<Assignment>().SingleOrDefaultAsync(row => row.PublicId == id && row.AuthorPersonId == actor &&
+            assigned.Any(team => team.Id == row.GroupId), ct);
+        if (task is null || Assessment(task) is not { Resources: { } current } assessment ||
+            current.SingleOrDefault(file => file.Id == fileId) is not { } removed) return NotFound();
+        if (task.Status != "Published") return Conflict("Resource files of closed assignments are kept as history.");
+        task.AssessmentJson = JsonSerializer.Serialize(assessment with
+            { Resources = current.Length == 1 ? null : current.Where(file => file.Id != fileId).ToArray() }, Json);
+        // Earlier versions in HistoryJson can still reference the file, so it stays available.
+        Audit(db, AssignmentResource, task.Id, actor, "Coach", "AssignmentResourceRemoved", task.Status, task.Status, null, now,
+            new { file = removed.Name });
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return Ok(new { resources = Resources(task) });
+    }
+
+    [HttpGet("resources/{assignmentId:guid}/{fileId:guid}")]
+    public async Task<IActionResult> DownloadResource(Guid assignmentId, Guid fileId, [FromQuery] bool preview, CancellationToken ct)
+    {
+        if (await PersonalRecords.PersonId(db, User, ct) is not long actor) return Unauthorized();
+        var row = await Assignments(db).SingleOrDefaultAsync(item => item.Task.PublicId == assignmentId && item.Task.Status != "Draft", ct);
+        if (row is null) return NotFound();
+        var reference = (Assessment(row.Task)?.Resources ?? []).Concat(History(row.Task).SelectMany(version =>
+            version.Assessment?.Resources ?? [])).FirstOrDefault(file => file.Id == fileId);
+        if (reference is null) return NotFound();
+        var now = PersonalRecords.Now(clock);
+        // Recipients keep access to the brief they were given, as they do to their own attempts.
+        if (!await db.Set<AssignmentRecipient>().AnyAsync(item => item.AssignmentId == row.Task.Id && item.PersonId == actor, ct) &&
+            !await Supervisor(db, actor, row.Initiative.Id, now, ct) &&
+            !await InitiativeStaffAccess.CoachGroups(db, actor, row.Initiative.PublicId, now).AnyAsync(team => team.Id == row.Team.Id, ct))
+            return NotFound();
+        var file = await db.SecureFile.AsNoTracking().SingleOrDefaultAsync(item => item.PublicId == fileId &&
+            item.OwnerPersonId == row.Task.AuthorPersonId && item.Purpose == AssignmentFiles.ResourcePurpose, ct);
+        if (file is null || files.Open(file) is not { } stream) return NotFound();
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+        return preview && AssignmentFiles.Previewable(file.MimeType)
+            ? File(stream, file.MimeType, enableRangeProcessing: true) : File(stream, file.MimeType, reference.Name, enableRangeProcessing: true);
+    }
+
     [HttpGet("files/{attemptId:long}/{fileId:guid}")]
     public async Task<IActionResult> Download(long attemptId, Guid fileId, [FromQuery] bool preview, CancellationToken ct)
     {
@@ -116,7 +213,7 @@ public sealed partial class InitiativeWorkController
         if (file is null || files.Open(file) is not { } stream) return NotFound();
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
-        return preview && file.MimeType is "image/jpeg" or "image/png" or "text/plain"
-            ? File(stream, file.MimeType) : File(stream, file.MimeType, reference.Name, enableRangeProcessing: true);
+        return preview && AssignmentFiles.Previewable(file.MimeType)
+            ? File(stream, file.MimeType, enableRangeProcessing: true) : File(stream, file.MimeType, reference.Name, enableRangeProcessing: true);
     }
 }

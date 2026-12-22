@@ -14,7 +14,7 @@ namespace DeepSprout.Web.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/initiatives")]
-public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider clock) : ControllerBase
+public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider clock, Entitlements entitlements) : ControllerBase
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -179,6 +179,9 @@ public sealed class InitiativesController(DeepSproutV5DbContext db, TimeProvider
         if (Version(row) != version) return Conflict("This Initiative changed. Reopen it before publishing.");
         if (revising ? row.Status is not ("Published" or "RegistrationClosed") || current is null : row.Status != "Draft")
             return Conflict("This Initiative cannot be published in its current state.");
+        // First publication only: the organization's plan limit on active Initiatives. Updates are never limited.
+        if (!revising && await entitlements.InitiativeBlocked(row.InstitutionId, ct) is { } planLimit)
+            return Entitlements.Limit(this, planLimit, "growth");
         if (revising && (string.IsNullOrWhiteSpace(reason) || reason.Length > 800))
             return BadRequest("Give a reason for the published update, up to 800 characters.");
         var draft = update ?? InitiativeTerms.Read(row.DraftJson);

@@ -77,10 +77,10 @@ test('native observations reach Insights and survive Continue Anyway, restart an
     await unselected.close();
     await shield.evaluate(()=>window.DeepSproutShield.refresh());
     assert.match(await shield.locator('#reminder-usage').innerText(),/^0s recorded/);
-    let insights = await open(insightsPath);
-    await insights.getByRole('button',{name:/Zero recorded usage/}).waitFor();
+    let insights = await open(insightsPath+'#usage');
+    await insights.locator('.du-day[data-state="recorded"]').waitFor();
     assert.equal(await insights.locator('#usage-total').innerText(),'0s');
-    assert.match(await insights.locator('#usage-coverage').innerText(),/1 \/ 14 days/);
+    assert.match(await insights.locator('.du-day').last().getAttribute('aria-label'),/: 0s$/);
     await insights.close();
 
     const instagram = await context.newPage();
@@ -127,12 +127,10 @@ test('native observations reach Insights and survive Continue Anyway, restart an
     await shield.evaluate(()=>window.DeepSproutShield.refresh());
     await shield.evaluate(()=>window.DeepSproutShield.command('disconnect'));
 
-    insights = await open(insightsPath);
+    insights = await open(insightsPath+'#usage');
     const recorded = insights.locator('.du-day[data-state="recorded"]');
-    await recorded.focus();
-    await insights.getByRole('heading',{name:'Reminder configurations',exact:true}).waitFor();
-    assert.match(await insights.locator('#usage-day-details').innerText(),/Continued after reminder/);
-    assert.match(await insights.getByRole('listitem').filter({hasText:'youtube.com'}).first().innerText(),/\ds/);
+    await recorded.waitFor();
+    assert.match(await insights.locator('#usage-sites').getByRole('listitem').filter({hasText:'YouTube'}).innerText(),/\ds/);
     await insights.reload();
     await recorded.waitFor();
     assert.equal(await recorded.count(),1);

@@ -3,32 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f8f2">
+  <meta name="theme-color" content="#fdfaf7">
   <meta name="description" content="Focused practices and your offline routine — the activities that replace mindless scrolling.">
   <title>Activities — DeepSprout</title>
-  <link rel="icon" type="image/png" href="../../../../assets/brand/logo.png">
+  <link rel="icon" type="image/png" href="/assets/brand/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&family=Kalam:wght@@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../../../../src/styles/style.css">
-  <link rel="stylesheet" href="../../../../src/layouts/member-layout/member-layout.css">
-  <link rel="stylesheet" href="../../../../src/styles/page-hero.css">
-  <link rel="stylesheet" href="../../../../src/styles/individual-ui.css">
-  <link rel="stylesheet" href="training.css?v=20261030-1">
-  <link rel="stylesheet" href="/src/pages/member/training/interactive-practice.css">
-  <link rel="stylesheet" href="../../../../src/shared/task-kit.css?v=20261111-1">
-  <script type="module" src="../../../../src/shared/member-bridge.js"></script>
-  <script src="../../../js/data/personal-access.js" defer></script>
-  <script src="../../../../src/js/data/account.js" defer></script>
-  <script src="../../../../src/layouts/member-layout/member-layout.js" defer></script>
-  <script src="../../../../src/js/ui/individual-ui.js" defer></script>
+  <link rel="stylesheet" href="/src/styles/style.css">
+  <link rel="stylesheet" href="/src/layouts/member-layout/member-layout.css">
+  <link rel="stylesheet" href="/src/styles/individual-ui.css?v=20261220-2">
+  <link rel="stylesheet" href="/src/pages/member/training/training.css?v=20261220-2">
+  <link rel="stylesheet" href="/src/pages/member/training/interactive-practice.css?v=20261220-2">
+  <link rel="stylesheet" href="/src/shared/task-kit.css?v=20261111-1">
+  <script type="module" src="/src/shared/member-bridge.js"></script>
+  <script src="/src/js/data/personal-access.js" defer></script>
+  <script src="/src/js/data/account.js" defer></script>
+  <script src="/src/layouts/member-layout/member-layout.js" defer></script>
+  <script src="/src/js/ui/individual-ui.js" defer></script>
   <script src="/src/pages/member/training/interactive-practice.js" defer></script>
-  <script src="training.js?v=20261030-1" defer></script>
-  <script src="offline-routine.js?v=20261030-1" defer></script>
-  <script src="assigned.js?v=20261111-1" defer></script>
-  <script src="../../../js/data/shield-bridge.js" defer></script>
+  <script src="/src/pages/member/training/training.js?v=20261220-2" defer></script>
+  <script src="/src/pages/member/training/offline-routine.js?v=20261220-2" defer></script>
+  <script src="/src/pages/member/training/assigned.js?v=20261220-2" defer></script>
+  <script src="/src/js/data/shield-bridge.js" defer></script>
 </head>
-<body data-page="training" data-root="../../../../" data-live-assigned="@(User.Identity?.IsAuthenticated == true ? "yes" : "no")">
+<body class="ds-cycle" data-page="training" data-root="/" data-live-assigned="@(User.Identity?.IsAuthenticated == true ? "yes" : "no")">
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-shapes" viewBox="0 0 32 32"><circle cx="9" cy="9" r="5"/><path d="m23 4 5 10H18z"/><rect x="4" y="18" width="10" height="10" rx="1.5"/><path d="m23 18 5 5-5 5-5-5z"/></symbol>
     <symbol id="i-evidence" viewBox="0 0 32 32"><rect x="3" y="4" width="11" height="9" rx="2"/><rect x="18" y="19" width="11" height="9" rx="2"/><path d="M8.5 13v9a2 2 0 0 0 2 2H18M18 8h10M18 12h7"/></symbol>
@@ -37,7 +36,8 @@
     <symbol id="i-headphones" viewBox="0 0 32 32"><path d="M5 18v-3a11 11 0 0 1 22 0v3M5 17h4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-9Zm22 0h-4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-9Z"/></symbol>
     <symbol id="i-pencil" viewBox="0 0 32 32"><path d="m6 25 2-7L23 3l6 6-15 15-8 1Zm12-17 6 6M6 25l7-2"/></symbol>
     <symbol id="i-timer" viewBox="0 0 32 32"><circle cx="16" cy="18" r="11"/><path d="M16 7V3m-5 0h10m-5 15 4-5m7-4 2-2"/></symbol>
-    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 32 32"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16Z"/><circle cx="16" cy="16" r="4"/></symbol>
     <symbol id="i-walk" viewBox="0 0 32 32"><circle cx="18" cy="5" r="2"/><path d="m13 28 3-9-4-4-4 5m4-5 4-5 5 1 3 5m-8 3 7 3 2 7m-9-10-6 9"/></symbol>
     <symbol id="i-shield" viewBox="0 0 32 32"><path d="M16 3 28 8v8c0 7-5 11-12 14C9 27 4 23 4 16V8L16 3Z"/><path d="m11 16 4 4 7-8"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 32 32"><path d="M18 2 6 18h8l-1 12 13-17h-8l1-11Z"/></symbol>
@@ -56,145 +56,194 @@
   </svg>
   <div data-site-header></div>
 
-  <main class="activities-page">
-    <header class="ds-hero" aria-labelledby="hero-title">
-      <div class="ds-hero-copy">
-        <p class="ds-hero-eyebrow">Activities</p>
-        <h1 id="hero-title">Swap the scroll<br><em>for something real.</em></h1>
-        <p class="ds-hero-text">A clear offline list for your day, with focused practices when you need them.</p>
-        <div class="ds-hero-meta" id="progress">
-          <span class="ds-hero-chip"><svg><use href="#i-check"/></svg><span id="weekly-plan-count">0 practices logged this week</span></span>
-          <span class="ds-hero-chip" id="progress-message" hidden></span>
-        </div>
-      </div>
-      <figure class="ds-hero-art is-cutout"><img src="../../../../assets/training/bimo-activities.png" alt="Azm in a green headband, crouched at the start line"></figure>
-      <p class="ds-hero-note" aria-hidden="true">Ready?<br>Let's go!</p>
+  <main class="activities-page ds-cycle-shell">
+    <header class="ds-cycle-header">
+      <h1>Activities</h1>
+      <nav class="practice-nav ds-cycle-tabs" role="tablist" aria-label="Activities">
+        <a id="tab-for-you" href="#for-you" role="tab" aria-controls="for-you" aria-selected="true">For You</a>
+        <a id="tab-offline" href="#offline-routine" role="tab" aria-controls="offline-routine" aria-selected="false" tabindex="-1">Offline to-do</a>
+        <a id="tab-browse" href="#training-types" role="tab" aria-controls="training-types" aria-selected="false" tabindex="-1">Browse Practices</a>
+        <a id="tab-assigned" href="#assigned" role="tab" aria-controls="assigned" aria-selected="false" tabindex="-1">Assigned</a>
+        <a id="tab-history" href="#history" role="tab" aria-controls="history" aria-selected="false" tabindex="-1">History</a>
+      </nav>
     </header>
 
-    <div class="page-shell activities-content">
-      <!-- ---------------------------------------------------------------- next -->
-      <a class="up-next" id="up-next" href="#training-types" hidden>
-        <span class="up-next-pulse" aria-hidden="true"></span>
-        <span class="up-next-icon"><svg><use href="#i-book"/></svg></span>
-        <span class="up-next-copy"><small id="up-next-kicker">Up next on your roadmap</small><strong id="up-next-title">Depth Practice</strong><span id="up-next-note"></span></span>
-        <span class="up-next-go">Start <svg><use href="#i-arrow"/></svg></span>
-      </a>
-
-      <!-- ------------------------------------------------------------ assigned -->
-      <section class="block assigned-block" id="assigned" aria-labelledby="assigned-title" hidden>
-        <div class="block-head">
-          <div><p class="kicker">Assigned</p><h2 id="assigned-title">From your Coach <button type="button" class="ds-help" aria-expanded="false" aria-label="About assigned tasks" data-help="Assignments from your Initiative group. Submit a written response and check your Coach’s feedback here."><span aria-hidden="true">?</span></button></h2><p class="as-summary" id="assigned-count" aria-live="polite"></p></div>
-        </div>
-        <div class="as-list" id="assigned-list"></div>
-      </section>
-
-      <!-- ------------------------------------------------------------ practice -->
-      <nav class="practice-nav" aria-label="Activities sections"><a href="#for-you">For You</a><a href="#offline-routine">Offline to-do</a><a href="#training-types">Browse Practices</a><a href="#assigned">Assigned</a><a href="#history">History</a></nav>
-      <section class="block foryou" id="for-you" aria-labelledby="for-you-title">
-        <div class="block-head"><div><p class="kicker">For you</p><h2 id="for-you-title">Your next good step</h2></div></div>
-        <p class="visually-hidden" id="practice-suggestion" aria-live="polite"></p>
-        <div class="foryou-grid">
-          <article class="foryou-pick" id="foryou-pick" aria-labelledby="for-you-title"></article>
-          <div class="foryou-levels">
-            <div class="foryou-levels-head"><h3>Your levels</h3><button type="button" class="ds-help" aria-expanded="false" aria-label="About practice levels" data-help="Each practice type has its own level, 1 to 3. To move up, complete 3 different examples at your current level on 3 separate days. You always choose: try the next level, stay, or step down — with no penalty. Optional practice is limited to two starts a day; scheduled Recovery work is always available."><span aria-hidden="true">?</span></button></div>
-            <div id="practice-levels"></div>
+    <section class="ds-cycle-panel activities-overview" id="for-you" role="tabpanel" aria-labelledby="tab-for-you" tabindex="0">
+      <div class="overview-grid overview-top">
+        <article class="overview-card ds-cycle-card foryou-pick" id="foryou-pick" aria-labelledby="for-you-title">
+          <div class="fy-copy" id="practice-suggestion">
+            <h2 id="for-you-title">Suggested for today</h2>
+            <p>Loading your practice…</p>
           </div>
-        </div>
-      </section>
-      <!-- ------------------------------------------------------------- routine -->
-      <section class="block routine-block" id="offline-routine" aria-labelledby="routine-title">
-        <div class="routine-side">
-          <p class="kicker">Away from the screen</p>
+          <div class="fy-companion" aria-hidden="true" hidden>
+            <p class="fy-bubble">Ready when<br>you are.</p>
+            <img src="/assets/training/bimo-activities.png" alt="">
+          </div>
+        </article>
+        <section class="overview-card ds-cycle-card weekly-practice" id="progress" aria-labelledby="weekly-title">
+          <h2 id="weekly-title">This week</h2>
+          <p id="weekly-plan-count" role="status">Loading your progress…</p>
+          <div class="weekly-segments" id="weekly-segments" aria-hidden="true" hidden></div>
+        </section>
+      </div>
+
+      <div class="overview-grid overview-bottom">
+        <section class="overview-card ds-cycle-card routine-preview" aria-labelledby="routine-preview-title">
+          <div class="overview-card-heading">
+            <span class="overview-icon" aria-hidden="true"><svg><use href="#i-calendar"/></svg></span>
+            <h2 id="routine-preview-title">Your offline routine</h2>
+          </div>
+          <ul class="routine-preview-list" id="routine-preview-list" aria-label="Today's offline tasks"></ul>
+          <p class="routine-preview-note" id="routine-preview-note">Loading your tasks…</p>
+          <a class="routine-preview-add" href="#offline-routine"><svg aria-hidden="true"><use href="#i-plus"/></svg>Add task</a>
+          <span class="routine-preview-status visually-hidden" id="routine-preview-status" role="status"></span>
+        </section>
+
+        <section class="overview-card ds-cycle-card practice-preview" aria-labelledby="practice-preview-title">
+          <div class="overview-card-heading">
+            <span class="overview-icon" aria-hidden="true"><svg><use href="#i-sprout"/></svg></span>
+            <h2 id="practice-preview-title">Explore practices</h2>
+          </div>
+          <button type="button" class="practice-preview-link" data-session="listening">
+            <span class="overview-icon" aria-hidden="true"><svg><use href="#i-headphones"/></svg></span>
+            <span><strong>Listening &amp; Recall</strong><span>Build focus and memory by listening with intention, then recalling key details.</span></span>
+            <span class="practice-preview-arrow" aria-hidden="true"><svg><use href="#i-arrow"/></svg></span>
+          </button>
+          <button type="button" class="practice-preview-link" data-session="visual">
+            <span class="overview-icon" aria-hidden="true"><svg><use href="#i-eye"/></svg></span>
+            <span><strong>Visual Observation &amp; Analysis</strong><span>Sharpen attention by noticing details, patterns, and what they might mean.</span></span>
+            <span class="practice-preview-arrow" aria-hidden="true"><svg><use href="#i-arrow"/></svg></span>
+          </button>
+        </section>
+      </div>
+      <div data-azm-chat></div>
+    </section>
+
+    <section class="ds-cycle-panel routine-block" id="offline-routine" role="tabpanel" aria-labelledby="tab-offline" tabindex="0" hidden>
+      <div class="routine-side">
+        <div class="ds-cycle-heading">
           <h2 id="routine-title">My offline to-do</h2>
-          <p>Choose a few real-world things. Check them off when they're done.</p>
-          <div class="routine-today" aria-label="Today's offline progress"><span>TODAY'S PLAN</span><strong id="routine-ring-count">0 / 0</strong><div class="routine-today-track" aria-hidden="true"><i id="routine-ring"></i></div></div>
+          <p>Choose a few real-world things. Check them off when they’re done.</p>
+        </div>
+        <div class="routine-today" aria-label="Today's offline progress">
+          <span class="routine-label">Today’s plan</span>
+          <strong id="routine-ring-count" role="status">Loading…</strong>
+          <div class="routine-today-track" aria-hidden="true"><i id="routine-ring"></i></div>
           <p class="routine-foot" id="routine-foot"></p>
         </div>
+      </div>
 
-        <div class="routine-main">
-          <div class="routine-board-head"><div><span class="routine-board-kicker">YOUR SPACE</span><h3>Offline activities</h3><p>Move a task as you go. Done is your own report for today.</p></div><span class="routine-board-count" id="routine-board-count" aria-live="polite">0 items</span></div>
+      <div class="routine-tools">
+        <div>
           <form class="routine-add" id="routine-form" autocomplete="off">
-            <label class="visually-hidden" for="routine-input">Add something to your routine</label>
+            <label class="visually-hidden" for="routine-input">Add an offline activity</label>
             <span class="routine-add-icon" aria-hidden="true"><svg><use href="#i-plus"/></svg></span>
             <input id="routine-input" type="text" maxlength="60" placeholder="Add an offline activity…">
-            <button type="submit" id="routine-add-custom">Add</button>
+            <button type="submit" class="ds-cycle-button" id="routine-add-custom">Add</button>
           </form>
-          <details class="routine-suggestions"><summary>Need an idea? Try one of these</summary><div class="routine-ideas" id="routine-ideas" aria-label="Suggestions"></div></details>
-          <p class="routine-list-label">THIS WEEK</p>
+          <details class="routine-suggestions"><summary>Need an idea?</summary><div class="routine-ideas" id="routine-ideas" aria-label="Suggestions"></div></details>
+        </div>
+        <div class="routine-week-summary">
+          <p class="routine-label">This week</p>
           <div class="routine-week" id="routine-week" aria-label="This week"></div>
-          <p class="routine-empty" id="routine-empty" hidden><svg><use href="#i-sprout"/></svg><span><strong>Your list starts here.</strong><br>Add one offline activity above, or open the ideas.</span></p>
-          <div class="routine-kanban" id="routine-board" aria-label="Offline activity board">
-            <section class="routine-lane is-todo" data-lane="todo" aria-labelledby="routine-todo-title"><header><span class="routine-lane-icon" aria-hidden="true">□</span><h4 id="routine-todo-title">To do</h4><span class="routine-lane-count" id="routine-todo-count">0</span></header><ul class="routine-list" id="routine-list"></ul><p class="routine-lane-empty" id="routine-todo-empty">Add an activity above to begin.</p></section>
-            <section class="routine-lane is-doing" data-lane="doing" aria-labelledby="routine-doing-title"><header><span class="routine-lane-icon" aria-hidden="true">▷</span><h4 id="routine-doing-title">Doing</h4><span class="routine-lane-count" id="routine-doing-count">0</span></header><ul class="routine-list" id="routine-doing-list"></ul><p class="routine-lane-empty" id="routine-doing-empty">Drag an activity here when you start.</p></section>
-            <section class="routine-lane is-done" data-lane="done" aria-labelledby="routine-done-title"><header><span class="routine-lane-icon" aria-hidden="true">✓</span><h4 id="routine-done-title">Done</h4><span class="routine-lane-count" id="routine-done-count">0</span></header><ul class="routine-list" id="routine-done-list"></ul><p class="routine-lane-empty" id="routine-done-empty">Finished activities appear here.</p></section>
-          </div>
-          <p class="routine-board-help">Drag by the handle, use its arrow keys, or choose a column from Move. “Doing” stays on this board; “Done” records your self-report for today.</p>
-          <div class="routine-undo" id="routine-undo" role="status" aria-live="polite" hidden><span id="routine-undo-text"></span><button type="button" id="routine-undo-button">Undo</button></div>
         </div>
-      </section>
+      </div>
 
-      <section class="block practice-block" id="training-types" aria-labelledby="practice-title">
-        <div class="block-head">
-          <div><p class="kicker">Browse practices</p><h2 id="practice-title">Four ways to train attention</h2><p>Short, original exercises. Each is saved with its own evidence when you finish.</p></div>
-          <a class="quick-start" href="#for-you">See what fits today</a>
-        </div>
+      <p class="ds-cycle-empty routine-empty" id="routine-empty" role="alert" hidden>Your routine couldn’t be loaded. Refresh to try again.</p>
+      <div class="routine-kanban" id="routine-board" aria-label="Offline activity board">
+        <section class="routine-lane is-todo" data-lane="todo" aria-labelledby="routine-todo-title">
+          <header><span class="routine-lane-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/></svg></span><h3 id="routine-todo-title">To do</h3><span class="routine-lane-count" id="routine-todo-count">0</span></header>
+          <ul class="routine-list" id="routine-list"></ul><p class="routine-lane-empty" id="routine-todo-empty">Add an activity to begin.</p>
+        </section>
+        <section class="routine-lane is-doing" data-lane="doing" aria-labelledby="routine-doing-title">
+          <header><span class="routine-lane-icon" aria-hidden="true"><svg><use href="#i-play"/></svg></span><h3 id="routine-doing-title">Doing</h3><span class="routine-lane-count" id="routine-doing-count">0</span></header>
+          <ul class="routine-list" id="routine-doing-list"></ul><p class="routine-lane-empty" id="routine-doing-empty">Move an activity here when you start.</p>
+        </section>
+        <section class="routine-lane is-done" data-lane="done" aria-labelledby="routine-done-title">
+          <header><span class="routine-lane-icon" aria-hidden="true"><svg><use href="#i-check"/></svg></span><h3 id="routine-done-title">Done</h3><span class="routine-lane-count" id="routine-done-count">0</span></header>
+          <ul class="routine-list" id="routine-done-list"></ul><p class="routine-lane-empty" id="routine-done-empty">Finished activities appear here.</p>
+        </section>
+      </div>
+      <p class="routine-board-help">Drag by the handle, use its arrow keys, or choose a column from Move. Done records your self-report for today.</p>
+      <div class="routine-undo" id="routine-undo" role="status" hidden><span id="routine-undo-text"></span><button type="button" id="routine-undo-button">Undo</button></div>
+    </section>
+
+    <section class="ds-cycle-panel practice-block" id="training-types" role="tabpanel" aria-labelledby="tab-browse" tabindex="0" hidden>
+      <div class="ds-cycle-heading">
+        <h2 id="practice-title">Browse practices</h2>
+        <p>Choose a short exercise to work on a specific attention skill.</p>
+      </div>
         <div class="practice-grid">
           <article class="practice-card tone-amber" data-card="depth">
-            <div class="practice-art" aria-hidden="true"><svg class="practice-plate plate-reading" viewBox="0 0 340 160"><rect class="plate-shadow" x="107" y="27" width="128" height="112" rx="5" transform="rotate(-8 171 83)"/><g class="plate-page"><rect x="112" y="20" width="124" height="117" rx="5"/><path d="M140 48h63M140 61h46M140 88h63M140 97h63M140 106h52M140 115h37"/><path class="plate-margin" d="M128 32v93"/><path class="plate-mark" d="M205 20v39l9-6 9 6V20"/></g></svg></div>
+            <div class="practice-art"><span class="overview-icon" aria-hidden="true"><svg><use href="#i-book"/></svg></span></div>
             <div class="practice-body">
               <span class="practice-meta"><svg><use href="#i-clock"/></svg>3–5 min · Reading + questions</span>
               <h3>Depth Practice</h3>
               <p>Read a passage without switching away, then answer a few questions about it.</p>
             </div>
-            <div class="practice-actions"><button type="button" class="practice-start" data-session="depth">Start <svg><use href="#i-arrow"/></svg></button><button type="button" class="practice-save" data-save="depth" aria-pressed="false" aria-label="Save Depth Practice"><svg><use href="#i-bookmark"/></svg></button></div>
+            <div class="practice-actions"><button type="button" class="practice-start ds-cycle-button" data-session="depth">Start <svg><use href="#i-arrow"/></svg></button><button type="button" class="practice-save" data-save="depth" aria-pressed="false" aria-label="Save Depth Practice"><svg><use href="#i-bookmark"/></svg></button></div>
           </article>
           <article class="practice-card tone-sky" data-card="listening">
-            <div class="practice-art" aria-hidden="true"><svg class="practice-plate plate-listening" viewBox="0 0 340 160"><path class="plate-baseline" d="M36 80h268"/><g class="plate-wave"><path d="M62 73v14m15-21v28m15-42v56m15-45v34m15-53v72m15-67v62m15-77v92m15-59v26m15-67v108m15-81v54m15-45v36m15-62v88m15-72v56m15-47v38m15-29v20m15-16v12"/></g><path class="plate-cue" d="M186 27v106"/><circle cx="186" cy="134" r="3"/></svg></div>
+            <div class="practice-art"><span class="overview-icon" aria-hidden="true"><svg><use href="#i-headphones"/></svg></span></div>
             <div class="practice-body">
               <span class="practice-meta"><svg><use href="#i-clock"/></svg>3–5 min · Playback + recall</span>
               <h3>Listening &amp; Recall</h3>
               <p>Listen to a short original recording, then answer questions from memory.</p>
             </div>
-            <div class="practice-actions"><button type="button" class="practice-start" data-session="listening">Start <svg><use href="#i-arrow"/></svg></button><button type="button" class="practice-save" data-save="listening" aria-pressed="false" aria-label="Save Listening and Recall"><svg><use href="#i-bookmark"/></svg></button></div>
+            <div class="practice-actions"><button type="button" class="practice-start ds-cycle-button" data-session="listening">Start <svg><use href="#i-arrow"/></svg></button><button type="button" class="practice-save" data-save="listening" aria-pressed="false" aria-label="Save Listening and Recall"><svg><use href="#i-bookmark"/></svg></button></div>
           </article>
           <article class="practice-card tone-fern" data-card="visual">
-            <div class="practice-art" aria-hidden="true"><svg class="practice-plate plate-visual" viewBox="0 0 420 182"><g class="plate-grid"><path d="M76 32h268M76 91h268M76 150h268M78 30v122m66-122v122m66-122v122m66-122v122m66-122v122"/></g><circle class="plate-form plate-disc" cx="111" cy="62" r="19"/><path class="plate-form plate-triangle" d="m211 44 21 37h-42z"/><rect class="plate-form plate-square" x="255" y="100" width="42" height="42" rx="4"/><path class="plate-form plate-diamond" d="m310 38 24 24-24 24-24-24z"/><circle class="plate-form plate-ring" cx="177" cy="120" r="17"/></svg></div>
+            <div class="practice-art"><span class="overview-icon" aria-hidden="true"><svg><use href="#i-eye"/></svg></span></div>
             <div class="practice-body">
               <span class="practice-meta">3–5 min · Visual analysis</span>
               <h3>Visual Observation &amp; Analysis</h3>
               <p>Study a composition, spot what changed, and reason through patterns and spatial clues.</p>
             </div>
-            <div class="practice-actions"><button type="button" class="practice-start" data-session="visual">Explore scenes <svg><use href="#i-arrow"/></svg></button><button type="button" class="practice-save" data-save="visual" aria-pressed="false" aria-label="Save Visual Observation and Analysis"><svg><use href="#i-bookmark"/></svg></button></div>
+            <div class="practice-actions"><button type="button" class="practice-start ds-cycle-button" data-session="visual">Explore scenes <svg><use href="#i-arrow"/></svg></button><button type="button" class="practice-save" data-save="visual" aria-pressed="false" aria-label="Save Visual Observation and Analysis"><svg><use href="#i-bookmark"/></svg></button></div>
           </article>
           <article class="practice-card tone-linen" data-card="judgment">
-            <div class="practice-art" aria-hidden="true"><svg class="practice-plate plate-evidence" viewBox="0 0 420 182"><path class="plate-links" d="M148 60h55q12 0 12 12v9m0 26v17q0 10 12 10h56m-68-40h73"/><g class="plate-source"><rect x="65" y="36" width="102" height="65" rx="6"/><path d="M81 55h52M81 65h66M81 82h35"/></g><g class="plate-source plate-source-two"><rect x="268" y="45" width="86" height="55" rx="6"/><path d="M281 62h40m-40 10h56m-56 13h28"/></g><g class="plate-source plate-source-three"><rect x="256" y="109" width="98" height="42" rx="6"/><path d="M270 125h50m-50 10h62"/></g><circle cx="215" cy="94" r="10"/><path class="plate-check" d="m211 94 3 3 5-6"/></svg></div>
+            <div class="practice-art"><span class="overview-icon" aria-hidden="true"><svg><use href="#i-evidence"/></svg></span></div>
             <div class="practice-body">
               <span class="practice-meta">3–5 min · Evidence evaluation</span>
               <h3>Reasoning &amp; Digital Judgment</h3>
               <p>Open the sources behind a claim and decide what the evidence actually supports.</p>
             </div>
-            <div class="practice-actions"><button type="button" class="practice-start" data-session="judgment">Open cases <svg><use href="#i-arrow"/></svg></button><button type="button" class="practice-save" data-save="judgment" aria-pressed="false" aria-label="Save Reasoning and Digital Judgment"><svg><use href="#i-bookmark"/></svg></button></div>
+            <div class="practice-actions"><button type="button" class="practice-start ds-cycle-button" data-session="judgment">Open cases <svg><use href="#i-arrow"/></svg></button><button type="button" class="practice-save" data-save="judgment" aria-pressed="false" aria-label="Save Reasoning and Digital Judgment"><svg><use href="#i-bookmark"/></svg></button></div>
           </article>
         </div>
-        <p class="saved-line" id="saved-line" hidden></p>
-      </section>
-
-      <!-- -------------------------------------------------------------- shield -->
-      <a class="shield-band" id="digital-shield" href="../shield/shield.html" aria-labelledby="shield-title">
-        <span class="shield-band-art" aria-hidden="true">
-          <span class="float-app a1"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="m10.5 9 4 3-4 3Z"/></svg></span>
-          <span class="float-app a2"><svg viewBox="0 0 24 24"><path d="M12 20 4.6 12.6a4.4 4.4 0 0 1 6.2-6.2L12 7.6l1.2-1.2a4.4 4.4 0 0 1 6.2 6.2Z"/></svg></span>
-          <span class="float-app a3"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5Z"/></svg></span>
-          <span class="shield-band-shield"><svg><use href="#i-shield"/></svg></span>
-        </span>
-        <span class="shield-band-copy"><small>Digital Shield</small><strong id="shield-title">Keep the feeds out of your practice time</strong><span><span id="practice-shield-status">Optional extension support · checking connection.</span> Whole-site protection is started separately in Shield.</span></span>
-        <span class="shield-band-go">Open Shield <svg><use href="#i-arrow"/></svg></span>
+      <p class="saved-line" id="saved-line" hidden></p>
+      <a class="up-next" id="up-next" href="#training-types" hidden>
+        <span class="overview-icon up-next-icon" aria-hidden="true"><svg><use href="#i-book"/></svg></span>
+        <span class="up-next-copy"><small id="up-next-kicker">Up next on your Roadmap</small><strong id="up-next-title"></strong><span id="up-next-note"></span></span>
+        <span class="up-next-go" aria-hidden="true"><svg><use href="#i-arrow"/></svg></span>
       </a>
+      <div class="foryou-levels">
+        <div class="foryou-levels-head"><h3>Your levels</h3><button type="button" class="ds-help" aria-expanded="false" aria-label="About practice levels" data-help="Each practice type has its own level, 1 to 3. To move up, complete 3 different examples at your current level on 3 separate days. You always choose: try the next level, stay, or step down — with no penalty. Optional practice is limited to two starts a day; scheduled Recovery work is always available."><span aria-hidden="true">?</span></button></div>
+        <div id="practice-levels"></div>
+        <p id="practice-level-error" role="alert" hidden></p>
+      </div>
+      <a class="shield-band" id="digital-shield" href="/member/shield">
+        <span class="overview-icon" aria-hidden="true"><svg><use href="#i-shield"/></svg></span>
+        <span><strong>Digital Shield</strong><small id="practice-shield-status">Optional extension support · checking connection.</small></span>
+        <svg aria-hidden="true"><use href="#i-arrow"/></svg>
+      </a>
+    </section>
 
-      <!-- ------------------------------------------------------------ insights -->
-      <section class="block history-block" id="history" aria-labelledby="history-title"><div class="block-head"><div><p class="kicker">History</p><h2 id="history-title">Practice history <button type="button" class="ds-help" aria-expanded="false" aria-label="About practice history" data-help="Every attempt keeps its original content, responses and evidence label — including invalid and interrupted ones. Personal practice and Coach reviews keep separate evidence and authority."><span aria-hidden="true">?</span></button></h2></div></div><div id="practice-history"></div></section>
-      <a class="insights-link" href="../recovery-plan/recovery-plan.html#history"><svg><use href="#i-chart"/></svg> Your logged practices day by day: Roadmap history <svg><use href="#i-arrow"/></svg></a>
-    </div>
+    <section class="ds-cycle-panel assigned-block" id="assigned" role="tabpanel" aria-labelledby="tab-assigned" tabindex="0" hidden>
+      <div class="ds-cycle-heading">
+        <h2>From your Coach <button type="button" class="ds-help" aria-expanded="false" aria-label="About assigned tasks" data-help="Assignments from your Initiative group. Submit a response and check your Coach’s feedback here."><span aria-hidden="true">?</span></button></h2>
+        <p class="as-summary" id="assigned-count" aria-live="polite"></p>
+      </div>
+      <div class="as-list" id="assigned-list"><p role="status">Loading assignments…</p></div>
+    </section>
+
+    <section class="ds-cycle-panel history-block" id="history" role="tabpanel" aria-labelledby="tab-history" tabindex="0" hidden>
+      <div class="ds-cycle-heading">
+        <h2>Practice history <button type="button" class="ds-help" aria-expanded="false" aria-label="About practice history" data-help="Every attempt keeps its original content, responses and evidence label, including invalid and interrupted ones."><span aria-hidden="true">?</span></button></h2>
+      </div>
+      <div id="practice-history"><p role="status">Loading practice history…</p></div>
+      <a class="insights-link ds-link" href="/member/recovery-plan#history">View Roadmap history <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    </section>
   </main>
   <div data-site-footer></div>
 

@@ -26,7 +26,7 @@ export async function load(selected,id) {
 export function render(data,picker,selected,individualEnabled) {
   const initiative = selected?.initiativeId;
   const header = head({eyebrow:selected?.title || 'INITIATIVE SESSIONS',title:'Session schedule',meta:picker});
-  if (!selected) return header+emptyState('No sessions available','Your Initiative schedule appears after admission.');
+  if (!selected) return header+emptyState('No sessions available','Your Initiative schedule appears after admission.','','schedule');
   const detail = data.detail;
   if (detail) {
     const {session,registration} = detail;
@@ -58,13 +58,13 @@ export function render(data,picker,selected,individualEnabled) {
     search:row.title,cells:[u.link(row.title,path(initiative,row.id),'iw-row-link'),esc(sessionWhen(row))+
       (row.venue && active.get(row.id)?.mode !== 'Online' ? '<small>'+esc(row.venue)+'</small>' : ''),
       esc(sessionMode(row.mode)),pill(active.get(row.id)?.status || row.registrationState)]
-  }))) : '<p class="iw-muted">No sessions available in your current schedule.</p>')+
+  }))) : emptyState('No sessions scheduled','Sessions will appear here when your Institution publishes them.','','schedule'))+
     card('Registration history',data.registrations.length ? u.table(['Session','Mode','Status'],data.registrations.map(({session,registration})=>({
       cells:[u.link(session.title,path(initiative,session.id),'iw-row-link'),esc(sessionMode(registration.mode)),pill(registration.status)]
     }))) : '<p class="iw-muted">You haven’t registered for a session yet.</p>')+
     (data.activities?.length ? card('Linked Outdoor Activities',`<ul class="iw-mini-list">${data.activities.map(activity=>
       `<li><strong>${esc(activity.title)}</strong>${individualEnabled ?
-        `<a class="text-link" href="/src/pages/member/explore/explore.html#experience=${encodeURIComponent(activity.id)}">View activity</a>` : ''}</li>`).join('')}</ul>
+        `<a class="text-link" href="/member/explore#experience=${encodeURIComponent(activity.id)}">View activity</a>` : ''}</li>`).join('')}</ul>
       ${individualEnabled ? '' : u.link('Individual access for activity bookings','student/account?initiative='+encodeURIComponent(initiative),'button quiet')}`) : '');
 }
 

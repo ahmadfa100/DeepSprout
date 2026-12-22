@@ -82,7 +82,7 @@ export function renderAttendanceCenter(ctx) {
     : [['sessions', 'Sessions', o.base, items.length], ['excuses', 'Excuses', 'supervisor/excuses', waiting]];
   const nav = `<nav class="ac-seg iw-reveal" aria-label="Attendance sections">${sections.map(([key, label, path, n]) => `<a href="${u.href(path)}" ${key === view ? 'aria-current="page"' : ''}>${esc(label)}${n ? `<span>${n}</span>` : ''}</a>`).join('')}</nav>`;
   if (view !== 'sessions') return head + nav + `<div class="ac-embed">${renderExcuses(ctx, {role:'rep', initiatives:repInitiatives(s, p.id), embed:view})}</div>`;
-  if (!items.length) return head + nav + emptyState(rep ? 'No sessions take attendance yet.' : 'No sessions assigned to you yet.', rep ? 'Published sessions of your initiatives and Outdoor Activities appear here.' : 'Sessions appear here when an Institution Representative assigns you to them.');
+  if (!items.length) return head + nav + emptyState(rep ? 'No sessions take attendance yet.' : 'No sessions assigned to you yet.', rep ? 'Published sessions of your initiatives and Outdoor Activities appear here.' : 'Sessions appear here when an Institution Representative assigns you to them.', '', 'schedule');
 
   const filter = ['attention', 'completed'].includes(r.query.get('filter')) ? r.query.get('filter') : 'all';
   const attention = items.filter(x => x.needsAttention), completed = items.filter(x => x.completed);

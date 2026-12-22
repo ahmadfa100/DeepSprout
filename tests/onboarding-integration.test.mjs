@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
-import { mkdtemp, readFile, readdir, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
@@ -23,9 +23,9 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const web = join(root, 'src', 'DeepSprout.Web');
 const database = 'DeepSproutOnboardingTest_' + randomUUID().replaceAll('-', '');
 const connection = `Server=localhost;Database=${database};Integrated Security=True;Encrypt=True;TrustServerCertificate=True`;
-const register = '/src/pages/auth/register/register.html';
-const login = '/src/pages/auth/login/login.html';
-const onboarding = '/src/pages/member/onboarding/onboarding.html';
+const register = '/register';
+const login = '/login';
+const onboarding = '/member/onboarding';
 const setup = '/api/onboarding';
 const recovery = '/api/recovery-plan';
 const password = 'Onboarding-test-123!';
@@ -205,11 +205,11 @@ function writePlan(account, state, preferences, identity = {}) {
   });
 }
 
-async function activateFor(account, activityTypes) {
+async function activateFor(account, activityTypes, practiceDays = [0,2,4]) {
   await finishSetup(account);
   const preview = await saved(await account.request(recovery));
   const edited = await saved(await writePlan(account, preview, {...preview.plan.preferences,
-    activityTypes, practiceDays:[0,2,4], routine:{title:'Walk outside',minutes:5,days:[0,2]}}));
+    activityTypes, practiceDays, routine:{title:'Walk outside',minutes:5,days:[0,2]}}));
   return saved(await writePlan(account, {...edited,requestToken:preview.requestToken}));
 }
 
@@ -782,6 +782,8 @@ test('Partner registration verifies one Identity through a real SMTP exchange wi
 });
 
 test('Staff invitation email activates new Coach and Supervisor accounts in mobile browsers', async () => {
+  // The SMTP fixture listens on loopback. Reserved showcase addresses are refused before SMTP.
+  const mailDomain = 'deepsprout.internal';
   const f = await workFixture('staff-mail-activation');
   const messages = [];
   const sockets = new Set();
@@ -826,7 +828,7 @@ test('Staff invitation email activates new Coach and Supervisor accounts in mobi
     const invitationBrowser = await chromium.launch({headless:true});
     try {
       for (const [role,name] of invitedUsers) {
-        const recipient = name+'@example.test';
+        const recipient = name+'@'+mailDomain;
         const invite = await saved(await inviteStaff(f.rep,f.repToken,f.initiative,role,recipient));
         assert.equal(invite.emailDelivery,'Queued');
         const mailbox = () => messages.find(mail=>mail.recipient.toLowerCase().includes(recipient));
@@ -896,8 +898,8 @@ test('Staff invitation email activates new Coach and Supervisor accounts in mobi
       }
       const legacy = session(base);
       const legacyName = 'mail-legacy-unconfirmed';
-      const legacyEmail = legacyName+'@example.test';
-      await legacy.signIn(legacyName);
+      const legacyEmail = legacyName+'@'+mailDomain;
+      await legacy.signIn(legacyName, true, { Email: legacyEmail });
       const originalPerson = await sql(`SELECT PersonId FROM dbo.AspNetUsers WHERE NormalizedEmail=UPPER('${legacyEmail}')`);
       await sql(`UPDATE iam.Person SET IndividualEnabledAtUtc=NULL WHERE Id=${originalPerson}`);
       const legacyInvite = await saved(await inviteStaff(f.rep,f.repToken,f.initiative,'Coach',legacyEmail));
@@ -934,7 +936,7 @@ test('Staff invitation email activates new Coach and Supervisor accounts in mobi
         await page.goto(base+oldLink.path);
         await page.getByRole('alert').getByText(/expired or is unavailable/).waitFor();
         await page.goto(base+currentLink.path);
-        const studentEmail = 'mail-limited-student@example.test';
+        const studentEmail = 'mail-limited-student@'+mailDomain;
         await page.getByLabel('Email for your verification code').fill(studentEmail);
         await page.getByRole('button',{name:'Send verification code'}).click();
         await page.getByRole('status').getByText(/check your email/i).waitFor();
@@ -952,7 +954,7 @@ test('Staff invitation email activates new Coach and Supervisor accounts in mobi
         await page.getByRole('button',{name:'Submit application'}).click();
         await page.waitForURL(/#\/student\/dashboard/);
         const student = session(base);
-        assert.equal(await student.signIn('mail-limited-student',false),'/workspaces.html?partner=live#/student/dashboard');
+        assert.equal(await student.signIn('mail-limited-student',false,{ Email: studentEmail }),'/workspaces?partner=live#/student/dashboard');
         const pending = await saved(await student.request(studentView(f.initiative)));
         assert.equal(pending.selected.status,'Pending');
         assert.equal(pending.individualEnabled,false);
@@ -1068,7 +1070,7 @@ test('Institution and Admin workspace screens save and reload live SQL applicati
     assert.equal(await guest.locator('canvas, .world-network, .auth-network, footer.auth-footer').count(),0);
     await capture(guest,'partner-account-mobile');
     await confirmInstitutionFixture('institution-browser');
-    await page.goto(origin+'/workspaces.html?partner=live#/auth/application/organization');
+    await page.goto(origin+'/workspaces?partner=live#/auth/application/organization');
     const form=page.locator('[data-form=live-institution]');
     const {fields}=institutionClaim('Browser Learning School','S-300');
     for (const [name,value] of Object.entries(fields)) {
@@ -1092,7 +1094,7 @@ test('Institution and Admin workspace screens save and reload live SQL applicati
     await capture(page,'application-pending-mobile');
     await page.reload();
     await page.getByRole('heading',{name:'Browser Learning School'}).waitFor();
-    await review.goto(origin+'/workspaces.html?community=live#/admin/organizations');
+    await review.goto(origin+'/workspaces?community=live#/admin/organizations');
     const queueLink=review.getByRole('link',{name:'Browser Learning School'});
     await queueLink.waitFor();
     await capture(review,'admin-institution-queue-desktop');
@@ -1158,7 +1160,7 @@ test('Institution and Admin workspace screens save and reload live SQL applicati
     await page.evaluate(()=>localStorage.setItem('deepsprout-ecosystem-demo-v1',JSON.stringify({
       session:{personId:'fake-admin'},people:[{id:'fake-admin',workspaces:['admin']}]
     })));
-    assert.equal((await page.request.get(origin+'/workspaces.html?community=live&demo=1#/admin/organizations')).status(),403);
+    assert.equal((await page.request.get(origin+'/workspaces?community=live&demo=1#/admin/organizations')).status(),403);
     assert.equal((await page.request.get(origin+institutionApi+'/verification?demo=1')).status(),403);
   } finally { await browser.close(); }
 });
@@ -1166,7 +1168,7 @@ test('Institution and Admin workspace screens save and reload live SQL applicati
 const initiativesApi = '/api/initiatives';
 const ownerApi = initiativesApi+'/owned';
 const exploreApi = initiativesApi+'/explore';
-const explorePage = '/src/pages/member/explore/explore.html';
+const explorePage = '/member/explore';
 const outdoorApi = '/api/outdoor-activities';
 
 async function seedInitiativeOwners(prefix) {
@@ -1452,7 +1454,7 @@ test('Outdoor attendance and Camp completion persist in Institution, Supervisor 
   }
   try {
     const rep = await tab('rep',1200), supervisor = await tab('supervisor',1100), member = await tab('member',390);
-    const workspace = origin+'/workspaces.html?partner=live#/';
+    const workspace = origin+'/workspaces?partner=live#/';
     await rep.goto(workspace+'organization/activities/'+id+'?tab=staff&institution='+f.north);
     await rep.getByRole('button',{name:'Invite Activity Supervisor'}).click();
     const inviteDialog = rep.getByRole('dialog');
@@ -1716,7 +1718,7 @@ test('Outdoor Activities reuse the seven-stage builder and sync live booking and
     const rep = await page('rep',1240), reader = await page('reader',390), waiter = await page('waiter',1100);
     const title = 'Browser Outdoor Trail';
     const institution = 'institution='+f.north;
-    const workspace = origin+'/workspaces.html?partner=live#/';
+    const workspace = origin+'/workspaces?partner=live#/';
     await rep.goto(workspace+'organization/activities?'+institution);
     await rep.getByRole('link',{name:'Create Outdoor Activity',exact:true}).first().click();
     const form = rep.locator('[data-form=builder]');
@@ -1899,7 +1901,7 @@ test('Initiative builder resumes in SQL and separate regular Explore browser sho
     await registerBrowser(member,'Initiative Browser Member','initiative-browser-member@example.test');
     const {north}=await seedInitiativeOwners('initiative-browser');
     const scope='institution='+north;
-    const workspace='/workspaces.html?partner=live#/';
+    const workspace='/workspaces?partner=live#/';
     const owner=await rep.newPage(), discover=await member.newPage();
     owner.setDefaultTimeout(12000);
     discover.setDefaultTimeout(12000);
@@ -2189,7 +2191,7 @@ test('Regular Explore and Institution Applications agree after refresh and separ
     }
     await member.goto(origin+explorePage+'#initiative='+id);
     const sheet = member.getByRole('dialog');
-    await sheet.getByRole('button',{name:'Apply to join'}).click();
+    await sheet.getByRole('button',{name:'Apply to initiative'}).click();
     await sheet.getByLabel('Your age').fill('16');
     await sheet.getByLabel('Why would you like to join? (optional)').fill('Joining from the regular Explore form.');
     await sheet.getByLabel('I meet the published eligibility requirements.',{exact:false}).check();
@@ -2205,7 +2207,7 @@ test('Regular Explore and Institution Applications agree after refresh and separ
     await application.getByText('Pending review',{exact:true}).waitFor();
     const appId = await application.getAttribute('data-admission');
 
-    await owner.goto(origin+'/workspaces.html?partner=live#/organization/dashboard?institution='+north);
+    await owner.goto(origin+'/workspaces?partner=live#/organization/dashboard?institution='+north);
     await owner.getByRole('link',{name:'Applications',exact:true}).first().click();
     const row = owner.getByRole('row').filter({hasText:'Admission Browser Individual'});
     await row.getByRole('button',{name:'Details'}).click();
@@ -2406,7 +2408,7 @@ test('Institution Team and invited Coach and Supervisor workspaces use the same 
   const {north} = await seedInitiativeOwners(prefix);
   const initiative = await admissionDraft(rep,await communityToken(rep),north,'Shared staff workspace');
   const browser = await chromium.launch({headless:true});
-  const live = '/workspaces.html?partner=live#/';
+  const live = '/workspaces?partner=live#/';
   try {
     const contexts = await Promise.all([rep,coach,supervisor].map(async account=>{
       const context = await browser.newContext({reducedMotion:'reduce'});
@@ -2603,14 +2605,14 @@ test('A limited admitted Student upgrades the existing Person and resumes ordina
   await sql(`DELETE FROM personal.IndividualProfile WHERE PersonId=${person};
     UPDATE iam.Person SET IndividualEnabledAtUtc=NULL WHERE Id=${person};`);
   const fresh = session();
-  assert.equal(await fresh.signIn(prefix+'-student',false),'/workspaces.html?partner=live#/student/dashboard');
+  assert.equal(await fresh.signIn(prefix+'-student',false),'/workspaces?partner=live#/student/dashboard');
   const before = await saved(await fresh.request(studentView(initiative)));
   assert.equal(before.individualEnabled,false);
   assert.equal(before.group.id,group);
   assert.equal((await fresh.request('/api/onboarding')).status,403);
   assert.equal((await fresh.request('/api/community/posts')).status,403);
-  const dashboard = await fresh.request('/src/pages/member/dashboard/dashboard.html');
-  assert.equal(dashboard.headers.get('location'),'/workspaces.html?partner=live#/student/dashboard');
+  const dashboard = await fresh.request('/member/dashboard');
+  assert.equal(dashboard.headers.get('location'),'/workspaces?partner=live#/student/dashboard');
   const url = studentApi+'/'+initiative+'/upgrade';
   assert.equal((await command(student,token,url,{acceptTerms:false})).status,400);
   assert.equal((await command(stranger,strangerToken,url,{acceptTerms:true})).status,404);
@@ -2653,7 +2655,7 @@ test('Institution Groups, Coach roster and Student My Group stay in sync across 
     const owner = await browserPage(rep,{width:1200,height:850});
     const learner = await browserPage(student,{width:390,height:844});
     const teacher = await browserPage(coach,{width:1200,height:850});
-    const live = origin+'/workspaces.html?partner=live#/';
+    const live = origin+'/workspaces?partner=live#/';
     await owner.goto(live+'organization/team?institution='+north+'&initiative='+initiative);
     await owner.getByRole('link',{name:'Groups & allocation'}).click();
     await owner.getByRole('button',{name:'Create group',exact:true}).click();
@@ -2880,7 +2882,7 @@ test('Initiative assignments use the same submission and physical receipt in Stu
   await saved(await groupPut(f.coach,f.coachToken,coachWork(f.initiative)+'/'+id,draftWork(f.groupId,{
     title,studentApplicationIds:[f.admission.id],submission:{methods:['Written','Physical'],deliveryInstructions:'Bring the model.',
       deliveryLocation:'Science room',deliveryRecipient:'Your assigned Coach'}})));
-  const workspace='/workspaces.html?partner=live#/';
+  const workspace='/workspaces?partner=live#/';
   const browser=await chromium.launch({headless:true});
   try {
     const page = async (actor,width) => {
@@ -2904,7 +2906,7 @@ test('Initiative assignments use the same submission and physical receipt in Stu
     await coach.getByRole('button',{name:'Approve',exact:true}).click();
     await coach.getByRole('dialog').getByRole('button',{name:'Save review'}).click();
     await coach.getByRole('button',{name:'Approve',exact:true}).waitFor({state:'hidden'});
-    await individual.goto(origin+'/src/pages/member/training/training.html#assigned');
+    await individual.goto(origin+'/member/activities#assigned');
     const assigned=individual.locator('[data-task="'+id+'"]');
     await assigned.getByText(title,{exact:true}).waitFor();
     if (!await assigned.evaluate(item=>item.open)) await assigned.locator('summary').click();
@@ -2964,7 +2966,7 @@ test('Coach Assignments and Reviews, Student Tasks and Individual Assigned share
   const f = await workFixture('work-browser');
   await finishSetup(f.student);
   const browser = await chromium.launch({headless:true});
-  const workspace = origin+'/workspaces.html?partner=live#/';
+  const workspace = origin+'/workspaces?partner=live#/';
   const scope = '?initiative='+f.initiative;
   try {
     async function pageFor(account,viewport) {
@@ -2982,7 +2984,7 @@ test('Coach Assignments and Reviews, Student Tasks and Individual Assigned share
     await coach.goto(workspace+'mentor/assignments'+scope);
     await coach.getByRole('button',{name:'Create assignment'}).click();
     const taskDialog = coach.getByRole('dialog');
-    await taskDialog.getByLabel('Title',{exact:false}).fill('Browser assignment');
+    await taskDialog.locator('input[name="title"]').fill('Browser assignment');
     await taskDialog.getByLabel('Instructions and references').fill('Explain the evidence from the selected passage.');
     await taskDialog.getByLabel('Due date and time').fill(new Date(Date.now()+2*86400000).toISOString().slice(0,16));
     await taskDialog.getByLabel(f.names[4],{exact:true}).check();
@@ -2994,7 +2996,7 @@ test('Coach Assignments and Reviews, Student Tasks and Individual Assigned share
     const id = await studentTask.getAttribute('data-task');
     await studentTask.getByRole('button',{name:'Start work'}).click();
     await studentTask.locator('.tk-brief').getByText('In progress',{exact:true}).waitFor();
-    await individual.goto(origin+'/src/pages/member/training/training.html#assigned');
+    await individual.goto(origin+'/member/activities#assigned');
     const individualTask = individual.locator('#assigned [data-task="'+id+'"]');
     await individualTask.locator('summary').click();
     await individualTask.locator('textarea[name=text]').fill('Submitted from the full Individual workspace.');
@@ -3059,7 +3061,7 @@ test('Identity handles duplicate registration, bad credentials, lockout and safe
     AcceptTerms:'true',PlatformRole:'Admin'};
   const created = await submitAccount(owner,register,fields);
   assert.equal(created.status,302);
-  assert.equal((await owner.request('/admin.html')).status,403);
+  assert.equal((await owner.request('/admin')).status,403);
   const duplicate = await submitAccount(session(),register,{...fields,Email:email.toUpperCase()});
   assert.match(await duplicate.text(),/already uses this email/);
   assert.equal(await sql("SELECT COUNT(*) FROM iam.Person WHERE NormalizedEmail='ACCOUNT-LIFECYCLE@EXAMPLE.TEST'"),'1');
@@ -3104,6 +3106,73 @@ test('Logout revokes copied sessions and JWT expiration denies a correctly signe
   assert.equal((await second.request(setup)).status,200);
 });
 
+test('Individual admin logout works with a stale push cookie and missing push table', async () => {
+  const admin = session(), second = session();
+  const name = 'push-signout-admin';
+  await session().signIn(name);
+  await sqlAdmin(name);
+  assert.equal(await admin.signIn(name,false,{ReturnUrl:onboarding}),onboarding);
+  assert.equal(await second.signIn(name,false),'/admin');
+  assert.equal((await admin.request(setup)).status,200);
+  const id = randomUUID();
+  const deviceCookie = 'DeepSprout.PushDevice=' + id.replaceAll('-','');
+  const token = await communityToken(admin);
+
+  // Hide only the push table in this test's disposable database, then restore it for other tests.
+  await sql("EXEC sp_rename N'ops.PushSubscription', N'PushSubscriptionSignOutFixture'");
+  try {
+    const response = await admin.request('/account/logout',{method:'POST',headers:{
+      Cookie:admin.cookieHeader()+'; '+deviceCookie, RequestVerificationToken:token
+    }});
+    assert.equal(response.status,302);
+    assert.equal(response.headers.get('location'),login);
+    const cookies = response.headers.getSetCookie();
+    assert.ok(cookies.some(cookie => cookie.startsWith('DeepSproutAuth=;')));
+    assert.ok(cookies.some(cookie => cookie.startsWith('DeepSprout.PushDevice=;')));
+    assert.equal((await admin.request(setup)).status,401);
+    assert.equal((await second.request(setup)).status,401,'Another session is invalidated by the security stamp');
+
+    await second.signIn(name,false);
+    const pushToken = await communityToken(second);
+    const push = '/api/azm/push';
+    assert.deepEqual(await saved(await second.request(push+'/key')),{configured:false,publicKey:null});
+    assert.deepEqual(await saved(await second.request(push+'/devices')),{configured:false,items:[]});
+    const input = {endpoint:'https://fcm.googleapis.com/fcm/send/sign-out-fixture'};
+    assert.equal((await command(second,pushToken,push+'/check',input)).status,503);
+    assert.equal((await command(second,pushToken,push+'/subscriptions',{
+      ...input, keys:{p256dh:Buffer.concat([Buffer.from([4]),Buffer.alloc(64)]).toString('base64url'),
+        auth:Buffer.alloc(16).toString('base64url')}
+    })).status,503);
+    assert.equal((await command(second,pushToken,push+'/unsubscribe',input)).status,503);
+    assert.equal((await command(second,pushToken,push+'/subscriptions/'+id,undefined,'DELETE')).status,503);
+    assert.equal((await command(second,pushToken,push+'/test')).status,503);
+  } finally {
+    await sql("EXEC sp_rename N'ops.PushSubscriptionSignOutFixture', N'PushSubscription'");
+  }
+});
+
+test('Logout revokes only the signed-out browser when push storage is available', async () => {
+  const owner = session();
+  const name = 'push-signout-owner';
+  await owner.signIn(name);
+  const browser = randomUUID(), other = randomUUID();
+  await sql(`INSERT ops.PushSubscription (PublicId,PersonId,Endpoint,P256dh,Auth,DeviceLabel,LastNotificationId)
+    SELECT devices.Id,person.Id,CONCAT('https://fcm.googleapis.com/fcm/send/',devices.Id),'fixture','fixture','Test Browser',9223372036854775807
+    FROM iam.Person person CROSS JOIN (VALUES ('${browser}'),('${other}')) devices(Id)
+    WHERE person.NormalizedEmail=UPPER('${name}@example.test')`);
+  const devices = await saved(await owner.request('/api/azm/push/devices'));
+  assert.deepEqual(devices.items.map(device => device.id).sort(),[browser,other].sort());
+  const token = await communityToken(owner);
+  const response = await owner.request('/account/logout',{method:'POST',headers:{
+    Cookie:owner.cookieHeader()+'; DeepSprout.PushDevice='+browser.replaceAll('-',''), RequestVerificationToken:token
+  }});
+  assert.equal(response.status,302);
+  assert.equal(response.headers.get('location'),login);
+  assert.ok(response.headers.getSetCookie().some(cookie => cookie.startsWith('DeepSprout.PushDevice=;')));
+  assert.equal(await sql(`SELECT RevokeReason FROM ops.PushSubscription WHERE PublicId='${browser}' AND RevokedAtUtc IS NOT NULL`),'SignedOut');
+  assert.equal(await sql(`SELECT COUNT(*) FROM ops.PushSubscription WHERE PublicId='${other}' AND RevokedAtUtc IS NULL`),'1');
+});
+
 test('Platform Admin entry, revocation and suspension use SQL authority and keep an audit', async () => {
   const guest = session(), admin = session(), member = session();
   await admin.signIn('lifecycle-admin');
@@ -3111,13 +3180,13 @@ test('Platform Admin entry, revocation and suspension use SQL authority and keep
   await member.signIn('lifecycle-target');
   const id = await sql("SELECT CONVERT(nvarchar(36),PublicId) FROM iam.Person WHERE NormalizedEmail='LIFECYCLE-TARGET@EXAMPLE.TEST'");
   const base = '/api/admin/accounts/'+id+'/';
-  assert.equal((await guest.request('/admin.html')).status,302);
+  assert.equal((await guest.request('/admin')).status,302);
   assert.equal((await guest.request(base+'suspend',{method:'POST'})).status,401);
-  assert.equal((await member.request('/admin.html')).status,403);
-  assert.equal((await member.request('/workspaces.html?community=live&admin=true')).status,403);
-  assert.equal((await admin.request('/admin.html')).headers.get('location'),'/workspaces.html?community=live#/admin/overview');
-  assert.equal((await admin.request('/workspaces.html?community=live')).status,200);
-  assert.equal(await session().signIn('lifecycle-admin',false),'/admin.html');
+  assert.equal((await member.request('/admin')).status,403);
+  assert.equal((await member.request('/workspaces?community=live&admin=true')).status,403);
+  assert.equal((await admin.request('/admin')).headers.get('location'),'/workspaces?community=live#/admin/overview');
+  assert.equal((await admin.request('/workspaces?community=live')).status,200);
+  assert.equal(await session().signIn('lifecycle-admin',false),'/admin');
   const token = await communityToken(admin);
   const act = (verb, reason='Testing account access.') => command(admin,token,base+verb,{reason});
   assert.equal((await command(member,await communityToken(member),base+'suspend',{reason:'Not allowed.'})).status,403);
@@ -3136,7 +3205,7 @@ test('Platform Admin entry, revocation and suspension use SQL authority and keep
   assert.equal((await member.request(setup)).status,200);
   assert.equal(await sql("SELECT COUNT(*) FROM ops.AuditEvent WHERE ResourceKind='iam.Person' AND ResourceId=(SELECT Id FROM iam.Person WHERE NormalizedEmail='LIFECYCLE-TARGET@EXAMPLE.TEST')"),'3');
   await sql("UPDATE iam.Person SET PlatformRole=NULL WHERE NormalizedEmail='LIFECYCLE-ADMIN@EXAMPLE.TEST'");
-  assert.equal((await admin.request('/workspaces.html?community=live')).status,403);
+  assert.equal((await admin.request('/workspaces?community=live')).status,403);
   assert.equal((await admin.request('/api/community/moderation')).status,403);
   assert.equal((await act('suspend')).status,403);
 });
@@ -3150,11 +3219,11 @@ test('Platform Admin governance reads SQL accounts and publications and preserve
   const read = async path => saved(await f.accounts.admin.request(adminApi+path));
   const write = (path,body) => f.send('admin',adminApi+path,body);
   assert.equal((await session().request(adminApi+'overview')).status,401);
-  assert.equal((await session().request('/admin.html?legacy=1')).status,302);
+  assert.equal((await session().request('/admin?legacy=1')).status,302);
   for (const account of ['member','rep','coach','supervisor']) {
     assert.equal((await f.accounts[account].request(adminApi+'overview')).status,403);
-    assert.equal((await f.accounts[account].request('/admin.html?demo=1&admin=true')).status,403);
-    assert.equal((await f.accounts[account].request('/admin.html?legacy=1')).status,403);
+    assert.equal((await f.accounts[account].request('/admin?demo=1&admin=true')).status,403);
+    assert.equal((await f.accounts[account].request('/admin?legacy=1')).status,403);
   }
   const initiative = await admissionDraft(f.accounts.rep,f.tokens.rep,f.north,'Governed Study Initiative');
   const application = await groupAdmission(f.accounts.rep,f.tokens.rep,f.accounts.member,f.tokens.member,initiative);
@@ -3411,7 +3480,7 @@ test('Member bell and authorized workspace inboxes share SQL notifications in se
   await admin.signIn(prefix+'-admin');
   await sqlAdmin(prefix+'-admin');
   const browser = await chromium.launch({headless:true});
-  const root = origin+'/workspaces.html?partner=live#/';
+  const root = origin+'/workspaces?partner=live#/';
   const nav = {waitUntil:'domcontentloaded'};
   const scope = '?initiative='+f.initiative;
   async function tab(account,width=1160) {
@@ -3461,7 +3530,7 @@ test('Member bell and authorized workspace inboxes share SQL notifications in se
     const rep = await tab(f.rep), platform = await tab(admin);
     await rep.goto(root+'organization/notifications?institution='+f.north,nav);
     await rep.getByText('No in-app updates yet.').waitFor();
-    await platform.goto(origin+'/workspaces.html?community=live#/admin/notifications',nav);
+    await platform.goto(origin+'/workspaces?community=live#/admin/notifications',nav);
     await platform.getByText('No in-app updates yet.').waitFor();
   } finally { await browser.close(); }
 });
@@ -3634,7 +3703,7 @@ test('Platform Admin Reports preserve scoped browser filters and download a secu
     SELECT CONVERT(int,SCOPE_IDENTITY())`));
   const institution = await sql(`SELECT LOWER(CONVERT(varchar(36),PublicId)) FROM org.Organization WHERE Id=${org}`);
   const browser = await chromium.launch({headless:true});
-  const workspace = origin+'/workspaces.html?community=live#/admin/';
+  const workspace = origin+'/workspaces?community=live#/admin/';
   const nav = {waitUntil:'domcontentloaded'};
   async function tab(account,width) {
     const context = await browser.newContext({viewport:{width,height:820},reducedMotion:'reduce'});
@@ -3680,14 +3749,14 @@ test('Platform Admin Reports preserve scoped browser filters and download a secu
     await mobile.route('**/api/admin/reports/accounts?*',route=>route.fulfill({status:503,body:'Unavailable'}));
     await mobile.goto(workspace+'reports/accounts',nav);
     await mobile.getByRole('alert').filter({hasText:/could not be loaded or saved/}).waitFor();
-    await page.goto(origin+'/admin.html?legacy=1#/reports',nav);
+    await page.goto(origin+'/admin?legacy=1#/reports',nav);
     await page.getByRole('heading',{name:'Reports',exact:true}).waitFor();
 
     const ordinary = session();
     await ordinary.signIn(name+'-ordinary');
     const denied = await tab(ordinary,1000);
     await denied.addInitScript(()=>localStorage.setItem('deepsprout-admin-demo-session','active'));
-    await denied.goto(origin+'/workspaces.html?demo=1&admin=true#/admin/reports',nav);
+    await denied.goto(origin+'/workspaces?demo=1&admin=true#/admin/reports',nav);
     await denied.getByRole('heading',{name:'Platform Admin access is required.'}).waitFor();
     assert.equal((await denied.request.get(origin+'/api/admin/reports/accounts')).status(),403);
   } finally { await browser.close(); }
@@ -3722,7 +3791,7 @@ test('Platform Admin content and practice catalog read V5 history and protect un
     for (const account of [member,rep,coach,supervisor,student])
       assert.equal((await account.request(endpoint)).status,403);
   }
-  assert.equal((await student.request('/admin.html?legacy=1')).status,403);
+  assert.equal((await student.request('/admin?legacy=1')).status,403);
   assert.equal((await admin.request(content+'?status=Archived')).status,400);
   assert.equal((await admin.request(catalog+'?page=0')).status,400);
   assert.equal((await admin.request(content+'/0')).status,404);
@@ -3765,7 +3834,7 @@ test('Platform Admin content and practice catalog read V5 history and protect un
   assert.deepEqual(await saved(await admin.request(detailPath)),history);
   assert.equal(await attemptSnapshot(),before);
   assert.deepEqual(await saved(await member.request('/api/personal-garden')),gardenBefore);
-  const landing = await (await session().request('/src/pages/public/landing/home.html')).text();
+  const landing = await (await session().request('/landing')).text();
   assert.match(landing,/Your screen time can feel lighter/);
   assert.doesNotMatch(landing,/phase6b-(?:old|published|draft|private)|fixture attribution/i);
 
@@ -3785,7 +3854,7 @@ test('Platform Admin content history and the practice catalog open after a new b
   await sql(`INSERT governance.ContentRelease(TargetCode,VersionNo,Status,PayloadJson)
     VALUES('${target}',1,'Draft',JSON_MODIFY(N'{}','$.text','phase6b-browser-draft'))`);
   const browser = await chromium.launch({headless:true});
-  const url = origin+'/workspaces.html?community=live#/admin/';
+  const url = origin+'/workspaces?community=live#/admin/';
   const nav = {waitUntil:'domcontentloaded'};
   try {
     const context = await browser.newContext({viewport:{width:1200,height:820},reducedMotion:'reduce'});
@@ -3825,9 +3894,9 @@ test('Platform Admin content history and the practice catalog open after a new b
 
     const guest = await browser.newPage();
     await guest.addInitScript(()=>localStorage.setItem('deepsprout-admin-demo-session','active'));
-    await guest.goto(origin+'/workspaces.html?demo=1&admin=true#/admin/cms',nav);
+    await guest.goto(origin+'/workspaces?demo=1&admin=true#/admin/cms',nav);
     await guest.getByRole('heading',{name:'Platform Admin access is required.'}).waitFor();
-    await guest.goto(origin+'/src/pages/public/landing/home.html',nav);
+    await guest.goto(origin+'/landing',nav);
     assert.match(await guest.locator('[data-content-key="landing.hero.lead"]').textContent(),/Your screen time can feel lighter/);
     assert.equal(await guest.getByText('phase6b-browser-draft').count(),0);
   } finally { await browser.close(); }
@@ -3853,7 +3922,7 @@ test('Platform Admin governance connects Overview, Accounts, publications and au
     page.setDefaultTimeout(15000);
     return page;
   }
-  const url = path => origin+'/workspaces.html?community=live#/admin/'+path;
+  const url = path => origin+'/workspaces?community=live#/admin/'+path;
   const nav = {waitUntil:'domcontentloaded'};
   try {
     const admin = await tab(f.accounts.admin), rep = await tab(f.accounts.rep), member = await tab(f.accounts.member,390);
@@ -3864,9 +3933,9 @@ test('Platform Admin governance connects Overview, Accounts, publications and au
         session:{personId:'fake-admin'},people:[{id:'fake-admin',name:'Forged role',status:'Active',workspaces:['admin']}]
       }));
     });
-    await impersonation.goto(origin+'/workspaces.html?demo=1&admin=true#/admin/overview',nav);
+    await impersonation.goto(origin+'/workspaces?demo=1&admin=true#/admin/overview',nav);
     await impersonation.getByRole('heading',{name:'Platform Admin access is required.'}).waitFor();
-    assert.equal((await impersonation.request.get(origin+'/admin.html?legacy=1')).status(),403);
+    assert.equal((await impersonation.request.get(origin+'/admin?legacy=1')).status(),403);
     assert.equal((await impersonation.request.get(origin+'/api/admin/overview')).status(),403);
 
     await admin.goto(url('overview'),nav);
@@ -3903,7 +3972,7 @@ test('Platform Admin governance connects Overview, Accounts, publications and au
     await admin.getByRole('heading',{name:title,exact:true}).waitFor();
     await admin.getByText(prefix+' North',{exact:true}).waitFor();
     await decide('Suspend publication','Browser publication review.');
-    await rep.goto(origin+'/workspaces.html?partner=live#/organization/activities/'+activity+'?institution='+f.north,nav);
+    await rep.goto(origin+'/workspaces?partner=live#/organization/activities/'+activity+'?institution='+f.north,nav);
     await rep.getByText('Suspended',{exact:true}).first().waitFor();
     await member.reload(nav);
     await member.locator('[data-live-booking="'+booking.id+'"]').getByText(/Activity publication suspended/).waitFor();
@@ -4103,7 +4172,7 @@ test('Community Member and Admin pages share SQL content and moderation, with qu
     const member = await memberContext.newPage(), reader = await readerContext.newPage(), admin = await adminContext.newPage();
     const errors = [];
     for (const page of [member,reader,admin]) page.on('pageerror',error=>errors.push(error.message));
-    const url = origin+'/src/pages/member/community/community.html';
+    const url = origin+'/member/community';
     await member.goto(url);
     await member.getByRole('button',{name:'New Post'}).click();
     const form = member.locator('#compose-form');
@@ -4127,7 +4196,7 @@ test('Community Member and Admin pages share SQL content and moderation, with qu
     await reader.locator('#empty-text').getByText('No posts match').waitFor();
     assert.equal(await reader.getByText('Browser community workflow').count(),0);
 
-    await admin.goto(origin+'/workspaces.html?community=live#/admin/moderation');
+    await admin.goto(origin+'/workspaces?community=live#/admin/moderation');
     await admin.getByRole('link',{name:'Waiting for approval'}).click();
     const adminPost = admin.locator('.ad-report').filter({hasText:'Browser community workflow'});
     await adminPost.getByText('Community Browser').waitFor();
@@ -4189,7 +4258,7 @@ test('Community Member and Admin pages share SQL content and moderation, with qu
     assert.equal(candidateResponse.status(),201);
     const candidate = await candidateResponse.json();
     assert.ok(candidate.id);
-    await admin.goto(origin+'/workspaces.html?community=live#/admin/moderation?tab=posts');
+    await admin.goto(origin+'/workspaces?community=live#/admin/moderation?tab=posts');
     const rejectCard = admin.locator('.ad-report').filter({hasText:'Browser rejection candidate'});
     await rejectCard.getByRole('button',{name:'Reject',exact:true}).click();
     const rule = dialog.locator('select[name=rejectionRule]');
@@ -4202,7 +4271,7 @@ test('Community Member and Admin pages share SQL content and moderation, with qu
     const rejected = await (await adminContext.request.get(origin+communityApi+'/moderation/posts/'+candidate.id)).json();
     assert.equal(rejected.posts[0].status,'Removed');
     assert.equal(rejected.history[0].reason,'Spam or advertising');
-    await reader.goto(origin+'/workspaces.html#/admin/moderation');
+    await reader.goto(origin+'/workspaces#/admin/moderation');
     await reader.getByRole('heading',{name:'Platform Admin access is required.'}).waitFor();
     await reader.goto(url+'#'+id);
     await reader.locator('#toast').getByText('This content is no longer available.').waitFor();
@@ -4890,7 +4959,7 @@ const insightsPath = '/api/insights';
 async function scoreInsightPractice(account, state, action, exercise) {
   const base = '/api/activities/attempts';
   const started = await saved(await command(account,state.requestToken,base,{
-    requestId:randomUUID(),actionId:Number(action.id.slice(11)),
+    requestId:randomUUID(),...(action ? {actionId:Number(action.id.slice(11))} : {code:exercise.id}),
     mode:exercise.practiceType==='listening'?'transcript':'standard'
   }));
   const attempt = base+'/'+started.attemptId;
@@ -4953,10 +5022,10 @@ test('Commercial proposals and browser payment fixtures cannot change Identity, 
     return page;
   }
   try {
-    const pricing = origin+'/src/pages/public/pricing/pricing.html';
+    const pricing = origin+'/pricing';
     const guest = await tab(), member = await tab(ordinary), preview = await tab(admin);
     await guest.goto(pricing,nav);
-    assert.equal(await guest.getByRole('link',{name:'Continue for free'}).getAttribute('href'),'/register.html');
+    assert.equal(await guest.getByRole('link',{name:'Continue for free'}).getAttribute('href'),'/register');
     await member.goto(pricing+'?'+forged,nav);
     const demoRecords = await member.evaluate(async () => {
       const {read,write,DATA_KEY} = await import('/src/admin/store.js');
@@ -4978,13 +5047,13 @@ test('Commercial proposals and browser payment fixtures cannot change Identity, 
     assert.equal(await member.locator('#plan-monthly .current-tag, #plan-annual .current-tag').count(),0);
     await member.getByRole('button',{name:'Show differences only'}).click();
     assert.equal(await member.getByRole('button',{name:'Show all features'}).getAttribute('aria-pressed'),'true');
-    assert.match(await member.getByRole('link',{name:'Continue for free'}).getAttribute('href'),/recovery-plan\.html/);
+    assert.match(await member.getByRole('link',{name:'Continue for free'}).getAttribute('href'),/recovery-plan/);
     assert.ok(await member.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
-    await member.goto(origin+'/src/pages/member/profile/profile.html?'+forged,nav);
+    await member.goto(origin+'/member/profile?'+forged,nav);
     await member.getByRole('heading',{name:'Membership'}).waitFor();
     assert.deepEqual(writes,[]);
     assert.equal(await member.evaluate(()=>localStorage.getItem('deepsprout-admin-demo-v1')),demoRecords);
-    for (const [path,status] of [['/api/admin/overview',403],['/admin.html',403],
+    for (const [path,status] of [['/api/admin/overview',403],['/admin',403],
       [institutionApi+'/mine/'+north,404],[staffScope('Coach',initiative),404],[staffScope('Supervisor',initiative),404]]) {
       assert.equal((await member.request.get(origin+path+'?'+forged)).status(),status,path);
     }
@@ -4997,7 +5066,7 @@ test('Commercial proposals and browser payment fixtures cannot change Identity, 
       localStorage.setItem('deepsprout-admin-demo-session','active');
       localStorage.setItem('deepsprout-admin-demo-v1',records);
     },demoRecords);
-    await preview.goto(origin+'/admin.html?legacy=1#/subscriptions',nav);
+    await preview.goto(origin+'/admin?legacy=1#/subscriptions',nav);
     await preview.getByRole('heading',{name:'Subscriptions & Revenue'}).waitFor();
     await preview.getByText(/Totals and records are simulated/).waitFor();
     await preview.getByRole('heading',{name:'Simulated payment records'}).waitFor();
@@ -5166,12 +5235,12 @@ test('the existing Insights UI displays real SQL and never substitutes browser m
   try {
     const context = await browser.newContext({reducedMotion:'reduce',viewport:{width:390,height:844}});
     await registerBrowser(context,'Insights Browser','insights-browser@example.test');
-    const path = origin+'/src/pages/member/insights/insights.html';
+    const path = origin+'/member/insights';
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error=>errors.push(error.message));
     await page.goto(path);
-    await page.locator('#adherence-body').getByText('No data for a current cycle').waitFor();
+    await page.locator('#week-body').getByText(/No data for a current cycle/).waitFor();
     const active = await activateBrowser(context,'depth');
     const action = active.actions.find(item=>item.kind==='Practice');
     const token = (await (await context.request.get(origin+recovery)).json()).requestToken;
@@ -5183,15 +5252,18 @@ test('the existing Insights UI displays real SQL and never substitutes browser m
     assert.equal((await context.request.put(origin+'/api/offline-routines/'+routine+'/check-in',{...options,data:{status:'done'}})).status(),200);
     await page.reload();
     await page.getByRole('progressbar',{name:'Eligible due practices completed'}).waitFor();
-    assert.equal(await page.locator('.ins-week-summary strong').textContent(),'1 of 1');
-    await page.locator('[data-practice="depth"]').getByText(/4 of 4 correct/).waitFor();
-    await page.locator('#beyond-body').getByText('Self-reported',{exact:true}).first().waitFor();
-    assert.match(await page.locator('#ins-snapshot').textContent(),/Saved records/);
+    assert.equal(await page.locator('#week-progress-value').textContent(),'1 of 1');
+    await page.locator('#recent-body [data-practice="depth"]').getByText('4/4 correct',{exact:true}).waitFor();
+    assert.equal(await page.locator('#levels-body [data-practice-level]').count(),4);
+    await page.getByRole('tab',{name:'Offline Life'}).click();
+    assert.equal(await page.locator('#month-body [aria-current="date"]').getAttribute('data-state'),'recorded');
+    await page.locator('#offline-recent').getByText('Based on your own check-ins',{exact:true}).waitFor();
+    await page.getByRole('tab',{name:'Plan & Practice'}).click();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
     await page.route('**/api/insights',route=>route.fulfill({status:503,body:'Unavailable'}));
     await page.reload();
     await page.getByRole('alert').filter({hasText:'Your Insights could not be loaded'}).waitFor();
-    assert.equal(await page.locator('.ins-week-summary').count(),0);
+    assert.equal(await page.locator('#week-progress-value').count(),0);
     assert.deepEqual(errors,[]);
   } finally {
     await browser.close();
@@ -5201,6 +5273,79 @@ test('the existing Insights UI displays real SQL and never substitutes browser m
 
 const gardenPath = '/api/personal-garden';
 const readGarden = account => account.request(gardenPath).then(saved);
+
+async function gardenScreenshot(page, name) {
+  const output = process.env.DEEPSPROUT_GARDEN_SCREENSHOTS;
+  if (!output) return;
+  await mkdir(output,{recursive:true});
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({path:join(output,name+'.png')});
+}
+
+async function addGardenHistory(name, family, from, through) {
+  const ranks = Array.from({length:through-from+1}, (_, index) => '(' + (from + index) + ')').join(',');
+  await sql(`
+    DECLARE @owner bigint=(SELECT Id FROM iam.Person WHERE NormalizedEmail=UPPER('${name}@example.test')),
+      @now datetime2(3)=SYSUTCDATETIME();
+    INSERT activity.PracticeAttempt(PersonId,PracticeVersionId,Source,Status,Valid,OutcomeCode,
+      ScoreValue,StartedAtUtc,EndedAtUtc,Title)
+    SELECT @owner,v.Id,'OnDemand','Completed',1,'PracticeScoredReward',1,
+      DATEADD(day,-14-7*history.Rank,@now),DATEADD(day,-14-7*history.Rank,@now),d.Title
+    FROM activity.PracticeVersion v JOIN activity.PracticeDefinition d ON d.Id=v.DefinitionId
+    CROSS JOIN (VALUES ${ranks}) AS history(Rank)
+    WHERE d.Code='practice-${family}-l1-a' AND v.VersionNo=1;`);
+}
+
+test('Personal Garden repeats tree stages at every boundary and counts same-day personal practices independently', async () => {
+  const owner = session();
+  await owner.signIn('garden-boundaries');
+  await activateFor(owner, ['depth','listening','visual-observation']);
+  const examples = [
+    [0,[]],[1,[[1,1]]],[2,[[1,2]]],[3,[[2,3]]],[6,[[2,6]]],[7,[[3,7]]],
+    [11,[[3,11]]],[12,[[4,12]]],[13,[[4,12],[1,1]]],[23,[[4,12],[3,11]]],
+    [24,[[4,12],[4,12]]],[25,[[4,12],[4,12],[1,1]]],
+    [69,[[4,12],[4,12],[4,12],[4,12],[4,12],[3,9]]]
+  ];
+  let previous = 0;
+  await addGardenHistory('garden-boundaries', 'listening', 1, 3);
+  for (const [count, expected] of examples) {
+    if (count) await addGardenHistory('garden-boundaries', 'depth', previous + 1, count);
+    const { types: [depth, listening, visual, judgment] } = await readGarden(owner);
+    assert.equal(depth.sources.length,count);
+    assert.deepEqual(depth.plants.map(plant=>[plant.stage,plant.sourceCount]),expected);
+    assert.deepEqual(depth.plants.map(plant=>[plant.number,plant.sourceOffset]),expected.map((_,index)=>[index+1,index*12]));
+    assert.deepEqual(depth.sources.map(source=>source.on),depth.sources.map(source=>source.on).sort());
+    assert.deepEqual(listening.plants,[{number:1,stage:2,sourceOffset:0,sourceCount:3}]);
+    assert.deepEqual([visual.plants,judgment.plants],[[],[]]);
+    previous = count;
+  }
+
+  const catalog = JSON.parse(await readFile(join(web,'App_Data','practices.json'),'utf8')).definitions;
+  const state = await saved(await owner.request(recovery));
+  const action = state.actions.find(row=>row.kind==='Practice' && row.date===state.today);
+  const core = await scoreInsightPractice(owner,state,action,catalog.find(item=>item.id===action.activityCode));
+  assert.equal(core.rewardEligible,true);
+  for (const suffix of ['b','c']) {
+    const exercise = catalog.find(item=>item.id==='practice-depth-l1-'+suffix);
+    const extra = await scoreInsightPractice(owner,state,null,exercise);
+    assert.equal(extra.rewardEligible,true);
+  }
+  const excessive = await command(owner,state.requestToken,'/api/activities/attempts',{
+    requestId:randomUUID(),mode:'standard',code:'practice-listening-l1-a'
+  });
+  assert.equal(excessive.status,409);
+  assert.match(await excessive.text(),/optional practice limit/i);
+  const { types:[depth] } = await readGarden(owner);
+  const sameDay = depth.sources.filter(source=>source.on===state.today).map(source=>source.key);
+  assert.equal(sameDay.length,3);
+  assert.deepEqual(sameDay,[...sameDay].sort());
+  assert.equal(new Set(depth.sources.map(source=>source.key)).size,72);
+  assert.deepEqual(depth.plants.map(plant=>[plant.stage,plant.sourceCount]),Array.from({length:6},()=>[4,12]));
+  assert.equal((await saved(await owner.request(insightsPath))).current.week.adherence.completed,1);
+  await shiftRecoveryCycle(state.cycleId,7);
+  assert.ok((await saved(await owner.request(insightsPath))).current.cycle.adherence.missed > 0);
+  assert.deepEqual((await readGarden(owner)).types[0].plants,depth.plants);
+});
 
 test('Personal Garden grows all four trees once, earns flowers from distinct reported dates, and keeps them across cycles', async () => {
   const owner = session(), other = session(), guest = session();
@@ -5282,7 +5427,7 @@ test('Personal Garden derives bounded decorations and reviewed work from verifie
   await member.signIn('garden-attendee');
   await other.signIn('garden-booking-only');
   await supervisor.signIn('garden-supervisor');
-  const active = await activateFor(member,['depth']);
+  const active = await activateFor(member,['depth','listening','visual-observation','digital-judgment'],[0,1,2,3]);
   const firstPractice = Number(active.actions.find(item=>item.kind==='Practice').id.slice(11));
   const person = name => `(SELECT Id FROM iam.Person WHERE NormalizedEmail=UPPER('${name}@example.test'))`;
   await sql(`
@@ -5366,28 +5511,236 @@ test('Personal Garden derives bounded decorations and reviewed work from verifie
   garden = await readGarden(member);
   assert.deepEqual(garden.birdhouses.map(item=>item.title),['Garden skills camp']);
   assert.deepEqual(await readGarden(member),garden);
+
+  const browser = await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader']});
+  try {
+    const context = await browser.newContext({reducedMotion:'reduce',viewport:{width:1440,height:1000}});
+    await context.addInitScript(()=>{
+      window.gardenDraws = 0;
+      for (const method of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']) {
+        const original = WebGL2RenderingContext.prototype[method];
+        WebGL2RenderingContext.prototype[method] = function (...parameters) {
+          if (this.canvas.id==='garden-canvas') window.gardenDraws++;
+          return original.apply(this,parameters);
+        };
+      }
+    });
+    await context.addCookies(member.cookieHeader().split('; ').map(entry=>{
+      const index = entry.indexOf('=');
+      return {name:entry.slice(0,index),value:entry.slice(index+1),url:origin};
+    }));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror',error=>errors.push(error.message));
+    await page.goto(origin+'/garden');
+    await page.locator('#garden-canvas[data-rendering="webgl"]').waitFor();
+    await page.getByRole('button',{name:'Birdhouse, Garden skills camp'}).press('Enter');
+    await page.locator('#garden-tip').getByRole('heading',{name:'Camp birdhouse'}).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'Rabbit, Verified second'}).press('Enter');
+    await page.locator('#garden-tip').getByText('Verified second',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+
+    for (const [family,count] of [['depth',69],['listening',55],['visual-observation',62],['digital-judgment',50]])
+      await addGardenHistory('garden-attendee',family,1,count);
+    const routineId = Number(active.routines[0].id.slice(12));
+    await sql(`INSERT activity.RoutineCheckIn(RoutineId,PersonId,LocalDate,State,RecordedAtUtc)
+      SELECT r.Id,r.PersonId,DATEADD(day,-days.Offset,CONVERT(date,SYSUTCDATETIME())),'Done',SYSUTCDATETIME()
+      FROM activity.OfflineRoutine r CROSS JOIN (VALUES ${Array.from({length:21},(_,i)=>'('+(i+1)+')').join(',')}) AS days(Offset)
+      WHERE r.Id=${routineId};`);
+    // The pending approval flag must withhold even an otherwise valid historical camp decision.
+    await sql(`UPDATE session.Completion SET BasisJson=JSON_MODIFY(BasisJson,'$.birdhousePolicy','PendingApproval')
+      WHERE Kind='Camp' AND PersonId=${person('garden-attendee')};`);
+    await page.reload();
+    await page.getByRole('button',{name:/Depth Practice tree 6, Young tree/}).waitFor();
+    assert.equal(await page.locator('#garden-trees button').count(),28);
+    assert.equal(await page.getByRole('button',{name:/Birdhouse,/}).count(),0);
+    await gardenScreenshot(page,'garden-mature-desktop');
+    const targets = await page.locator('#garden-trees button').evaluateAll(buttons=>buttons.filter(button=>{
+      const rectangle = button.getBoundingClientRect();
+      return document.elementFromPoint(rectangle.x+rectangle.width/2,rectangle.y+rectangle.height/2)!==button;
+    }).map(button=>button.getAttribute('aria-label')));
+    assert.deepEqual(targets,[],'All earned objects have distinct selectable centers');
+    const idle = await page.evaluate(async ()=>{
+      const draws = window.gardenDraws;
+      await new Promise(resolve=>setTimeout(resolve,180));
+      return {draws,after:window.gardenDraws};
+    });
+    assert.ok(idle.draws>0,'The canvas made actual WebGL draw calls');
+    assert.equal(idle.after,idle.draws,'The settled scene makes no idle GPU draw calls');
+    for (const viewport of [{width:1440,height:1000},{width:820,height:1024},{width:390,height:844}]) {
+      await page.setViewportSize(viewport);
+      await page.waitForFunction(() => Math.abs(document.querySelector('#garden-canvas').width /
+        Math.min(window.devicePixelRatio,2) - document.querySelector('#garden-canvas').clientWidth)<=1);
+      const layout = await page.locator('#garden-trees').evaluate(layer=>{
+        const buttons = [...layer.querySelectorAll('button')];
+        const inside = layer.getBoundingClientRect();
+        return buttons.every(button=>{
+          const bounds = button.getBoundingClientRect();
+          return bounds.left>=inside.left && bounds.right<=inside.right && bounds.top>=inside.top && bounds.bottom<=inside.bottom;
+        }) && document.documentElement.scrollWidth<=document.documentElement.clientWidth;
+      });
+      assert.equal(layout,true,'Plant targets remain inside the scene at '+viewport.width+'px');
+      if (viewport.width===820) await gardenScreenshot(page,'garden-mature-tablet');
+    }
+    await page.locator('#garden-object').selectOption('depth:6');
+    const detail = page.locator('#garden-tip');
+    await detail.getByText('10 of 12',{exact:true}).waitFor();
+    await detail.getByText('View activity evidence').click();
+    assert.equal(await detail.locator('.garden-evidence li').count(),10);
+    await page.keyboard.press('Escape');
+    await detail.waitFor({state:'hidden'});
+    await page.evaluate(() => window.scrollTo({top:0,behavior:'instant'}));
+    await gardenScreenshot(page,'garden-mature-mobile');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.getByRole('button',{name:'Replay entrance'}).click();
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.getByRole('button',{name:'Replay entrance'}).waitFor({state:'hidden'});
+
+    await addGardenHistory('garden-attendee','depth',70,850);
+    await page.reload();
+    await page.getByRole('button',{name:'Next plot'}).click();
+    await page.locator('#garden-plot').getByText('Plot 2 of 11').waitFor();
+    assert.equal(await page.locator('#garden-trees button').count(),7);
+    await page.getByRole('spinbutton',{name:'Plot'}).fill('11');
+    await page.getByRole('button',{name:'Go',exact:true}).click();
+    await page.locator('#garden-plot').getByText('Plot 11 of 11').waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('plot'),'11');
+    await page.getByRole('button',{name:'Depth Practice tree 71, Young tree'}).waitFor();
+    assert.equal(await page.locator('#garden-trees button').count(),1);
+    assert.deepEqual(errors,[]);
+
+    const fallback = await context.newPage();
+    await fallback.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind,...options) {
+        return kind==='webgl2' ? null : getContext.call(this,kind,...options);
+      };
+    });
+    await fallback.goto(origin+'/garden?plot=11');
+    await fallback.locator('#garden-canvas[data-rendering="list"]').waitFor();
+    await fallback.locator('#garden-object').selectOption('depth:71');
+    await fallback.locator('#garden-tip').getByText('11 of 12',{exact:true}).waitFor();
+  } finally {
+    await browser.close();
+  }
+
+  await sql(`UPDATE session.Completion SET BasisJson=JSON_MODIFY(BasisJson,'$.birdhousePolicy',NULL)
+    WHERE Kind='Camp' AND PersonId=${person('garden-attendee')};`);
+  const beforeRevocation = await readGarden(member);
+  assert.deepEqual(beforeRevocation.birdhouses,garden.birdhouses);
   await sql(`UPDATE org.StaffAppointment SET Status='Revoked',EndedAtUtc=SYSUTCDATETIME()
     WHERE Role='Supervisor' AND PersonId=${person('garden-supervisor')};
     UPDATE session.SessionDuty SET Status='Revoked',RevokedAtUtc=SYSUTCDATETIME()
     WHERE StaffAppointmentId IN (SELECT Id FROM org.StaffAppointment WHERE Role='Supervisor' AND PersonId=${person('garden-supervisor')});`);
-  assert.deepEqual(await readGarden(member),garden);
+  assert.deepEqual(await readGarden(member),beforeRevocation);
   await sql(`UPDATE session.Completion SET Status='NotMet' WHERE Kind='Camp' AND PersonId=${person('garden-attendee')};
     INSERT task.ReviewDecision(AttemptId,SupersedesId,ReviewerPersonId,Decision,DecidedAtUtc)
       SELECT AttemptId,Id,ReviewerPersonId,'NeedsRevision',SYSUTCDATETIME() FROM task.ReviewDecision
       WHERE ReviewerPersonId=${person('garden-supervisor')} AND Decision='Approved';`);
   const corrected = await readGarden(member);
   assert.deepEqual(corrected.birdhouses,[]);
-  assert.deepEqual(corrected.types[0].sources,[]);
+  assert.equal(corrected.types[0].sources.length,850);
+  assert.ok(corrected.types[0].sources.every(source=>source.source!=='Coach-approved task'));
   assert.equal(await sql(`SELECT COUNT(*) FROM task.ReviewDecision WHERE ReviewerPersonId=${person('garden-supervisor')}`),'2');
 });
 
 
-test('Home preview and existing Personal Garden show the same saved rewards after refresh', async () => {
+test('Personal Garden shows completed practice by cycle day and links to practice history', async () => {
+  const name = 'garden-learning-progress';
+  const member = session();
+  await member.signIn(name);
+  const active = await activateFor(member,['depth','listening','visual-observation','digital-judgment'],[0,1,2,3]);
+  await shiftRecoveryCycle(active.cycleId,19);
+  await sql(`
+    DECLARE @now datetime2(3)=SYSUTCDATETIME(),
+      @member bigint=(SELECT Id FROM iam.Person WHERE NormalizedEmail=UPPER('${name}@example.test'));
+    INSERT activity.PracticeAttempt(PersonId,PracticeVersionId,Source,Status,Valid,OutcomeCode,
+      ScoreValue,StartedAtUtc,EndedAtUtc,Title)
+    SELECT @member,v.Id,'OnDemand','Completed',1,history.Outcome,history.Score,
+      DATEADD(day,history.Age,@now),DATEADD(day,history.Age,@now),d.Title
+    FROM (VALUES
+      ('depth',-19,1.00,'DepthScoredReward'),('depth',-15,1.00,'DepthScoredCooldown'),
+      ('depth',-8,1.00,'DepthScoredReward'),('depth',0,1.00,'DepthScoredReward'),
+      ('depth',0,0.50,'DepthScoredCooldown'),('listening',-18,1.00,'PracticeScoredReward'),
+      ('listening',-12,1.00,'PracticeScoredCooldown'),('listening',-3,1.00,'PracticeScoredReward'),
+      ('visual-observation',-17,1.00,'PracticeScoredReward'),('visual-observation',-11,1.00,'PracticeScoredCooldown'),
+      ('visual-observation',-2,0.50,'PracticeScoredBelowThreshold'),('digital-judgment',-16,1.00,'PracticeScoredReward'),
+      ('digital-judgment',-10,1.00,'PracticeScoredCooldown'),('digital-judgment',-4,1.00,'PracticeScoredReward')
+    ) AS history(Family,Age,Score,Outcome)
+    JOIN activity.PracticeDefinition d ON d.Code=CONCAT('practice-',history.Family,'-l1-a')
+    JOIN activity.PracticeVersion v ON v.DefinitionId=d.Id AND v.VersionNo=1;`);
   const browser = await chromium.launch({headless:true});
+  try {
+    const context = await browser.newContext({viewport:{width:1440,height:1080},reducedMotion:'reduce'});
+    await context.addCookies([{name:'DeepSproutAuth',value:member.authCookie().slice('DeepSproutAuth='.length),url:origin}]);
+    const output = process.env.DEEPSPROUT_GARDEN_SCREENSHOTS;
+    if (!output) await context.route('https://fonts.googleapis.com/**',route=>route.fulfill({contentType:'text/css',body:''}));
+    const page = await context.newPage();
+    await page.goto(origin+'/garden');
+    const progress = page.locator('#garden-progress');
+    await progress.getByRole('heading',{name:'Activity over 28 days'}).waitFor();
+    const table = progress.getByRole('table');
+    const depth = table.locator('tr[data-family="depth"]');
+    const visual = table.locator('tr[data-family="visual-observation"]');
+    assert.equal(await depth.getByRole('cell',{name:'2 completed practices'}).count(),1);
+    assert.equal(await visual.locator('td').nth(17).getByText('1 completed practice').count(),1);
+    assert.equal(await table.locator('tbody [data-state="upcoming"]').count(),32);
+    assert.equal(await progress.locator('#garden-recent-list li').count(),3);
+    assert.match(await progress.locator('#garden-recent-list li').last().innerText(), /Visual Observation & Analysis[\s\S]+2\/4 correct/);
+    assert.equal(await progress.getByRole('link',{name:'View all practice history'}).getAttribute('href'),
+      '/member/activities#history');
+    if (output) {
+      await mkdir(output,{recursive:true});
+      await progress.screenshot({
+        path:join(output,'garden-learning-progress-desktop.png'),
+        style:'[data-site-header], .azm-chat { visibility:hidden !important; }'
+      });
+    }
+
+    for (const width of [820,600,390]) {
+      await page.setViewportSize({width,height:900});
+      const week = progress.getByRole('combobox',{name:'Week to display'});
+      await week.waitFor();
+      assert.equal(await depth.getByRole('cell').count(),7);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      const labelsFit = await table.locator('tbody tr').evaluateAll(rows=>rows.every(row=>{
+        const label = row.querySelector('.garden-activity-family > span:last-child').getBoundingClientRect();
+        return row.querySelector('th').getBoundingClientRect().width >= 112 &&
+          label.height <= 60 && label.right <= row.querySelector('td').getBoundingClientRect().left;
+      }));
+      assert.equal(labelsFit,true);
+    }
+    const week = progress.getByRole('combobox',{name:'Week to display'});
+    assert.equal(await week.inputValue(),'3');
+    await week.selectOption('4');
+    assert.equal(await depth.getByRole('cell',{name:'Upcoming'}).count(),7);
+    await week.selectOption('3');
+    if (output) await progress.screenshot({
+      path:join(output,'garden-learning-progress-mobile.png'),
+      style:'[data-site-header], .azm-chat { visibility:hidden !important; }'
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Home preview and Personal Garden show the same saved rewards after refresh', async () => {
+  const browser = await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader']});
   try {
     const context = await browser.newContext({reducedMotion:'reduce',hasTouch:true,viewport:{width:390,height:844}});
     await registerBrowser(context,'Garden Browser','garden-browser@example.test');
     const active = await activateBrowser(context,'depth');
+    const page = await context.newPage();
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    const personal = origin+'/garden';
+    await page.setViewportSize({width:1440,height:1000});
+    await page.goto(personal);
+    await page.getByText('Your first qualifying practice will plant a sprout here.').waitFor();
+    await page.locator('#garden-canvas[data-rendering="webgl"]').waitFor();
+    assert.equal(await page.locator('.garden-hit').count(),0);
+    await gardenScreenshot(page,'garden-empty-desktop');
     const action = active.actions.find(row=>row.kind==='Practice');
     const headers = {RequestVerificationToken:(await (await context.request.get(origin+recovery)).json()).requestToken};
     const path = origin+'/api/activities/depth/'+action.id.slice(11)+'/attempt';
@@ -5399,46 +5752,41 @@ test('Home preview and existing Personal Garden show the same saved rewards afte
     await sql(`INSERT activity.RoutineCheckIn(RoutineId,PersonId,LocalDate,State,RecordedAtUtc)
       SELECT RoutineId,PersonId,DATEADD(day,offset.days,LocalDate),'Done',RecordedAtUtc
       FROM activity.RoutineCheckIn CROSS JOIN (VALUES(-1),(-2)) AS offset(days) WHERE RoutineId=${routine}`);
-    const page = await context.newPage();
-    const errors=[];
-    page.on('pageerror',error=>errors.push(error.message));
-    const personal = origin+'/src/pages/member/garden/garden.html';
-    await page.goto(personal);
-    await page.locator('.garden-kind[data-kind="depth"]').getByText('Sprout (1)').waitFor();
+    await page.reload();
+    await page.locator('.garden-kind[data-kind="depth"]').getByText('1 plant · 1 activity').waitFor();
     assert.equal(await page.locator('.garden-kind').count(),4);
     const label = await page.locator('#garden-canvas').getAttribute('aria-label');
-    assert.match(label,/Depth Practice sprout/);
+    assert.match(label,/Depth Practice: 1 plant/);
     assert.match(label,/1 flower/);
-    const tip = page.getByRole('tooltip');
+    await gardenScreenshot(page,'garden-developing-desktop');
+    await page.setViewportSize({width:390,height:844});
+    const tip = page.locator('#garden-tip');
     const depthTree = page.getByRole('button',{name:/Depth Practice tree/});
     await depthTree.focus();
-    await tip.getByText('Depth Practice',{exact:true}).waitFor();
-    assert.match(await tip.innerText(),/Current growth stage\s+Sprout/);
-    assert.match(await tip.innerText(),/Progress to Sapling\s+1 \/ 3/);
-    assert.match(await tip.innerText(),/Complete 2 more qualifying activities/);
-    assert.match(await tip.innerText(),/Latest qualifying activity/);
-    assert.equal(await depthTree.getAttribute('aria-describedby'),'garden-tip');
+    await page.keyboard.press('Enter');
+    await tip.getByRole('heading',{name:'Depth Practice'}).waitFor();
+    assert.match(await tip.innerText(),/Tree 1 · Sprout/);
+    assert.match(await tip.innerText(),/Next stage · Sapling\s+1 \/ 3/);
+    assert.match(await tip.innerText(),/2 more qualifying activities/);
+    await tip.getByText('View activity evidence').click();
+    assert.equal(await tip.locator('.garden-evidence li').count(),1);
     await page.keyboard.press('Escape');
     await tip.waitFor({state:'hidden'});
+    assert.equal(await depthTree.evaluate(button=>button===document.activeElement),true);
 
     await page.getByRole('button',{name:/Flower, 3-day Offline Routine/}).tap();
-    await tip.getByText('Flower',{exact:true}).waitFor();
-    assert.match(await tip.innerText(),/Days recorded\s+3 \(self-reported\)/);
+    await tip.getByRole('heading',{name:'Routine flower'}).waitFor();
+    assert.match(await tip.innerText(),/done on 3 distinct dates/);
     await page.keyboard.press('Escape');
     await tip.waitFor({state:'hidden'});
 
     await page.setViewportSize({width:1280,height:840});
     await page.waitForFunction(() => {
       const canvas = document.getElementById('garden-canvas');
-      return canvas.clientWidth > 800 && Math.abs(canvas.width / Math.min(devicePixelRatio, 2) - canvas.clientWidth) <= 1;
+      return canvas.clientWidth > 700 && Math.abs(canvas.width / Math.min(devicePixelRatio, 2) - canvas.clientWidth) <= 1;
     });
-    await depthTree.hover();
-    await tip.getByText('Depth Practice',{exact:true}).waitFor();
-    assert.ok(['above','below','left','right'].includes(await tip.getAttribute('data-side')));
-    await page.keyboard.press('Escape');
-    await tip.waitFor({state:'hidden'});
     await page.reload();
-    await page.locator('.garden-kind[data-kind="depth"]').getByText('Sprout (1)').waitFor();
+    await page.locator('.garden-kind[data-kind="depth"]').getByText('1 plant · 1 activity').waitFor();
     assert.equal(await page.locator('#garden-canvas').getAttribute('aria-label'),label);
     await page.goto(origin+'/');
     await page.locator('#space-garden-title').getByText('1 of 4 trees growing · 1 qualifying record').waitFor();
@@ -5449,7 +5797,8 @@ test('Home preview and existing Personal Garden show the same saved rewards afte
     await page.reload();
     await page.locator('#space-garden-title').getByText('Garden unavailable').waitFor();
     assert.equal(await page.locator('#mini-garden .mini-plant').count(),0);
-    await page.goto(personal);
+    await page.locator('a.sc-garden').click();
+    await page.waitForURL(personal);
     await page.locator('#garden-next[role=alert]').waitFor();
     assert.equal(await page.locator('.garden-kind').count(),0);
     assert.deepEqual(errors,[]);
@@ -5484,10 +5833,10 @@ test('Home and Roadmap open the final review, retain History, and require activa
     assert.equal(prior.cycleNumber,2);
     assert.equal(prior.status,'Preview');
     assert.deepEqual(prior.actions,[]);
-    await page.goto(origin+'/src/pages/member/recovery-plan/recovery-plan.html#history');
+    await page.goto(origin+'/member/recovery-plan#history');
     await page.locator('#recovery-history').getByText('Recovery cycle 1',{exact:true}).click();
     await page.locator('#recovery-history').getByText(reflection).waitFor();
-    await page.goto(origin+'/src/pages/member/onboarding/starting-point.html');
+    await page.goto(origin+'/member/starting-point');
     await page.locator('[data-stage="preview"] #activate').click();
     await page.locator('[data-stage="done"]').waitFor();
     const activated = await current();
@@ -5511,7 +5860,7 @@ test('Weekly Review offers conservative continuation in the existing UI and Road
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const path = origin+'/src/pages/member/weekly-review/weekly-review.html?week=1';
+    const path = origin+'/member/weekly-review?week=1';
     await page.goto(path);
     await page.getByRole('radio',{name:/Continue without answering/}).click();
     await page.getByText(/Conservative continuation keeps your time preference/).waitFor();
@@ -5572,7 +5921,7 @@ test('Activities and Weekly Review render and save their own SQL records in the 
       example.questions.forEach(question=>{ question.answer = 0; });
       await route.fulfill({response,json:catalog});
     });
-    const training = origin+'/src/pages/member/training/training.html?session=depth&practice='+first.activityCode;
+    const training = origin+'/member/activities?session=depth&practice='+first.activityCode;
     await page.goto(training);
     const begin = page.getByRole('button',{name:/^(Open|Resume) scheduled practice$/});
     await begin.click();
@@ -5598,7 +5947,7 @@ test('Activities and Weekly Review render and save their own SQL records in the 
       JOIN recovery.RecoveryCycle c ON c.Id=a.CycleId WHERE c.PublicId='${preview.cycleId}';
       UPDATE recovery.RecoveryCycle SET StartLocalDate=DATEADD(day,-5,StartLocalDate),
         EndLocalDate=DATEADD(day,-5,EndLocalDate) WHERE PublicId='${preview.cycleId}';`);
-    await page.goto(origin+'/src/pages/member/weekly-review/weekly-review.html?week=1',{waitUntil:'domcontentloaded'});
+    await page.goto(origin+'/member/weekly-review?week=1',{waitUntil:'domcontentloaded'});
     await page.getByRole('radio',{name:'About right'}).click();
     await page.getByRole('radio',{name:'Yes, they fit'}).click();
     const previewReady = () => page.waitForFunction(
@@ -5639,7 +5988,7 @@ test('the Listening & Recall player uses pinned audio and saves its scheduled sc
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror',error=>errors.push(error.message));
-    const training = origin+'/src/pages/member/training/training.html';
+    const training = origin+'/member/activities';
     await page.goto(training+'?session=listening&practice='+first.activityCode);
     await page.getByRole('button',{name:'Resume scheduled practice'}).click();
     const audio = page.locator('#practice-audio');
@@ -5650,6 +5999,7 @@ test('the Listening & Recall player uses pinned audio and saves its scheduled sc
     await page.locator('#complete-session').click();
     await page.getByRole('heading',{name:'Completed · 4 of 4 correct'}).waitFor();
     await page.getByRole('button',{name:'Back to Activities'}).click();
+    await page.getByRole('tab',{name:'Offline to-do'}).click();
     await page.locator('#routine-input').fill('Practise an instrument');
     await page.locator('#routine-form').evaluate(form=>form.requestSubmit());
     const row = page.locator('.routine-item').filter({hasText:'Practise an instrument'});
@@ -5804,10 +6154,10 @@ test('the browser waits for persistence, resumes, and reaches Home without activ
     }
     await page.locator('#ready-title').waitFor({ state: 'visible' });
     await page.locator('#ready-story').click();
-    await page.waitForURL('**/hero-reels-lab.html?flow=onboarding');
+    await page.waitForURL('**/hero-reels?flow=onboarding');
     await page.locator('.dawn-skip').waitFor({state:'visible'});
     await page.locator('.dawn-skip').click();
-    await page.waitForURL('**/index.html');
+    await page.waitForURL(origin + '/');
     await page.getByRole('heading',{name:'Your Week 1 Plan',exact:true}).waitFor();
     assert.match(await page.locator('#week-eyebrow').innerText(),/Level 1/i);
     await page.getByRole('button',{name:'More Days 4–6'}).click();
@@ -5824,7 +6174,7 @@ test('the browser waits for persistence, resumes, and reaches Home without activ
     await page.goto(origin + onboarding + '?step=setup');
     await page.locator('input[value=reduce-scrolling]').waitFor({ state: 'attached' });
     assert.equal(await page.locator('input[value=reduce-scrolling]').isChecked(), true);
-    await page.goto(origin + '/src/pages/member/onboarding/starting-point.html');
+    await page.goto(origin + '/member/starting-point');
     await page.locator('.sp-stage[data-stage="preview"]:visible').waitFor();
     assert.equal(await page.locator('#activate').isDisabled(),true);
     await page.locator('#commitment-grid button').first().click();
@@ -5850,7 +6200,7 @@ test('the browser waits for persistence, resumes, and reaches Home without activ
       assert.equal(await tour.locator('a[href*="/member/lab/"]').count(),0);
       await tour.getByRole('button',{name:step===4?'Finish guide':'Next',exact:true}).click();
     }
-    await page.goto(origin + '/src/pages/member/recovery-plan/recovery-plan.html');
+    await page.goto(origin + '/member/recovery-plan');
     await page.locator('#recovery-status-title').getByText(/Active · Cycle 1/).waitFor();
     assert.match(await page.locator('#today-note').innerText(),/15 minute budget/);
   } finally {
@@ -5868,11 +6218,12 @@ test('Roadmap, Activities and Digital Shield wait for the signed-in identity', a
     assert.match(subject, /^server-/);
 
     const checks = {
-      'recovery-plan/recovery-plan.html': async page => {
+      'recovery-plan': async page => {
         await page.locator('#tab-adjust').click();
         await page.locator('#panel-adjust').waitFor();
       },
-      'training/training.html': async page => {
+      'activities': async page => {
+        await page.getByRole('tab',{name:'Browse Practices'}).click();
         const save = page.locator('[data-save="depth"]');
         assert.equal(await page.locator('[data-save="listening"]').getAttribute('aria-pressed'), 'false');
         await save.click();
@@ -5882,7 +6233,7 @@ test('Roadmap, Activities and Digital Shield wait for the signed-in identity', a
           localStorage.getItem('deepsprout-training-saved:person:preview')
         ], subject), ['["depth"]', '["listening"]']);
       },
-      'shield/shield.html': async page => {
+      'shield': async page => {
         await page.waitForFunction(() => !!window.DeepSproutShield?.view().personId);
         assert.equal(await page.evaluate(() => DeepSproutShield.view().personId), subject);
         await page.locator('#legacy-title').click();
@@ -5905,7 +6256,7 @@ test('Roadmap, Activities and Digital Shield wait for the signed-in identity', a
         const pending = new Promise(resolve => { release = resolve; });
         await page.route('**' + setup, async route => { await pending; await route.continue(); });
         try {
-          await page.goto(origin + '/src/pages/member/' + path, { waitUntil: 'domcontentloaded', timeout: 30000 });
+          await page.goto(origin + '/member/' + path, { waitUntil: 'domcontentloaded', timeout: 30000 });
           release();
           assert.equal(await page.evaluate(async () => (await DeepSproutAccount.load()).id), `person:${subject}`);
           await check(page);
@@ -5932,7 +6283,7 @@ test('a failed Roadmap load shows only the error, not setup, cycle or routine de
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
     await page.route('**'+recovery,route=>route.fulfill({status:503,body:'Unavailable'}));
-    await page.goto(origin+'/src/pages/member/recovery-plan/recovery-plan.html#adjust');
+    await page.goto(origin+'/member/recovery-plan#adjust');
     await page.getByRole('heading',{name:'Your roadmap couldn’t be loaded'}).waitFor();
     for (const name of ['Start your journey','Start Next Cycle','Enter Maintenance','Record cycle review'])
       assert.equal(await page.getByRole('button',{name}).or(page.getByRole('link',{name})).filter({visible:true}).count(),0,name);
@@ -5940,14 +6291,14 @@ test('a failed Roadmap load shows only the error, not setup, cycle or routine de
     assert.equal(await page.getByText('No routine yet',{exact:true}).isVisible(),false);
     assert.equal(await page.locator('#cycle-day').textContent(),'Plan unavailable');
     await page.unroute('**'+recovery);
-    await page.goto(origin+'/src/pages/member/recovery-plan/recovery-plan.html');
+    await page.goto(origin+'/member/recovery-plan');
     await page.locator('#recovery-status-title').getByText(/Active · Cycle 1/).waitFor();
   } finally { await browser.close(); }
 });
 
 test('the shared Activities player scrolls both ways without scrolling the page behind it', async () => {
   const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
-  const activities = origin + '/src/pages/member/training/training.html';
+  const activities = origin + '/member/activities';
   const families = [
     ['depth','depth','.practice-passage'],
     ['listening','listening','#practice-audio'],
@@ -6005,6 +6356,105 @@ test('the shared Activities player scrolls both ways without scrolling the page 
   }
 });
 
+test('Activities tabs preserve deep links, keyboard focus and the offline routine', async () => {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    await registerBrowser(context, 'Activities Tabs', 'activities-tabs@example.test');
+    await activateBrowser(context, 'depth');
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const activities = origin + '/member/activities';
+    const names = ['For You', 'Offline to-do', 'Browse Practices', 'Assigned', 'History'];
+    const tab = name => page.getByRole('tab', { name, exact: true });
+    const selected = async name => {
+      await page.getByRole('tabpanel', { name, exact: true }).waitFor();
+      assert.equal(await page.getByRole('tabpanel').count(), 1);
+      assert.equal(await tab(name).getAttribute('aria-selected'), 'true');
+      assert.equal(await page.evaluate(() => window.scrollY), 0);
+    };
+
+    await page.goto(activities + '#offline-routine');
+    await selected('Offline to-do');
+    await page.locator('#routine-list .routine-item').first().waitFor();
+    const input = page.locator('#routine-input');
+    await input.fill('Read a few pages');
+    await tab('Offline to-do').focus();
+    await page.keyboard.press('ArrowRight');
+    await selected('Browse Practices');
+    assert.equal(await tab('Browse Practices').evaluate(element => element === document.activeElement), true);
+    await page.keyboard.press('End');
+    await selected('History');
+    await page.goBack();
+    await selected('Browse Practices');
+    await tab('Offline to-do').click();
+    assert.equal(await input.inputValue(), 'Read a few pages');
+    await input.press('Enter');
+    const item = page.locator('.routine-item').filter({ hasText: 'Read a few pages' });
+    const handle = item.locator('.routine-drag-handle');
+    await handle.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.locator('#routine-doing-list').getByText('Read a few pages').waitFor();
+    await page.waitForFunction(() => document.activeElement?.classList.contains('routine-drag-handle'));
+    await page.keyboard.press('ArrowRight');
+    await page.locator('#routine-done-list').getByText('Read a few pages').waitFor();
+    await page.reload();
+    await selected('Offline to-do');
+    await page.locator('#routine-done-list').getByText('Read a few pages').waitFor();
+    await tab('Assigned').click();
+    await page.getByText('No Initiative assignments are available for this account.').waitFor();
+    await tab('For You').click();
+    await page.getByRole('link',{name:'Add task',exact:true}).click();
+    await selected('Offline to-do');
+    assert.equal(await input.evaluate(element => element === document.activeElement), true);
+
+    const shots = process.env.DEEPSPROUT_TEST_ACTIVITIES_SHOTS;
+    if (shots) await mkdir(shots, { recursive: true });
+    for (const [width, height] of [[1920,1080], [1440,900], [1366,768], [1024,768], [931,768], [768,1024], [390,844], [320,740]]) {
+      await page.setViewportSize({ width, height });
+      for (const name of names) {
+        await tab(name).click();
+        await selected(name);
+        const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+        assert.ok(scrollWidth <= width, `${name} at ${width}px scrolls to ${scrollWidth}px`);
+        if (shots && [1440, 390].includes(width)) {
+          await page.screenshot({path:join(shots, width + '-' + name.toLowerCase().replaceAll(' ', '-') + '.png')});
+        }
+      }
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await tab('Offline to-do').click();
+    const from = await handle.boundingBox();
+    const to = await page.locator('.routine-lane.is-doing header').boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await page.locator('#routine-doing-list').getByText('Read a few pages').waitFor();
+
+    await item.getByRole('button', { name: /Edit/ }).click();
+    const editor = page.getByRole('form', { name: 'Edit Read a few pages' });
+    await editor.getByLabel('Name',{exact:true}).fill('Read a chapter');
+    await editor.getByRole('button', { name: 'How often', exact: true }).click();
+    await page.getByRole('option', { name: 'Every other week', exact: true }).click();
+    await editor.getByRole('button', { name: 'Save changes' }).click();
+    const editedItem = page.locator('.routine-item').filter({ hasText: 'Read a chapter' });
+    await editedItem.getByText('Every day, every other week').waitFor();
+    await editedItem.getByRole('button', { name: /Delete/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete item' }).click();
+    await editedItem.waitFor({ state: 'detached' });
+
+    const azm = page.getByRole('button', { name: 'Open Azm, your DeepSprout guide' });
+    await azm.click();
+    assert.equal(await azm.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('both interactive practices save real results through the Activities page', async () => {
   const browser = await chromium.launch(process.env.CHROME_PATH
     ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
@@ -6014,7 +6464,7 @@ test('both interactive practices save real results through the Activities page',
     await activateBrowser(context, 'visual-observation');
     const page = await context.newPage(), errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const activities = origin + '/src/pages/member/training/training.html';
+    const activities = origin + '/member/activities';
     const shot = async (name, locator = page) => {
       if (process.env.DEEPSPROUT_TEST_PRACTICE_SHOTS) {
         await page.evaluate(async () => {
@@ -6025,8 +6475,8 @@ test('both interactive practices save real results through the Activities page',
       }
     };
     await page.goto(activities);
-    await page.locator('.practice-card[data-card=visual]').scrollIntoViewIfNeeded();
-    await page.locator('#training-types.is-visible').waitFor();
+    await page.getByRole('tab',{name:'Browse Practices'}).click();
+    await page.locator('#training-types').waitFor();
     await shot('activities', page.locator('#training-types'));
     const open = family => page.locator(`[data-session="${family}"].practice-start`).click();
     const chooseAnswer = index => page.locator(`.ip-option:has(input[value="${index}"])`).click();
@@ -6110,6 +6560,11 @@ test('both interactive practices save real results through the Activities page',
     assert.deepEqual(journal.attempts,[['digital-judgment',0,false],['visual-observation',1,true]]);
     assert.deepEqual(journal.garden,[0,0,1,0]);
     assert.equal(journal.due,'completed');
+    await page.getByRole('tab', { name: 'History', exact: true }).click();
+    const records = page.locator('#practice-history .ph-item');
+    await records.nth(1).waitFor();
+    assert.equal(await records.count(), 2);
+    assert.match(await records.last().innerText(), /Visual Observation/);
     assert.deepEqual(errors,[]);
   } finally {
     await browser.close();
@@ -6254,13 +6709,15 @@ test('Live Initiative Group Garden opens from each workspace and renders shared 
   await sql(`DELETE FROM personal.IndividualProfile WHERE PersonId=${peerPerson};
     UPDATE iam.Person SET IndividualEnabledAtUtc=NULL WHERE Id=${peerPerson};`);
   assert.equal((await f.peer.request('/api/personal-garden')).status,403);
-  const workspace = origin+'/workspaces.html?partner=live#/';
+  const workspace = origin+'/workspaces?partner=live#/';
   const scope = '?initiative='+f.initiative;
   const browser = await chromium.launch({headless:true});
   try {
     const errors = [];
     async function pageFor(account,width=1200) {
       const context = await browser.newContext({viewport:{width,height:840},reducedMotion:'reduce'});
+      // This navigation test runs entirely against the disposable app.
+      await context.route('https://fonts.googleapis.com/**',route=>route.fulfill({contentType:'text/css',body:''}));
       await context.addCookies([{name:'DeepSproutAuth',value:account.authCookie().slice('DeepSproutAuth='.length),url:origin}]);
       const page = await context.newPage();
       page.setDefaultTimeout(12000);
@@ -6294,7 +6751,7 @@ test('Live Initiative Group Garden opens from each workspace and renders shared 
     await verify(student);
 
     const individual = await pageFor(f.student);
-    await individual.goto(origin+'/src/pages/member/garden/garden.html');
+    await individual.goto(origin+'/garden');
     await individual.locator('#garden-initiative-links').getByRole('link',{name:'Initiative work',exact:true}).click();
     await verify(individual);
     await individual.route('**/api/initiative-gardens/**',route=>route.fulfill({status:503,body:'Unavailable'}));
@@ -6395,7 +6852,7 @@ test('Browser publishes Hybrid and Face-to-Face sessions from saved Initiative d
         ...(mode === 'Hybrid' ? {onlineCapacity:20,meeting:'https://zoom.us/j/12345678901'} : {})
       }]};
       await saved(await command(rep,csrf,ownerApi+'/'+id+'/draft?institution='+north,{draft,stage:5},'PUT'));
-      await page.goto(origin+'/workspaces.html?partner=live#/organization/initiatives/'+id+'/edit?institution='+north);
+      await page.goto(origin+'/workspaces?partner=live#/organization/initiatives/'+id+'/edit?institution='+north);
       try {
         await page.getByRole('heading',{name:'Publication summary'}).waitFor({timeout:12000});
       } catch {
@@ -6613,7 +7070,7 @@ test('Initiative Sessions publish and registrations sync across Institution, Exp
   const f = await workFixture('sessions-browser');
   await finishSetup(f.student);
   const browser = await chromium.launch({headless:true});
-  const workspace = origin+'/workspaces.html?partner=live#/';
+  const workspace = origin+'/workspaces?partner=live#/';
   const title = 'Browser session workshop';
   try {
     const pageErrors = [];
@@ -6712,10 +7169,11 @@ const attendanceSession = id => attendanceApi+'/sessions/'+id;
 const attendanceStaff = (f,role,id='') => attendanceApi+'/'+role+'/'+f.initiative+(id ? '/'+id : '');
 const attendanceOwn = (id,account) => account.request(attendanceApi+'/mine?session='+id).then(saved);
 
-async function attendanceFixture(f, title, modes) {
+async function attendanceFixture(f, title, modes, day = 9) {
   const id = randomUUID(), url = attendanceSession(id);
   const session = await saved(await command(f.rep,f.repToken,sessionsFor(f.initiative)+'/'+id,
-    sessionDraft({title,publish:true,onlineCapacity:10,inPersonCapacity:10}),'PUT'));
+    sessionDraft({title,publish:true,startsAt:futureDate(day)+'T15:00',endsAt:futureDate(day)+'T16:00',
+      onlineCapacity:10,inPersonCapacity:10}),'PUT'));
   const registrations = [];
   for (const [index,mode] of modes.entries()) {
     const account = [f.student,f.peer][index], token = [f.studentToken,f.peerToken][index];
@@ -6758,8 +7216,8 @@ test('Initiative attendance imports reviewed roster evidence only for the assign
 test('Initiative attendance secures QR and typed check-in and keeps factual attendance and excuse decisions separate', async () => {
   const f = await workFixture('attendance-sql');
   const qr = await attendanceFixture(f,'Mixed attendance',['InPerson','Online']);
-  const typed = await attendanceFixture(f,'Typed check-in',['InPerson','InPerson']);
-  const expiring = await attendanceFixture(f,'Expiring pass',['InPerson']);
+  const typed = await attendanceFixture(f,'Typed check-in',['InPerson','InPerson'],10);
+  const expiring = await attendanceFixture(f,'Expiring pass',['InPerson'],11);
   const checkIn = (item,credential,account=f.supervisor,token=f.superToken) => command(account,token,item.url+'/check-in',{credential});
   const record = (item,index,body) => command(f.supervisor,f.superToken,item.url+'/registrations/'+item.registrations[index].id+'/record',body);
   const pass = (item,account=f.student,token=f.studentToken) => command(account,token,item.url+'/pass',{});
@@ -6885,11 +7343,11 @@ test('Initiative attendance and excuses synchronize across authenticated Student
   const f = await workFixture('attendance-browser');
   await finishSetup(f.student);
   const open = await attendanceFixture(f,'Browser check-in session',['InPerson']);
-  const past = await attendanceFixture(f,'Browser absence session',['InPerson']);
+  const past = await attendanceFixture(f,'Browser absence session',['InPerson'],10);
   await setAttendanceWindow(f,open.id);
   await setAttendanceWindow(f,past.id,-90);
   const browser = await chromium.launch({headless:true});
-  const workspace = origin+'/workspaces.html?partner=live#/';
+  const workspace = origin+'/workspaces?partner=live#/';
   const scope = '?initiative='+f.initiative;
   const repScope = scope+'&institution='+f.north;
   const issues = [];
@@ -6995,7 +7453,7 @@ test('Guidance reads eligible SQL actions across six-question setup, practice, r
   }
   const story = await read();
   assert.equal(story.type,'HeroReels');
-  assert.equal(story.href,'/hero-reels-lab.html?flow=onboarding');
+  assert.equal(story.href,'/hero-reels?flow=onboarding');
   await saved(await owner.write('home'));
   const proposal = await read();
   assert.equal(proposal.type,'PlanPreview');
@@ -7035,7 +7493,7 @@ test('Guidance reads eligible SQL actions across six-question setup, practice, r
   await shiftRecoveryCycle(active.cycleId,5);
   const review = await read();
   assert.equal(review.type,'WeeklyReview');
-  assert.match(review.href,/weekly-review\.html\?week=1$/);
+  assert.match(review.href,/weekly-review\?week=1$/);
   assert.match(review.reason,/open review window/);
   assert.equal(await counts(),initialSchedule);
   assert.equal(await sql(`SELECT COUNT(*) FROM recovery.WeeklyReview w JOIN recovery.RecoveryCycle c ON w.CycleId=c.Id
@@ -7083,7 +7541,7 @@ test('Guidance is private and rejects writes even when external wording is reque
   assert.equal((await owner.request(guidanceApi)).status,401);
 });
 
-test('Guidance renders the same rule-based source and destination in authenticated Home and Insights', async () => {
+test('Guidance renders the rule-based source and destination in authenticated Home', async () => {
   const browser = await chromium.launch({headless:true});
   try {
     const context = await browser.newContext({viewport:{width:390,height:844}});
@@ -7091,7 +7549,7 @@ test('Guidance renders the same rule-based source and destination in authenticat
     await activateBrowser(context,'depth');
     const page = await context.newPage();
     page.setDefaultTimeout(12000);
-    await page.goto(origin+'/index.html');
+    await page.goto(origin+'/');
     const home = page.locator('#week-next');
     await home.getByText('Rule-based guidance',{exact:true}).waitFor();
     await home.getByText('Recovery Plan',{exact:true}).waitFor();
@@ -7100,19 +7558,7 @@ test('Guidance renders the same rule-based source and destination in authenticat
     await action.click();
     await page.locator('#session-dialog').waitFor();
     assert.ok(page.url().endsWith(href));
-
-    await page.goto(origin+'/src/pages/member/insights/insights.html#next');
-    const next = page.locator('#next');
-    await next.getByText('Rule-based guidance',{exact:true}).waitFor();
-    assert.equal(await next.getByRole('link',{name:/Open scheduled practice/}).getAttribute('href'),href);
-    await next.getByText('Recovery Plan',{exact:true}).waitFor();
-    assert.equal(await next.getByText(/AI.generated|retired Lab|Shield/i).count(),0);
-    await page.getByText(/^No browser usage data available\.?$/).first().waitFor();
-    await page.route('**/api/guidance',route=>route.fulfill({status:503,body:'Unavailable'}));
-    await page.reload();
-    await next.getByText('Guidance unavailable',{exact:true}).waitFor();
-    assert.equal(await next.getByRole('link').count(),0);
-    await page.locator('#glance').waitFor();
+    assert.equal(await home.getByText(/AI.generated|retired Lab|Shield/i).count(),0);
   } finally { await browser.close(); }
 });
 
@@ -7172,7 +7618,7 @@ test('Gemini guidance requires confirmation and preserves the authorized action 
 
     const page=await context.newPage();
     page.setDefaultTimeout(10000);
-    await page.goto(url+'/index.html');
+    await page.goto(url+'/');
     const home=page.locator('#week-next');
     await home.getByText('Rule-based guidance',{exact:true}).waitFor();
     const selectedLink = home.getByRole('link',{name:'Open scheduled practice'});
@@ -7189,8 +7635,8 @@ test('Gemini guidance requires confirmation and preserves the authorized action 
     assert.equal(await selectedLink.getAttribute('href'),original.nextAction.href);
     assert.equal((output.match(/Gemini fixture call \d+/g)||[]).length,1);
 
-    await page.goto(url+'/src/pages/member/insights/insights.html#next');
-    const next=page.locator('#next');
+    await page.goto(url+'/');
+    const next=page.locator('#week-next');
     await next.getByText('Rule-based guidance',{exact:true}).waitFor();
     assert.equal((output.match(/Gemini fixture call \d+/g)||[]).length,1);
     await next.getByRole('button',{name:'Explain with Gemini'}).click();
@@ -7212,7 +7658,7 @@ test('Gemini guidance requires confirmation and preserves the authorized action 
     assert.deepEqual(after.reviews,active.reviews);
     assert.deepEqual(await get('/api/personal-garden'),beforeGarden);
 
-    await page.goto(origin+'/src/pages/member/insights/insights.html#next');
+    await page.goto(origin+'/');
     await next.getByText('Gemini is unavailable here. Rule-based guidance is available.',{exact:true}).waitFor();
     assert.equal(await next.getByRole('button',{name:'Explain with Gemini'}).count(),0);
   } finally {
@@ -7406,7 +7852,7 @@ test('Shield native Chrome pairs a real Individual, enforces protection, and ret
     const gardenBefore = await readGarden();
     const page = await context.newPage();
     page.setDefaultTimeout(12000);
-    await page.goto(loopback+'/src/pages/member/shield/shield.html');
+    await page.goto(loopback+'/member/shield');
     await page.locator('#shield-verification-consent').waitFor();
     await page.locator('#connection-state',{hasText:/^Extension detected$/}).waitFor();
     const popup = await context.newPage();
@@ -7509,11 +7955,10 @@ test('Shield native Chrome pairs a real Individual, enforces protection, and ret
     await commandShield('protect',{domains:['reddit.com'],durationSeconds:30});
     await page.locator('#connection-state',{hasText:/^Site access needed$/}).waitFor();
     assert.deepEqual(await rules(),[]);
-    await page.goto(loopback+'/src/pages/member/insights/insights.html#usage');
+    await page.goto(loopback+'/member/insights#usage');
     const evidence = page.locator('#shield-sql-evidence');
     await evidence.locator('summary').click();
     await evidence.getByText(/instagram.com, youtube.com.*eligible coverage/).first().waitFor();
-    await page.getByText('Browser-observed · local demo',{exact:true}).waitFor();
     assert.equal(await page.getByText(/Lab Results/i).count(),0);
     const after = await (await context.request.get(origin+recovery)).json();
     assert.equal(after.cycleId,cycle.cycleId);
@@ -7549,7 +7994,9 @@ test('Lab retirement closes old HTTP routes for every identity and rejects old c
     }
   }
   for (const path of ['/lab.html','/src/pages/member/lab/lab.html','/src/pages/member/lab/assessment.html?test=depth-challenge']) {
-    const response = await member.request(path);
+    const redirect = await member.request(path);
+    assert.equal(redirect.status,301,path);
+    const response = await member.request(redirect.headers.get('location'));
     const html = await response.text();
     assert.equal(response.status,410,path);
     assert.match(html,/Go to Home/);
@@ -7640,21 +8087,21 @@ test('Lab retirement removes assessment navigation and results on desktop and mo
     await page.getByRole('button',{name:'Open navigation'}).click();
     assert.equal(await page.getByRole('navigation',{name:'Member navigation'}).getByRole('link',{name:'Lab',exact:true}).count(),0);
     await checkLinks();
-    await page.goto(origin+'/src/pages/member/profile/profile.html');
+    await page.goto(origin+'/member/profile');
     await page.locator('#journey-list').getByText('Personal setup').waitFor();
     await checkLinks();
-    await page.goto(origin+'/src/pages/member/onboarding/starting-point.html?view=results');
+    await page.goto(origin+'/member/starting-point?view=results');
     await page.locator('[data-stage=preview]:visible').waitFor();
     await checkLinks();
     await page.setViewportSize({width:1280,height:840});
-    await page.goto(origin+'/src/pages/member/insights/insights.html');
+    await page.goto(origin+'/member/insights');
     await page.locator('#insights[aria-busy=false]').waitFor();
-    await page.locator('#glance-grid').getByText('Offline routine',{exact:true}).waitFor();
-    assert.equal(await page.locator('#glance-grid .ins-glance-card').count(),3);
+    assert.equal(await page.getByRole('tab').count(),3);
+    await page.locator('#levels-body').waitFor();
     await checkLinks();
-    await page.goto(origin+'/src/pages/member/recovery-plan/recovery-plan.html');
+    await page.goto(origin+'/member/recovery-plan');
     await checkLinks();
-    await page.goto(origin+'/src/pages/public/landing/home.html');
+    await page.goto(origin+'/landing');
     await checkLinks();
     const retired = await page.goto(origin+'/src/pages/member/lab/assessment.html?test=digital-habits');
     assert.equal(retired.status(),410);

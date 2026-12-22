@@ -30,7 +30,7 @@ function taskSummary(s, initiativeId, pid) {
 export function renderParticipants(ctx, {role, initiatives, base}) {
   const {s, route:r} = ctx;
   const i = initiatives.find(x => x.id === (r.query.get('initiative') || ctx.localUI.initiativeId)) || initiatives.find(x => x.status === 'Published') || initiatives[0];
-  if (!i) return head({eyebrow:'APPLICATIONS & STUDENTS', title:'Applications & Students'}) + emptyState('No initiative in your scope yet.', role === 'rep' ? 'Create and publish an initiative to start receiving applications.' : 'Accept a Supervisor invitation to see its applications.', role === 'rep' ? u.link('Create an initiative', 'organization/initiatives/new', 'button primary') : '');
+  if (!i) return head({eyebrow:'APPLICATIONS & STUDENTS', title:'Applications & Students'}) + emptyState('No initiative in your scope yet.', role === 'rep' ? 'Create and publish an initiative to start receiving applications.' : 'Accept a Supervisor invitation to see its applications.', role === 'rep' ? u.link('Create an initiative', 'organization/initiatives/new', 'button primary') : '', 'people');
   ctx.localUI.initiativeId = i.id;
   const tab = r.query.get('status') || (s.admissions.some(a => a.initiativeId === i.id && a.status === 'Pending') ? 'pending' : 'accepted');
   const all = s.admissions.filter(a => a.initiativeId === i.id);
@@ -141,7 +141,7 @@ export function coachOptions(s, coaches, groupId = '') {
 export function renderGroups(ctx, {role, initiatives}) {
   const {s} = ctx;
   const i = initiatives.find(x => x.id === (ctx.route.query.get('initiative') || ctx.localUI.initiativeId)) || initiatives.find(x => x.status === 'Published') || initiatives[0];
-  if (!i) return head({eyebrow:'STUDENTS & GROUPS', title:'Students & Groups'}) + emptyState('No initiative in your scope.', 'Groups belong to an initiative.');
+  if (!i) return head({eyebrow:'STUDENTS & GROUPS', title:'Students & Groups'}) + emptyState('No initiative in your scope.', 'Groups belong to an initiative.', '', 'people');
   ctx.localUI.initiativeId = i.id;
   const sum = summary(s, i), coaches = sum.coaches, groups = sum.groups;
   const groupCard = g => {
@@ -160,7 +160,7 @@ export function renderGroups(ctx, {role, initiatives}) {
   return head({eyebrow:role === 'rep' ? 'ORGANISE THE INITIATIVE' : 'SUPERVISOR · STUDENTS & GROUPS', title:'Students & Groups', lead:'Each group has one Coach and its students. Drag a student to move them — it never uses a second seat.', meta:initiativeSwitcher(ctx, initiatives, i), actions:u.button('Create group', 'group-create', {initiative:i.id})})
     + stats([stat(sum.accepted, 'Accepted students', {of:sum.cap}), stat(groups.length, 'Groups', {hint:`${groups.filter(g => g.coachId).length} with a Coach`}), stat(coaches.length, 'Active Coaches', {hint:coaches.length ? coaches.map(c => nameOf(s, c.personId)).join(', ') : 'Invite Coaches from Staff'}), stat(sum.unallocated.length, 'Need a group', {tone:sum.unallocated.length ? 'attention' : ''})])
     + waiting
-    + (groups.length ? `<div class="iw-board">${groups.map(groupCard).join('')}</div>` : emptyState('No groups yet.', 'Create a group, choose its Coach and add students in one step.', u.button('Create group', 'group-create', {initiative:i.id})));
+    + (groups.length ? `<div class="iw-board">${groups.map(groupCard).join('')}</div>` : emptyState('No groups yet.', 'Create a group, choose its Coach and add students in one step.', u.button('Create group', 'group-create', {initiative:i.id}), 'people'));
 }
 const first = name => String(name).split(' ')[0];
 export function groupAction(action, target, ctx) {

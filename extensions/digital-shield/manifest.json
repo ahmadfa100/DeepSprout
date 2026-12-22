@@ -11,7 +11,10 @@
   "action": {"default_popup": "popup.html", "default_title": "DeepSprout Shield", "default_icon": {"16": "icons/icon-16.png", "32": "icons/icon-32.png"}},
   "incognito": "not_allowed",
   "content_scripts": [{
-    "matches": ["https://localhost/src/pages/member/*", "http://127.0.0.1/src/pages/member/*", "http://localhost/src/pages/member/*"],
+    "matches": [
+      "https://localhost/member/*", "http://127.0.0.1/member/*", "http://localhost/member/*",
+      "https://localhost/src/pages/member/*", "http://127.0.0.1/src/pages/member/*", "http://localhost/src/pages/member/*"
+    ],
     "js": ["bridge.js"], "run_at": "document_start", "all_frames": false
   }, {
     "matches": ["*://*.instagram.com/*", "*://*.youtube.com/*", "*://*.tiktok.com/*", "*://*.facebook.com/*", "*://*.x.com/*", "*://*.reddit.com/*", "*://*.snapchat.com/*", "*://*.netflix.com/*", "*://*.twitch.tv/*", "*://*.pinterest.com/*"],

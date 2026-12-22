@@ -2,7 +2,7 @@
 @{
   Layout = "~/Views/Auth/_GoogleLayout.cshtml";
   var step = ViewData["FacebookStep"] as string;
-  var login = "/src/pages/auth/login/login.html?returnUrl=" + Uri.EscapeDataString(ViewData["FacebookReturnUrl"] as string ?? "");
+  var login = "/login?returnUrl=" + Uri.EscapeDataString(ViewData["FacebookReturnUrl"] as string ?? "");
   ViewData["Title"] = step switch
   {
     "connect" => "Connect Facebook to your account",

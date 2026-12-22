@@ -8,25 +8,25 @@ using BillingSubscription = DeepSprout.Domain.V5.Subscription;
 using StripeSubscription = Stripe.Subscription;
 using CheckoutSession = Stripe.Checkout.Session;
 using Person = DeepSprout.Domain.V5.Person;
+using Organization = DeepSprout.Domain.V5.Organization;
 
 namespace DeepSprout.Web.Services;
 
 /// <summary>
-/// Stripe Sandbox billing for DeepSprout Plus (Phase 9).
+/// Stripe Sandbox billing for DeepSprout Plus and Organization Growth.
 /// Holds the configuration, the few Stripe API calls DeepSprout makes, and the one place
 /// that copies a Stripe subscription into billing.Subscription. Live keys are refused.
 /// </summary>
 public sealed class StripeBilling
 {
-    public const string Monthly = "Monthly";
-    public const string Annual = "Annual";
+    public const string Monthly = SubscriptionPlans.Monthly;
+    public const string Annual = SubscriptionPlans.Annual;
 
-    // Statuses that still occupy the person's single live subscription slot (matches the filtered unique index).
+    // Statuses that still occupy the owner's single live subscription slot (matches the filtered unique indexes).
     public static readonly string[] LiveStatuses = ["Pending", "Incomplete", "Active", "PastDue", "Unpaid", "Paused"];
 
     private readonly string? secretKey;
-    private readonly string? monthlyPriceId;
-    private readonly string? annualPriceId;
+    private readonly Dictionary<string, string?> priceIds;
     private readonly IMemoryCache cache;
     private readonly StripeClient? client;
 
@@ -34,17 +34,23 @@ public sealed class StripeBilling
     {
         this.cache = cache;
         secretKey = configuration["Stripe:SecretKey"]?.Trim();
-        monthlyPriceId = configuration["Stripe:MonthlyPriceId"]?.Trim();
-        annualPriceId = configuration["Stripe:AnnualPriceId"]?.Trim();
+        priceIds = new Dictionary<string, string?>
+        {
+            [Key(SubscriptionPlans.PersonalPlus, Monthly)] = configuration["Stripe:MonthlyPriceId"]?.Trim(),
+            [Key(SubscriptionPlans.PersonalPlus, Annual)] = configuration["Stripe:AnnualPriceId"]?.Trim(),
+            [Key(SubscriptionPlans.OrganizationGrowth, Monthly)] = configuration["Stripe:GrowthMonthlyPriceId"]?.Trim(),
+            [Key(SubscriptionPlans.OrganizationGrowth, Annual)] = configuration["Stripe:GrowthAnnualPriceId"]?.Trim()
+        };
         WebhookSecret = configuration["Stripe:WebhookSecret"]?.Trim();
         PublicOrigin = configuration["Stripe:PublicOrigin"]?.Trim().TrimEnd('/');
+        PortalConfigurationId = configuration["Stripe:PortalConfigurationId"]?.Trim();
 
-        if (string.IsNullOrEmpty(secretKey) || string.IsNullOrEmpty(monthlyPriceId) || string.IsNullOrEmpty(annualPriceId))
+        if (string.IsNullOrEmpty(secretKey) || !PricesSet(SubscriptionPlans.PersonalPlus))
             UnavailableReason = "Stripe Sandbox keys are not configured.";
         // Sandbox only: a live key (sk_live_ / rk_live_) or any unknown key type is refused, so real money is never collected.
         else if (!secretKey.StartsWith("sk_test_", StringComparison.Ordinal) && !secretKey.StartsWith("rk_test_", StringComparison.Ordinal))
             UnavailableReason = "Only a Stripe Sandbox (test mode) key is allowed.";
-        else if (!monthlyPriceId.StartsWith("price_", StringComparison.Ordinal) || !annualPriceId.StartsWith("price_", StringComparison.Ordinal))
+        else if (priceIds.Values.Any(id => !string.IsNullOrEmpty(id) && !id.StartsWith("price_", StringComparison.Ordinal)))
             UnavailableReason = "The configured Stripe Price IDs are invalid.";
         else if (!IsSafeOrigin(PublicOrigin))
             UnavailableReason = "Stripe:PublicOrigin must be an https origin, for example https://localhost:7443.";
@@ -58,49 +64,56 @@ public sealed class StripeBilling
     public string? WebhookSecret { get; }
     public bool CanReceiveWebhooks => IsConfigured && WebhookSecret?.StartsWith("whsec_", StringComparison.Ordinal) == true;
     public string? PublicOrigin { get; }
+    public string? PortalConfigurationId { get; }
+
+    /// <summary>True when Checkout can sell this plan (Growth needs its own two Stripe Prices).</summary>
+    public bool Sells(string planCode) => IsConfigured && PricesSet(planCode);
+
+    private bool PricesSet(string planCode) =>
+        !string.IsNullOrEmpty(priceIds[Key(planCode, Monthly)]) && !string.IsNullOrEmpty(priceIds[Key(planCode, Annual)]);
+
+    private static string Key(string planCode, string interval) => planCode + ":" + interval;
 
     private StripeClient Client => client ?? throw new InvalidOperationException(UnavailableReason);
-
-    /// <summary>Turns the browser's plan choice into the stored plan name. Anything else is rejected.</summary>
-    public static string? ParsePlan(string? plan) => plan?.Trim().ToLowerInvariant() switch
-    {
-        "monthly" => Monthly,
-        "annual" => Annual,
-        _ => null
-    };
 
     private static bool IsSafeOrigin(string? origin) =>
         Uri.TryCreate(origin, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
         uri.AbsolutePath == "/" && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment) &&
         string.IsNullOrEmpty(uri.UserInfo);
 
-    public sealed record PlanPrice(string PlanInterval, string PriceId, int AmountMinor, string Currency);
+    public sealed record PlanPrice(string PlanCode, string PlanInterval, string PriceId, int AmountMinor, string Currency);
 
     /// <summary>
-    /// Reads the configured Price from Stripe and checks it before any Checkout uses it:
-    /// sandbox, active, USD, recurring with the expected interval. Cached for ten minutes.
+    /// Reads the configured Price from Stripe and checks it before any Checkout uses it: sandbox, active, USD,
+    /// recurring with the expected interval, and exactly the amount in SubscriptionPlans. Cached for ten minutes.
     /// </summary>
-    public async Task<PlanPrice> GetPlanPrice(string planInterval, CancellationToken ct)
+    public async Task<PlanPrice> GetPlanPrice(string planCode, string planInterval, CancellationToken ct)
     {
-        var priceId = planInterval == Annual ? annualPriceId! : monthlyPriceId!;
+        var priceId = priceIds[Key(planCode, planInterval)];
+        if (string.IsNullOrEmpty(priceId)) throw new InvalidOperationException($"No Stripe Price is configured for {planCode} {planInterval}.");
+        var expected = SubscriptionPlans.UsdCents(planCode, planInterval);
         return (await cache.GetOrCreateAsync("stripe-price:" + priceId, async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10);
             var price = await new PriceService(Client).GetAsync(priceId, cancellationToken: ct);
             var interval = planInterval == Annual ? "year" : "month";
             if (price.Livemode || !price.Active || price.Currency != "usd" || price.Type != "recurring" ||
-                price.Recurring?.Interval != interval || price.Recurring.IntervalCount != 1 ||
-                !(price.UnitAmount is > 0 and <= int.MaxValue))
-                throw new InvalidOperationException($"The configured {planInterval} Stripe Price is not a valid sandbox USD {interval}ly price.");
-            return new PlanPrice(planInterval, price.Id, (int)price.UnitAmount.Value, "USD");
+                price.Recurring?.Interval != interval || price.Recurring.IntervalCount != 1 || price.UnitAmount != expected)
+                throw new InvalidOperationException($"The configured {planCode} {planInterval} Stripe Price is not the sandbox USD {interval}ly price of {expected} cents.");
+            return new PlanPrice(planCode, planInterval, price.Id, (int)price.UnitAmount.Value, "USD");
         }))!;
     }
 
-    /// <summary>Reuses the person's Stripe Customer from earlier subscriptions, or creates one from the verified account email.</summary>
+    /// <summary>Which plan a Stripe Price belongs to, or null for a price DeepSprout did not configure.</summary>
+    public string? PlanOfPrice(string? priceId) =>
+        priceId is null ? null : priceIds.FirstOrDefault(pair => pair.Value == priceId).Key?.Split(':')[0];
+
+    /// <summary>Reuses the person's Stripe Customer from earlier personal subscriptions, or creates one from the verified account email.</summary>
     /// <remarks>Idempotency keys use the person's random PublicId: row numbers repeat in every database, Stripe keys must not.</remarks>
     public async Task<string> CustomerFor(DeepSproutV5DbContext db, Person person, string email, CancellationToken ct)
     {
-        var existing = await db.Set<BillingSubscription>().Where(row => row.PersonId == person.Id)
+        var existing = await db.Set<BillingSubscription>()
+            .Where(row => row.PersonId == person.Id && row.OrganizationId == null && row.StripeCustomerId != null)
             .OrderByDescending(row => row.Id).Select(row => row.StripeCustomerId).FirstOrDefaultAsync(ct);
         if (existing is not null) return existing;
 
@@ -113,14 +126,33 @@ public sealed class StripeBilling
         return customer.Id;
     }
 
+    /// <summary>One Stripe Customer per organization, shared by its representatives. Receipts go to the paying representative's verified email.</summary>
+    public async Task<string> OrganizationCustomerFor(DeepSproutV5DbContext db, Organization organization, string email, CancellationToken ct)
+    {
+        var existing = await db.Set<BillingSubscription>()
+            .Where(row => row.OrganizationId == organization.Id && row.StripeCustomerId != null)
+            .OrderByDescending(row => row.Id).Select(row => row.StripeCustomerId).FirstOrDefaultAsync(ct);
+        if (existing is not null) return existing;
+
+        var customer = await new CustomerService(Client).CreateAsync(new CustomerCreateOptions
+        {
+            Email = email,
+            Name = organization.Name,
+            Metadata = new Dictionary<string, string> { ["deepsprout_organization_id"] = organization.Id.ToString() }
+        }, new RequestOptions { IdempotencyKey = $"deepsprout-org-customer-{organization.PublicId}" }, ct);
+        return customer.Id;
+    }
+
     /// <summary>Creates the Stripe-hosted Checkout page for one Pending subscription row.</summary>
-    public async Task<CheckoutSession> CreateCheckoutSession(BillingSubscription row, Guid personPublicId, DateTime now, CancellationToken ct)
+    public async Task<CheckoutSession> CreateCheckoutSession(BillingSubscription row, Guid ownerPublicId, DateTime now, CancellationToken ct)
     {
         var metadata = new Dictionary<string, string>
         {
             ["deepsprout_subscription_id"] = row.Id.ToString(),
-            ["deepsprout_person_id"] = row.PersonId.ToString()
+            ["deepsprout_person_id"] = row.PersonId.ToString(),
+            ["deepsprout_plan"] = row.PlanCode
         };
+        if (row.OrganizationId is long organizationId) metadata["deepsprout_organization_id"] = organizationId.ToString();
         var session = await new SessionService(Client).CreateAsync(new SessionCreateOptions
         {
             Mode = "subscription",
@@ -132,12 +164,31 @@ public sealed class StripeBilling
             ExpiresAt = now.AddMinutes(35),
             Metadata = metadata,
             SubscriptionData = new SessionSubscriptionDataOptions { Metadata = metadata }
-        }, new RequestOptions { IdempotencyKey = $"deepsprout-checkout-{personPublicId}-{row.Id}" }, ct);
+        }, // Row ids and PublicIds repeat when a database is restored from a backup; the creation time keeps the key unique.
+        new RequestOptions { IdempotencyKey = $"deepsprout-checkout-{ownerPublicId}-{row.Id}-{row.CreatedAtUtc.Ticks}" }, ct);
 
         if (session.Livemode || !Uri.TryCreate(session.Url, UriKind.Absolute, out var url) ||
             url.Scheme != Uri.UriSchemeHttps || url.Host != "checkout.stripe.com")
             throw new InvalidOperationException("Stripe returned an unexpected Checkout URL.");
         return session;
+    }
+
+    /// <summary>
+    /// Opens Stripe's customer billing portal for one customer (payment method, invoices, cancellation at period end).
+    /// Changes made there come back through the signed webhook like any other change.
+    /// </summary>
+    public async Task<string> CreatePortalSession(string customerId, string returnPath, CancellationToken ct)
+    {
+        var session = await new Stripe.BillingPortal.SessionService(Client).CreateAsync(new Stripe.BillingPortal.SessionCreateOptions
+        {
+            Customer = customerId,
+            ReturnUrl = PublicOrigin + returnPath,
+            Configuration = string.IsNullOrEmpty(PortalConfigurationId) ? null : PortalConfigurationId
+        }, cancellationToken: ct);
+        if (session.Livemode || !Uri.TryCreate(session.Url, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps ||
+            url.Host != "billing.stripe.com")
+            throw new InvalidOperationException("Stripe returned an unexpected billing portal URL.");
+        return session.Url;
     }
 
     public Task<CheckoutSession> GetCheckoutSession(string id, CancellationToken ct) =>
@@ -198,5 +249,5 @@ public sealed class StripeBilling
             .FromSqlInterpolated($"SELECT * FROM [billing].[Subscription] WITH (UPDLOCK) WHERE [Id] = {id}")
             .SingleOrDefaultAsync(ct);
 
-    public static string Money(long amountMinor) => (amountMinor / 100m).ToString("$#,##0.00", System.Globalization.CultureInfo.InvariantCulture);
+    public static string Money(long amountMinor) => SubscriptionPlans.Money(amountMinor, "USD");
 }

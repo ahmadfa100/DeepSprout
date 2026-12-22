@@ -19,7 +19,10 @@ export async function serveInsights(baseline) {
     const path = new URL(req.url, 'http://localhost').pathname;
     const asset = resolve(publicRoot, '.' + path);
     try {
-      if (views[path]) {
+      if (path === '/src/data/practices.json') {
+        // The app serves this catalog from App_Data (without answer keys); the page only needs titles and types.
+        res.writeHead(200, {'Content-Type':'application/json'}).end(await readFile(join(web, 'App_Data', 'practices.json')));
+      } else if (views[path]) {
         const view = baseline && path === insightsPath ? join(baseline, views[path]) : join(web, 'Views', 'Member', views[path]);
         const html = await readFile(view, 'utf8');
         res.writeHead(200, {'Content-Type':'text/html'}).end(html.replaceAll('@@', '@'));

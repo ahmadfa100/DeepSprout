@@ -149,6 +149,8 @@ public sealed class InitiativeSessionRegistrationController(DeepSproutV5DbContex
         var capacity = input.Mode == "Online" ? session.OnlineCapacity : session.InPersonCapacity;
         if (capacity is int limit && await Active(db).CountAsync(row => row.SessionId == session.Id && row.Mode == input.Mode, ct) >= limit)
             return Conflict("This participation mode is full.");
+        if (await SessionTeam.ScheduleConflict(db, actor, session, ct) is { } clash)
+            return Conflict($"You are already scheduled for “{clash}” at this time.");
         var saved = new SessionRegistration { PublicId = input.RequestId, SessionId = session.Id, PersonId = actor,
             Mode = input.Mode, Status = "Confirmed", RegisteredAtUtc = now, CreatedAtUtc = now };
         db.Add(saved);

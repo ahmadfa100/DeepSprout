@@ -33,6 +33,9 @@ test('Shield accepts only the exact HTTPS development origin and the two loopbac
  assert.equal(APP_ORIGIN,'https://localhost:7443');
  assert.deepEqual(ORIGINS,['https://localhost:7443','http://127.0.0.1:8897','http://localhost:8897']);
  assert(appURL('https://localhost:7443/src/pages/member/shield/shield.html'));
+ assert(appURL('https://localhost:7443/member/shield'));
+ assert(!appURL('https://localhost:7443/workspaces?partner=live'));
+ assert(!appURL('https://localhost:7444/member/shield'));
  for(const u of ['http://localhost:7443/src/pages/member/shield/shield.html','https://localhost:7444/src/pages/member/shield/shield.html','https://127.0.0.1:7443/src/pages/member/shield/shield.html','https://localhost:7443/shield.html','https://localhost:7443/workspaces.html','https://user:pass@localhost:7443/src/pages/member/shield/shield.html','https://localhost.evil.test:7443/src/pages/member/shield/shield.html','https://evil.test/src/pages/member/shield/shield.html'])assert(!appURL(u),u);
 });
 test('Shield bridge, manifest and package agree on origins, routes, version and runtime files',()=>{
@@ -43,8 +46,11 @@ test('Shield bridge, manifest and package agree on origins, routes, version and 
  const [relay]=m.content_scripts;
  assert.deepEqual(relay.js,['bridge.js']);
  // Match patterns cannot carry ports; each pattern must cover one policy origin's host and scheme on the member route only.
- assert.deepEqual(relay.matches,['https://localhost/src/pages/member/*','http://127.0.0.1/src/pages/member/*','http://localhost/src/pages/member/*']);
- for(const origin of ORIGINS){const u=new URL(origin);assert(relay.matches.includes(`${u.protocol}//${u.hostname}/src/pages/member/*`),origin);}
+ const matches = ['/member/*', '/src/pages/member/*'].flatMap(path => ORIGINS.map(origin => {
+   const url = new URL(origin);
+   return `${url.protocol}//${url.hostname}${path}`;
+ }));
+ assert.deepEqual(relay.matches,matches);
  const files=[m.background.service_worker,m.action.default_popup,...Object.values(m.icons),...Object.values(m.action.default_icon),...m.content_scripts.flatMap(s=>s.js),'popup.js','popup.css','reminder.html','reminder.js','reminder.css'];
  for(const file of files)assert(fs.existsSync(new URL(file,dir)),file);
  const project=fs.readFileSync(new URL('../../src/DeepSprout.Web/DeepSprout.Web.csproj',import.meta.url),'utf8');

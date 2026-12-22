@@ -1,6 +1,6 @@
 import * as kit from '../../shared/task-kit.js';
 import {workspaceRequest} from '../workspace-api.js';
-import {attemptDetails,changeMethod,fields,instructions} from './submission-fields.js';
+import {assessment,attemptDetails,changeMethod,fields,grade,instructions} from './submission-fields.js';
 
 const api = '/api/initiative-work/mine';
 const statusLabel = value => ({InProgress:'In Progress',NeedsRevision:'Needs Revision'}[value] || value);
@@ -17,7 +17,8 @@ function card(task) {
     const review = row.reviews.at(-1);
     return {id:task.id+':'+row.attemptNo, text:row.body, attempt:row.attemptNo, submitted:row.submittedAtUtc,
       created:row.submittedAtUtc, status:statusLabel(review?.decision || 'Submitted'),
-      feedback:review?.feedback, reviewedAt:review?.decidedAtUtc, liveMarkup:attemptDetails(row),
+      feedback:review?.feedback, reviewedAt:review?.decidedAtUtc, gradeMarkup:grade(review,terms.assessment),
+      liveMarkup:attemptDetails(row)+row.reviews.slice(0,-1).map(item=>grade(item,terms.assessment)).join(''),
       waiting:row.method === 'Physical' && !row.receivedAtUtc ? 'Awaiting receipt confirmation.' : ''};
   });
   const submission = attempts.at(-1);
@@ -30,7 +31,8 @@ function card(task) {
     required:terms.isRequired, status:statusLabel(task.status), groupName:task.groupName, coach:task.author,
     activity:'Initiative assignment', audience:'you', actionable:task.canWork,
     canStart:task.canWork && task.status === 'Assigned', overdue:task.overdue, submission, textOnly:true, schedule,
-    liveFields:fields(terms.submission,task.uploadLimits),resourceMarkup:instructions(terms.submission),
+    liveFields:fields(terms.submission,task.uploadLimits),
+    resourceMarkup:instructions(terms.submission)+assessment(terms.assessment,task.resources),
     locked:!task.canWork, lockedReason:['Assigned','InProgress','NeedsRevision','Cancelled','Expired'].includes(task.status) ?
       task.cancelReason || 'This assignment is read-only until its schedule and group access allow work.' : ''};
 }
@@ -59,17 +61,14 @@ export function save(task, step, form) {
 export const mountMethods = host => host?.addEventListener('change',event=>changeMethod(event.target));
 
 export function mountActivities(host) {
-  const section = document.getElementById('assigned');
   const count = document.getElementById('assigned-count');
   let tasks = [];
   const refresh = async () => {
     try {
       tasks = await load();
-      section.hidden = !tasks.length && location.hash !== '#assigned';
       count.textContent = tasks.length ? tasks.length+' Initiative assignment(s)' : '';
       host.innerHTML = render(tasks,'live-individual-work');
     } catch {
-      section.hidden = false;
       count.textContent = '';
       host.innerHTML = '<p class="form-error" role="alert">Assignments could not be loaded. Refresh to try again.</p>';
     }
@@ -103,10 +102,6 @@ export function mountActivities(host) {
     const start = event.target.closest('[data-action=live-task-start]');
     if (start) change(start,start.dataset.id,'start');
   });
-  window.addEventListener('hashchange',()=>{
-    if (location.hash === '#assigned') { section.hidden = false; section.scrollIntoView({block:'start'}); }
-  });
-  if (location.hash === '#assigned') section.hidden = false;
   host.innerHTML = '<p role="status">Loading assignments…</p>';
-  refresh().then(()=>{ if (location.hash === '#assigned') section.scrollIntoView({block:'start'}); });
+  refresh();
 }

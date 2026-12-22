@@ -57,14 +57,14 @@ export function render(ctx) {
     const body = group ? card(group.name,`<p>${esc(group.description || '')}</p><dl class="preview-facts">
       <div><dt>Coach</dt><dd>${esc(group.coach || 'Unassigned')}</dd></div>
       <div><dt>Active students</dt><dd>${esc(group.memberCount)}</dd></div></dl>`) :
-      emptyState('No current group',selected?.canAccess ? 'Your group will appear when you are placed.' : 'Current group access requires active Initiative participation.');
+      emptyState('No current group',selected?.canAccess ? 'Your group will appear when you are placed.' : 'Current group access requires active Initiative participation.','','people');
     return head({eyebrow:selected?.title || 'STUDENT',title:'My Group',meta:picker})+body+history;
   }
   const hero = `<section class="hero student-hero"><div><p class="eyebrow">STUDENT WORKSPACE</p>
     <h1>Welcome, ${esc(data.displayName.split(' ')[0])}.</h1>
     ${selected ? `<p>${esc(selected.title)} · ${esc(selected.organizer)}</p>${pill(selected.status)}` : ''}
     </div></section>`;
-  if (!selected) return hero + emptyState('No Initiative participation yet','Your Student workspace opens when an Institution accepts your application.');
+  if (!selected) return hero + emptyState('No Initiative participation yet','Your Student workspace opens when an Institution accepts your application.','','initiatives');
   const application = data.applications?.find(row=>row.id === selected.applicationId);
   const controls = application ? `<div class="actions">
     ${['Pending','Queued','Offered'].includes(application.status) ? `<a class="button quiet" href="/account/initiative-terms/${esc(application.id)}">Review participation terms</a>` : ''}

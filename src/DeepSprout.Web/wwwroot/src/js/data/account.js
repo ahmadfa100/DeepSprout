@@ -1063,7 +1063,7 @@
         const ended = server.status==='Ended';
         return [{id:'cycle-review',title:ended?`Cycle ${server.cycleNumber} has ended`:'Your cycle review is saved',
           reason:ended?'Review the practices, routine check-ins, and evidence recorded during your cycle.':'Open your Roadmap to choose what to do next.',
-          action:ended?'Review my cycle':'Open my Roadmap',href:href('src/pages/member/recovery-plan/recovery-plan.html#recovery-control')}];
+          action:ended?'Review my cycle':'Open my Roadmap',href:href('member/recovery-plan#recovery-control')}];
       }
 
       if (!data.user.goal) {
@@ -1072,7 +1072,7 @@
           title: 'Answer six quick questions',
           reason: 'Your goal, the apps that pull you in and the time you have shape a first Week 1 proposal.',
           action: 'Start your journey',
-          href: href('src/pages/member/onboarding/onboarding.html')
+          href: href('member/onboarding')
         });
       } else if (!current) {
         steps.push({
@@ -1080,7 +1080,7 @@
           title: server?.cycleNumber>1?'Your next cycle preview is ready':'Your Week 1 proposal is ready',
           reason: server?.cycleNumber>1?'Review the proposed schedule before starting your next cycle.':'Built from your six answers. Nothing starts until you review it and choose to activate it.',
           action: 'Review my Week 1 plan',
-          href: href('src/pages/member/onboarding/starting-point.html')
+          href: href('member/starting-point')
         });
 
       }
@@ -1093,7 +1093,7 @@
             title: `Week ${current.week} review · due ${format.relativeDays(days)}`,
             reason: `Your week ${current.week} review is due ${format.relativeDays(days)}, ${format.date(review.nextDue, { weekday: true })}. Its answers set next week's load.`,
             action: 'Open weekly review',
-            href: href('src/pages/member/weekly-review/weekly-review.html')
+            href: href('member/weekly-review')
           });
         }
       }
@@ -1109,7 +1109,7 @@
           title: `${type.title}: level ${type.level + 1} is open`,
           reason: `Your valid ${type.title} attempts at level ${type.level} meet the requirement for level ${type.level + 1}.`,
           action: `Try level ${type.level + 1}`,
-          href: href('src/pages/member/training/training.html#training-types')
+          href: href('member/activities#training-types')
         });
       } else if (closest) {
         const left = closest.required - closest.validAtLevel;
@@ -1118,7 +1118,7 @@
           title: `${closest.title}: ${closest.validAtLevel} of ${closest.required} toward level ${closest.level + 1}`,
           reason: `${left} more valid ${closest.title} ${left === 1 ? 'attempt' : 'attempts'} at level ${closest.level} will meet the requirement for level ${closest.level + 1}. You have ${closest.validAtLevel} of ${closest.required}.`,
           action: `Start ${closest.title}`,
-          href: href('src/pages/member/training/training.html#training-types')
+          href: href('member/activities#training-types')
         });
       }
 
@@ -1128,7 +1128,7 @@
           title: 'No browser data yet',
           reason: 'There is no browser data yet because the Chrome extension is not connected. Nothing about screen time is shown until it is.',
           action: 'Connect the extension',
-          href: href('src/pages/member/shield/shield.html')
+          href: href('member/shield')
         });
       }
 
@@ -1138,7 +1138,7 @@
           title: 'Start an offline routine',
           reason: 'You have no offline routine yet. One small item you can tick off is enough to start.',
           action: 'Add a routine item',
-          href: href('src/pages/member/training/training.html#offline-routine')
+          href: href('member/activities#offline-routine')
         });
       }
 
@@ -1674,7 +1674,7 @@
     if (!state) return null;
     const from = document.referrer ? new URL(document.referrer) : null;
     if (state.stage === 'Story' && document.body?.dataset.page === 'home' &&
-        from?.origin === location.origin && from.pathname === '/hero-reels-lab.html' &&
+        from?.origin === location.origin && from.pathname === '/hero-reels' &&
         from.searchParams.get('flow') === 'onboarding') {
       return writeQuickSetup(state, 'home');
     }

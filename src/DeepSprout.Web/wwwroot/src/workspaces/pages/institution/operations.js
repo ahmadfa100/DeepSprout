@@ -71,7 +71,7 @@ export function renderSessions(ctx, {role, initiatives}) {
   const {s, route:r} = ctx;
   if (r.id) return renderSessionDetail(ctx, r.id, role, initiatives);
   const i = pickInitiative(ctx, initiatives);
-  if (!i) return head({eyebrow:'SESSIONS & WORKSHOPS', title:'Sessions & workshops'}) + emptyState('No initiative yet.', 'Sessions belong to an initiative.', role === 'rep' ? u.link('Create an initiative', 'organization/initiatives/new', 'button primary') : '');
+  if (!i) return head({eyebrow:'SESSIONS & WORKSHOPS', title:'Sessions & workshops'}) + emptyState('No initiative yet.', 'Sessions belong to an initiative.', role === 'rep' ? u.link('Create an initiative', 'organization/initiatives/new', 'button primary') : '', 'schedule');
   const sessions = s.sessions.filter(x => x.initiativeId === i.id).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const calendar = r.query.get('view') === 'calendar';
   const sum = summary(s, i);
@@ -84,7 +84,7 @@ export function renderSessions(ctx, {role, initiatives}) {
   };
   const list = calendar
     ? monthCalendar(ctx, i, sessions, role)
-    : `<div class="iw-card iw-reveal">${sessions.length ? u.table(['Session','When','Mode & seats','Supervisor','Status','Actions'], sessions.map(ss => ({search:ss.title, status:ss.status, cells:[`<a class="iw-row-link" href="${u.href(`${r.area}/${r.page}/${ss.id}`)}">${esc(ss.title)}</a><small>${esc(ss.speaker || '')}</small>`, `${esc(sessionWhen(ss))}<small>${esc(ss.timezone || 'Asia/Amman')}</small>`, `${esc(ss.format)}<small>${esc(seatsText(s, ss))}</small>`, supervisorChip(s, ss), `${pill(ss.status)}${ss.closedOut ? '<small>Attendance closed</small>' : ''}`, actionsFor(ss)]}))) : emptyState('No sessions yet.', 'Add an online, in-person or hybrid session. Session registration is separate from initiative membership.', role === 'rep' ? u.button('Create session', 'session-create', {initiative:i.id}) : '')}</div>`;
+    : `<div class="iw-card iw-reveal">${sessions.length ? u.table(['Session','When','Mode & seats','Supervisor','Status','Actions'], sessions.map(ss => ({search:ss.title, status:ss.status, cells:[`<a class="iw-row-link" href="${u.href(`${r.area}/${r.page}/${ss.id}`)}">${esc(ss.title)}</a><small>${esc(ss.speaker || '')}</small>`, `${esc(sessionWhen(ss))}<small>${esc(ss.timezone || 'Asia/Amman')}</small>`, `${esc(ss.format)}<small>${esc(seatsText(s, ss))}</small>`, supervisorChip(s, ss), `${pill(ss.status)}${ss.closedOut ? '<small>Attendance closed</small>' : ''}`, actionsFor(ss)]}))) : emptyState('No sessions yet.', 'Add an online, in-person or hybrid session. Session registration is separate from initiative membership.', role === 'rep' ? u.button('Create session', 'session-create', {initiative:i.id}) : '', 'schedule')}</div>`;
   return head({eyebrow:role === 'rep' ? 'TIME TOGETHER' : 'SUPERVISOR · SCHEDULE', title:role === 'rep' ? 'Sessions & workshops' : 'Schedule', lead:'Plan sessions, see who is coming, and make sure each one has a Supervisor to take attendance.', meta:initiativeSwitcher(ctx, initiatives, i), actions:role === 'rep' ? u.button('Create session', 'session-create', {initiative:i.id}) : ''})
     + (sum.needsSupervisor.length ? `<div class="iw-banner is-warning iw-reveal">${u.icon('shield')}<div><strong>${sum.needsSupervisor.length} session${sum.needsSupervisor.length === 1 ? '' : 's'} need${sum.needsSupervisor.length === 1 ? 's' : ''} a Supervisor.</strong><p>Attendance confirmation is disabled until an active Supervisor is assigned. ${sum.supervisors.length ? 'Assign duty from the session row.' : 'Invite a Supervisor from Team & Groups first.'}</p></div>${role === 'rep' && !sum.supervisors.length ? u.link('Invite a Supervisor', withInitiative('organization/team', i), 'button quiet small') : ''}</div>` : '')
     + tabs([['List', withInitiative(`${r.area}/${r.page}`, i), 'list'], ['Calendar', withInitiative(`${r.area}/${r.page}?view=calendar`, i), 'calendar']], calendar ? 'calendar' : 'list') + list;
@@ -211,7 +211,7 @@ export function sessionAction(action, target, ctx) {
 export function renderExcuses(ctx, {role, initiatives, embed = null}) {
   const {s, route:r} = ctx;
   const i = pickInitiative(ctx, initiatives);
-  if (!i) return head({eyebrow:'EXCUSES', title:role === 'rep' ? 'Attendance & excuses' : 'Notes & excuses'}) + emptyState('No initiative in your scope.', 'Excuses belong to a specific missed session.');
+  if (!i) return head({eyebrow:'EXCUSES', title:role === 'rep' ? 'Attendance & excuses' : 'Notes & excuses'}) + emptyState('No initiative in your scope.', 'Excuses belong to a specific missed session.', '', 'schedule');
   const all = (s.excuses || []).filter(e => e.initiativeId === i.id).sort((a, b) => String(b.created).localeCompare(String(a.created)));
   const waiting = role === 'rep' ? all.filter(e => e.status === 'Recommended' || (e.status === 'Submitted' && !activeGrantsFor(s, i.id, 'supervisor').length)) : all.filter(e => e.status === 'Submitted');
   const sum = summary(s, i);

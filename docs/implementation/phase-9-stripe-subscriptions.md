@@ -2,6 +2,8 @@
 
 **Status:** implemented 4 December 2026. A graduation demonstration in **Stripe Sandbox**: test cards only, no real money. Live keys are refused by the server.
 
+> **Superseded in part (22 December 2026, v5-lean-5).** Plans, limits, Organization Growth, JoPACC/CliQ, the billing portal and the enforcement switch are described in [subscriptions-and-entitlements.md](subscriptions-and-entitlements.md). The webhook, idempotency and Sandbox rules below still apply. "Plus unlocks nothing" is no longer true: Plus carries real limits, which are enforced only when `Subscriptions:EnforcementEnabled` is true.
+
 ## 1. What it does
 
 - **Free** stays the default and needs no Stripe account. Quick Setup, HeroReels, Recovery, the four Meaningful Practices, Offline Routine, Insights and earned Garden progress never depend on payment.

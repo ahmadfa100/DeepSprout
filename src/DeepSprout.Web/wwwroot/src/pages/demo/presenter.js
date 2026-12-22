@@ -7,7 +7,6 @@
  * explicit confirmation. Other people's journals are never read or changed.
  */
 (() => {
-  const root = '../../../';
   const status = document.getElementById('dp-status');
   const dialog = document.getElementById('dp-dialog');
   const params = new URLSearchParams(location.search);
@@ -16,11 +15,11 @@
   const say = (message, tone = '') => { status.textContent = message; status.dataset.tone = tone; };
 
   const INDIVIDUALS = [
-    {person: 'p-rania', role: 'Individual · presentation journey', scenario: 'rania-active-journey', go: 'index.html?demo=1',
+    {person: 'p-rania', role: 'Individual · presentation journey', scenario: 'rania-active-journey', go: '/?demo=1',
       points: ['Week 3 of an active Recovery Plan', 'Six setup answers', 'Depth Level 2 · Visual observation recorded', 'Accepted Initiative · waiting-list place']},
-    {person: 'p-ahmad', role: 'Individual · original seeded story', go: 'index.html?demo=1',
+    {person: 'p-ahmad', role: 'Individual · original seeded story', go: '/?demo=1',
       points: ['Frozen on Sat 17 Jan 2026, day 13', 'Legacy records shown honestly as legacy', 'Two Initiative registrations']},
-    {fresh: true, role: 'Fresh first run', go: 'register.html',
+    {fresh: true, role: 'Fresh first run', go: '/register',
       points: ['Register → Azm → six questions → story → Home at Level 1', 'Explicit plan activation', 'Independent of the prepared journeys']}
   ];
   const PARTNERS = [
@@ -52,7 +51,7 @@
     if (personId) repo.signInAs(personId); else repo.signOut();
     try { sessionStorage.removeItem('deepsprout-account-choice'); } catch { /* ignore */ }
     if (!personId) try { sessionStorage.setItem('deepsprout-account-choice', 'empty'); } catch { /* ignore */ }
-    location.href = root + go;
+    location.href = go;
   };
 
   /* -------------------------------------------------- scenario restore */
@@ -125,7 +124,7 @@
 
     document.getElementById('dp-partners').innerHTML = PARTNERS.map(([id, role, note]) => `<article class="dp-card dp-card-small${me?.id === id ? ' is-current' : ''}">
       <p class="dp-role">${esc(role)}</p><h3>${esc(name(id))}</h3><p class="dp-note">${esc(note)}</p>
-      <button type="button" class="dp-btn dp-btn-line" data-enter="${id}" data-go="workspaces.html#/auth/workspaces">Open workspace</button></article>`).join('');
+      <button type="button" class="dp-btn dp-btn-line" data-enter="${id}" data-go="/workspaces#/auth/workspaces">Open workspace</button></article>`).join('');
 
     document.getElementById('dp-resets').innerHTML = `
       <article class="dp-card dp-card-small"><h3>Ahmad’s seeded story</h3><p class="dp-note">Removes changes made on top of the original seeded record.</p><button type="button" class="dp-btn dp-btn-line" data-reset="ahmad">Restore seeded story</button></article>

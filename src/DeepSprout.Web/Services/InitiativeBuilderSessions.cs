@@ -125,6 +125,10 @@ internal static class InitiativeBuilderSessions
                 if (session.DraftScheduleJson is null &&
                     (session.StartsAtUtc <= now || session.StartsAtUtc < starts || session.EndsAtUtc > ends))
                     errors.Add("Schedule the session in the future and within the initiative period.");
+                if (errors.Count == 0 && session.DraftScheduleJson is null &&
+                    await SessionTeam.TeamConflict(db, session, session.HostPersonId, teamChanges.LastOrDefault(change =>
+                        change.Row == session)?.Supervisors ?? [], ct) is { } clash)
+                    errors.Add(clash);
                 if (errors.Count > 0)
                     blockers.Add($"Session {index + 1}: {string.Join(" ", errors)}");
                 else

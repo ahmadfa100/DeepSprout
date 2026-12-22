@@ -7,9 +7,9 @@ export const unreadCount = () => request('/unread').then(reply=>reply.unread);
 
 const date = value => new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Amman',dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
 const button = (label,action,id = '') => `<button type="button" class="button quiet small" data-notice="${action}" data-id="${esc(id)}">${esc(label)}</button>`;
-const safeLink = value => /^\/(?:workspaces\.html\?|src\/pages\/member\/explore\/explore\.html\?)/.test(value || '');
+const safeLink = value => /^\/(?:workspaces(?:\.html)?|member\/explore|src\/pages\/member\/explore\/explore\.html)\?/.test(value || '');
 
-export function mountNotifications(host,{pageSize = 20,onUnread = ()=>{}} = {}) {
+export function mountNotifications(host,{pageSize = 20,onUnread = ()=>{},empty = '<p>No in-app updates yet.</p>'} = {}) {
   let page = 1, data, detail, loading = false;
   const heading = '<strong>In-app updates</strong>';
 
@@ -23,7 +23,7 @@ export function mountNotifications(host,{pageSize = 20,onUnread = ()=>{}} = {}) 
         `<a href="${root}/${esc(item.id)}/open">Open related record</a>` : '<p>The related record is unavailable.</p>'}</div>` : ''}</li>`).join('');
     host.innerHTML = `${heading}<p>${data.unread} unread</p><p data-notice-error class="form-error" role="alert" hidden></p>
       ${data.unread ? button('Mark all as read','all') : ''}
-      ${items ? `<ul>${items}</ul>` : '<p>No in-app updates yet.</p>'}
+      ${items ? `<ul>${items}</ul>` : empty}
       <div class="actions">${page > 1 ? button('Newer updates','newer') : ''}${data.hasMore ? button('Older updates','older') : ''}</div>`;
     onUnread(data.unread);
   }

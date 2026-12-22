@@ -1,0 +1,87 @@
+@model JoPaccPaymentViewModel
+@{
+  string Time(DateTime? value) => value?.ToString("d MMM yyyy, HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture) ?? "—";
+  var pending = Model.Status == "Pending";
+  var (tone, icon, title, lead) = Model.Status switch
+  {
+    "Paid" => ("success", "i-check", "Payment verified", $"JoPACC confirmed the payment to DeepSprout's server. {Model.PlanName} is active" + (Model.PeriodEndUtc is null ? "." : $" until {Time(Model.PeriodEndUtc)}.")),
+    "Failed" => ("problem", "i-alert", "Payment was not completed", "JoPACC reported that this CliQ payment failed. Nothing was activated and you can try again."),
+    "Cancelled" => ("neutral", "i-cross", "Payment cancelled", "This CliQ payment was cancelled. Nothing was activated."),
+    "Expired" => ("neutral", "i-clock", "Payment request expired", "JoPACC did not report a final result in time. Nothing was activated, and you can start a new payment."),
+    _ => ("waiting", "i-clock", "Awaiting payment verification", "Your payment request was sent to JoPACC. DeepSprout activates the plan only after JoPACC reports a final, settled result to our server.")
+  };
+}
+<!doctype html>
+<html lang="en">
+<head>
+  @await Html.PartialAsync("~/Views/Billing/_BillingHead.cshtml", "CliQ payment")
+</head>
+<body class="ds-cycle" data-page="pricing" data-root="/">
+  @await Html.PartialAsync("~/Views/Billing/_BillingIcons.cshtml")
+  <div data-site-header></div>
+
+  <main class="billing-page ds-cycle-shell">
+    <header class="ds-cycle-header">
+      <h1>CliQ payment</h1>
+      <nav class="ds-cycle-tabs" aria-label="Billing"><a href="/billing/subscription" role="tab" aria-selected="false">My subscription</a></nav>
+    </header>
+
+    <section class="bl-status ds-cycle-card" data-tone="@tone" aria-labelledby="payment-title"
+             data-payment-status="@Model.Status.ToLowerInvariant()" data-verify-url="@(pending && Model.Submitted ? $"/billing/payment/{Model.Reference}/verify" : null)">
+      <div class="bl-status-head">
+        <span class="bl-status-icon" aria-hidden="true"><svg><use href="#@icon"/></svg></span>
+        <div><p class="bl-kicker">JoPACC Sandbox · @(Model.Renewal ? "manual renewal" : "first payment")</p><h1 id="payment-title">@title</h1></div>
+      </div>
+      <p class="bl-lead">@lead</p>
+
+      @if (Model.SubmitError is not null)
+      {
+        <p class="bl-note" data-tone="error" role="alert"><svg aria-hidden="true"><use href="#i-alert"/></svg><span>@Model.SubmitError</span></p>
+      }
+
+      <dl class="bl-facts">
+        <div><dt>Plan</dt><dd>@Model.PlanName · @(Model.Annual ? "Yearly" : "Monthly")</dd></div>
+        @if (Model.OrganizationName is not null) {<div><dt>For</dt><dd>@Model.OrganizationName</dd></div>}
+        <div><dt>Amount</dt><dd>@Model.AmountText</dd></div>
+        <div><dt>Renewal</dt><dd>Manual</dd></div>
+        <div><dt>JoPACC reference</dt><dd>@(Model.ReferenceShort ?? "Not sent yet")</dd></div>
+        <div><dt>JoPACC reports</dt><dd>@(Model.ProviderResult ?? "—")</dd></div>
+        <div><dt>Started</dt><dd>@Time(Model.CreatedAtUtc)</dd></div>
+        <div><dt>@(pending ? "Last checked" : "Checked")</dt><dd data-last-checked>@Time(Model.LastCheckedAtUtc)</dd></div>
+        @if (pending) {<div><dt>Waits until</dt><dd>@Time(Model.ExpiresAtUtc)</dd></div>}
+      </dl>
+
+      @if (pending && Model.ProviderResult == "Accepted")
+      {
+        <p class="bl-fine">“Accepted” means JoPACC received the request. It is not proof that money moved, so the plan is not active yet. The JoPACC Sandbox never reports a settled result, so this payment will expire without charging anything.</p>
+      }
+      <p class="bl-live" role="status" aria-live="polite" data-verify-message></p>
+
+      <div class="bl-actions">
+        @if (pending)
+        {
+          @if (Model.Submitted)
+          {
+            <form method="post" action="/billing/payment/@Model.Reference/verify">@Html.AntiForgeryToken()<button class="ds-cycle-button" type="submit"><svg aria-hidden="true"><use href="#i-refresh"/></svg> Check status</button></form>
+          }
+          else
+          {
+            <form method="post" action="/billing/payment/@Model.Reference/retry" data-once>@Html.AntiForgeryToken()<button class="ds-cycle-button" type="submit">Send again</button></form>
+          }
+          <form method="post" action="/billing/payment/@Model.Reference/cancel">@Html.AntiForgeryToken()<button class="bl-button is-danger" type="submit">Cancel payment</button></form>
+        }
+        else if (Model.Status == "Paid")
+        {
+          <a class="ds-cycle-button" href="@Model.ManagePath">View my subscription</a>
+        }
+        else
+        {
+          <a class="ds-cycle-button" href="/pricing">Back to Premium</a>
+          <a class="bl-button" href="@Model.ManagePath">My subscription</a>
+        }
+      </div>
+    </section>
+  </main>
+  <div data-site-footer></div>
+</body>
+</html>

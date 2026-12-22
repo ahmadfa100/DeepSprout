@@ -24,9 +24,11 @@ const web = join(root, 'src', 'DeepSprout.Web');
 const database = 'DeepSproutBillingTest_' + randomUUID().replaceAll('-', '');
 const connection = `Server=localhost;Database=${database};Integrated Security=True;Encrypt=True;TrustServerCertificate=True`;
 const artifacts = process.env.DEEPSPROUT_BILLING_ARTIFACTS || join(tmpdir(), 'deepsprout-billing-artifacts');
-const pricing = '/src/pages/public/pricing/pricing.html';
-const register = '/src/pages/auth/register/register.html';
-const login = '/src/pages/auth/login/login.html';
+const pricing = '/pricing';
+// v5-lean-5: Pricing links to the checkout review page, which holds the checkout form.
+const review = plan => '/billing/checkout?plan=plus&interval=' + plan;
+const register = '/register';
+const login = '/login';
 const password = 'Billing-test-1234!';
 const signingKey = randomUUID() + randomUUID();
 const events = ['checkout.session.completed', 'checkout.session.expired', 'customer.subscription.created',
@@ -150,7 +152,7 @@ function session() {
       }) });
       assert.equal(response.status, 302, 'sign-in must redirect');
     },
-    async checkout(fields, page = pricing) {
+    async checkout(fields, page = review('monthly')) {
       const csrf = await token(page);
       assert.ok(csrf, page + ' must render an antiforgery token');
       return request('/billing/checkout', { method: 'POST', body: new URLSearchParams({ __RequestVerificationToken: csrf, ...fields }) });
@@ -286,17 +288,18 @@ after(async () => {
 });
 
 // ── tests ───────────────────────────────────────────────────────────────────────────────────────────────
-test('schema: 61 application tables, 3 billing tables, Identity intact', async () => {
-  assert.equal(await sql(`SELECT COUNT(*) FROM sys.tables WHERE name NOT LIKE 'AspNet%' AND name <> '__EFMigrationsHistory'`), '61');
-  assert.equal(await sql(`SELECT STRING_AGG(name, ',') WITHIN GROUP (ORDER BY name) FROM sys.tables WHERE SCHEMA_NAME(schema_id) = 'billing'`), 'Payment,Subscription,WebhookEvent');
+test('schema: 63 application tables, 4 billing tables (v5-lean-5), Identity intact', async () => {
+  assert.equal(await sql(`SELECT COUNT(*) FROM sys.tables WHERE name NOT LIKE 'AspNet%' AND name <> '__EFMigrationsHistory'`), '63');
+  assert.equal(await sql(`SELECT STRING_AGG(name, ',') WITHIN GROUP (ORDER BY name) FROM sys.tables WHERE SCHEMA_NAME(schema_id) = 'billing'`), 'Payment,Subscription,UsageCounter,WebhookEvent');
   assert.equal(await sql(`SELECT COUNT(*) FROM sys.tables WHERE name LIKE 'AspNet%'`), '7');
 });
 
 test('anonymous visitors cannot start Checkout or read Admin billing', async () => {
   const anonymous = session();
   const page = await (await anonymous.request(pricing)).text();
-  assert.match(page, /Stripe Sandbox/);
-  assert.match(page, /login\.html\?returnUrl=%2Fsrc%2Fpages%2Fpublic%2Fpricing%2Fpricing\.html%3Fplan%3Dmonthly/, 'paid plans send visitors through sign-in with a safe return');
+  assert.match(page, /Card via Stripe/);
+  assert.ok(page.includes('href="/billing/checkout?plan=plus&amp;interval=annual"'), 'Premium defaults to the yearly checkout review');
+  assert.match((await anonymous.request(review('monthly'))).headers.get('location'), /^\/login\?returnUrl=%2Fbilling%2Fcheckout%3Fplan%3Dplus%26interval%3Dmonthly/, 'paid plans send visitors through sign-in with a safe return');
   assert.doesNotMatch(page, /action="\/billing\/checkout"/, 'no checkout form for visitors');
   const checkout = await anonymous.request('/billing/checkout', { method: 'POST', body: new URLSearchParams({ plan: 'monthly' }) });
   assert.ok([302, 400, 401].includes(checkout.status) && !String(checkout.headers.get('location')).includes('stripe.com'));
@@ -349,10 +352,11 @@ test('REAL SANDBOX: monthly Checkout with a test card → webhook → Active Plu
   const page = await context.newPage();
   await page.goto(origin + pricing);
   await shot(page, 'pricing-pending-desktop');
-  await page.locator('#plan-monthly [data-checkout]').click();
+  await page.goto(origin + review('monthly'));
+  await page.locator('[data-checkout-form] button[type=submit]').click();
   await payOnStripe(page, '4242424242424242', 'monthly');
   await page.waitForURL(/\/billing\/checkout\/return\?session_id=cs_test_/, { timeout: 90_000 });
-  await page.getByText('Your Plus membership is active.').waitFor({ timeout: 90_000 });
+  await page.getByText('DeepSprout Plus is active').waitFor({ timeout: 90_000 });
   await shot(page, 'checkout-return-active');
   const [row] = await rows(id);
   assert.equal(row.status, 'Active');
@@ -366,7 +370,7 @@ test('REAL SANDBOX: monthly Checkout with a test card → webhook → Active Plu
   assert.equal(subscription.metadata.deepsprout_person_id, String(id));
   cleanupSubscriptions.push(row.subscription);
   await page.goto(origin + '/billing/subscription');
-  await page.getByText('Plus Monthly').first().waitFor();
+  await page.getByText('$3.99 / month').first().waitFor();
   await shot(page, 'my-subscription-active-desktop');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin + pricing);
@@ -388,7 +392,7 @@ test('a success redirect without a webhook activates nothing; other people canno
   const [pending] = await rows(b.id);
   const forged = await b.account.request('/billing/checkout/return?session_id=' + pending.checkout);
   const html = await forged.text();
-  assert.match(html, /Confirming your subscription/);
+  assert.match(html, /Confirming your payment/);
   assert.doesNotMatch(html, /Your Plus membership is active/);
   assert.equal((await rows(b.id))[0].status, 'Pending', 'reaching the success URL never activates Plus');
   const other = await (await people.a.account.request('/billing/checkout/return?session_id=' + pending.checkout)).text();
@@ -401,7 +405,7 @@ test('REAL SANDBOX: cancelled Checkout closes the session and charges nothing', 
   const b = people.b;
   const [pending] = await rows(b.id);
   const cancelled = await b.account.request('/billing/checkout/cancelled');
-  assert.match(await cancelled.text(), /No payment was taken/);
+  assert.match(await cancelled.text(), /nothing was charged/);
   assert.equal((await rows(b.id))[0].status, 'Expired');
   assert.equal((await stripe('/v1/checkout/sessions/' + pending.checkout)).status, 'expired', 'the unpaid Stripe Checkout can no longer be paid');
   assert.deepEqual(await payments(b.id), []);
@@ -413,7 +417,8 @@ test('REAL SANDBOX: declined card, then retry → annual Plus, one paid invoice'
   const context = await browserFor(b.account);
   const page = await context.newPage();
   await page.goto(origin + pricing);
-  await page.locator('#plan-annual [data-checkout]').click();
+  await page.goto(origin + review('annual'));
+  await page.locator('[data-checkout-form] button[type=submit]').click();
   const frame = await payOnStripe(page, '4000000000000002', 'annual-declined');
   await frame.getByText(/declined/i).first().waitFor({ timeout: 60_000 });
   await shot(page, 'stripe-declined');
@@ -424,7 +429,7 @@ test('REAL SANDBOX: declined card, then retry → annual Plus, one paid invoice'
   await frame.locator('#payment-numberInput').fill('4242424242424242');
   await frame.locator('[data-testid="payment-form-submit-button"]').click();
   await page.waitForURL(/\/billing\/checkout\/return/, { timeout: 90_000 });
-  await page.getByText('Your Plus membership is active.').waitFor({ timeout: 90_000 });
+  await page.getByText('DeepSprout Plus is active').waitFor({ timeout: 90_000 });
   await context.close();
   const live = (await rows(b.id)).find(row => row.status === 'Active');
   assert.equal(live.plan, 'Annual');
@@ -472,14 +477,14 @@ test('REAL SANDBOX: replayed and out-of-order events change nothing', async () =
   await waitFor(async () => await sql(`SELECT COUNT(*) FROM billing.WebhookEvent WHERE EventType = 'customer.subscription.updated' AND Status = 'Processed'`) !== '0', 'real update webhook');
   assert.equal((await rows(a.id))[0].ending, true);
   const html = await (await a.account.request('/billing/subscription')).text();
-  assert.match(html, /Plus ends on/);
+  assert.match(html, /Ends at period end/);
   assert.match(html, /Keep my subscription/);
 });
 
 test('user isolation: own data only, own cancellation only, no Admin access', async () => {
   const a = people.a, b = people.b;
   const aPage = await (await a.account.request('/billing/subscription')).text();
-  assert.match(aPage, /Plus Monthly/);
+  assert.match(aPage, /\$3\.99 \/ month/);
   assert.doesNotMatch(aPage, /Plus Annual/, "A never sees B's annual plan");
   const before = (await rows(b.id)).find(row => row.status === 'Active');
   await a.account.post('/billing/subscription/resume', '/billing/subscription');
@@ -519,9 +524,9 @@ test('REAL SANDBOX test clock: renewal creates one paid invoice; cancellation at
   assert.equal(await sql(`SELECT CASE WHEN EndedAtUtc IS NOT NULL THEN 1 ELSE 0 END FROM billing.Subscription WHERE StripeSubscriptionId = '${subscription.id}'`), '1');
   assert.equal((await payments(owner.id)).filter(item => item.status === 'Paid').length, 2, 'no charge after cancellation; history kept');
   const page = await (await owner.account.request('/billing/subscription')).text();
-  assert.match(page, /on DeepSprout Free/);
-  assert.match(page, /Subscription history/);
-  const recovery = await owner.account.request('/src/pages/member/recovery-plan/recovery-plan.html');
+  assert.match(page, /Free includes the complete recovery journey/);
+  assert.match(page, /Payment history/);
+  const recovery = await owner.account.request('/member/recovery-plan');
   assert.equal(recovery.status, 200, 'Free core features stay available after Plus ends');
 });
 
@@ -534,8 +539,8 @@ test('REAL SANDBOX test clock: failed renewal moves the subscription to Past due
   await waitFor(async () => (await rows(owner.id))[0].status === 'PastDue', 'past due status', 120_000);
   const page = await (await owner.account.request('/billing/subscription')).text();
   assert.match(page, /Payment past due/);
-  assert.match(page, /Payment failed/);
-  assert.equal((await owner.account.request('/src/pages/member/garden/garden.html')).status, 200, 'Garden stays available');
+  assert.match(page, />Failed</);
+  assert.equal((await owner.account.request('/garden')).status, 200, 'Garden stays available');
 });
 
 test('Platform Admin sees SQL-backed Sandbox metrics', async () => {
@@ -558,7 +563,7 @@ test('Platform Admin sees SQL-backed Sandbox metrics', async () => {
   assert.ok(data.payments.every(row => !('stripeInvoiceId' in row) && !('stripeCustomerId' in row)), 'no Stripe identifiers or payment details exposed');
   const context = await browserFor(admin.account);
   const page = await context.newPage();
-  await page.goto(origin + '/workspaces.html?community=live#/admin/billing');
+  await page.goto(origin + '/workspaces?community=live#/admin/billing');
   await page.getByText('Gross Sandbox collected').waitFor({ timeout: 30_000 });
   await shot(page, 'admin-billing-desktop');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -581,10 +586,10 @@ test('persistence: subscription survives logout, sign-in and an application rest
   const fresh = session();
   await fresh.signIn(a.email, '', false);
   const html = await (await fresh.request('/billing/subscription')).text();
-  assert.match(html, /Plus Monthly/);
-  assert.match(html, /Plus ends on/);
-  assert.match(html, /\$3\.99 USD/);
+  assert.match(html, /\$3\.99 \/ month/);
+  assert.match(html, /Ends at period end/);
+  assert.match(html, /\$3\.99</);
   const pricingHtml = await (await fresh.request(pricing)).text();
-  assert.match(pricingHtml, /Current plan/);
+  assert.match(pricingHtml, /Your plan/);
   assert.match(pricingHtml, /Manage subscription/);
 });

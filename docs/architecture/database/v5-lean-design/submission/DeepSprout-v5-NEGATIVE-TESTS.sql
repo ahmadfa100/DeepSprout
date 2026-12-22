@@ -334,6 +334,113 @@ BEGIN TRY BEGIN TRAN;
   ROLLBACK; INSERT #r VALUES (N'T51 event marked Processed without a processed time', N'REJECT', N'FAIL', N'accepted');
 END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T51 event marked Processed without a processed time', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
 GO
+-- T52–T57 v5-lean-4 Web Push (ops.PushSubscription): one row per browser endpoint, consistent revocation -----------------------
+BEGIN TRY BEGIN TRAN;
+  INSERT ops.PushSubscription (PersonId, Endpoint, P256dh, Auth, DeviceLabel) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), 'https://fcm.googleapis.com/fcm/send/test-a', 'BBGNg1nOwfj1xJ6xJbZ9y3Rk4y7vdfCrEhZpCw9g0X9uP5sGg4o4BC0Yd1gYxYw7pYbS4Y8xg9m5JxXqgT8o1aA', 'f2b9Qe0rTnWm8sKc3pZ1xQ', N'Chrome on Windows');
+  ROLLBACK; INSERT #r VALUES (N'T52 push device for a person (positive control)', N'ACCEPT', N'PASS', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T52 push device for a person (positive control)', N'ACCEPT', N'FAIL', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT ops.PushSubscription (PersonId, Endpoint, P256dh, Auth, DeviceLabel) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), 'https://fcm.googleapis.com/fcm/send/test-b', 'BBGNg1nOwfj1xJ6xJbZ9y3Rk4y7vdfCrEhZpCw9g0X9uP5sGg4o4BC0Yd1gYxYw7pYbS4Y8xg9m5JxXqgT8o1aA', 'f2b9Qe0rTnWm8sKc3pZ1xQ', N'Chrome on Windows');
+  INSERT ops.PushSubscription (PersonId, Endpoint, P256dh, Auth, DeviceLabel) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'layla.demo@example.com'), 'https://fcm.googleapis.com/fcm/send/test-b', 'BBGNg1nOwfj1xJ6xJbZ9y3Rk4y7vdfCrEhZpCw9g0X9uP5sGg4o4BC0Yd1gYxYw7pYbS4Y8xg9m5JxXqgT8o1aA', 'f2b9Qe0rTnWm8sKc3pZ1xQ', N'Chrome on Windows');
+  ROLLBACK; INSERT #r VALUES (N'T53 the same browser endpoint stored twice', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T53 the same browser endpoint stored twice', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT ops.PushSubscription (PersonId, Endpoint, P256dh, Auth, DeviceLabel) VALUES (-1, 'https://fcm.googleapis.com/fcm/send/test-c', 'BBGNg1nOwfj1xJ6xJbZ9y3Rk4y7vdfCrEhZpCw9g0X9uP5sGg4o4BC0Yd1gYxYw7pYbS4Y8xg9m5JxXqgT8o1aA', 'f2b9Qe0rTnWm8sKc3pZ1xQ', N'Chrome on Windows');
+  ROLLBACK; INSERT #r VALUES (N'T54 push device for a person who does not exist', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T54 push device for a person who does not exist', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT ops.PushSubscription (PersonId, Endpoint, P256dh, Auth, DeviceLabel, RevokedAtUtc) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), 'https://fcm.googleapis.com/fcm/send/test-d', 'BBGNg1nOwfj1xJ6xJbZ9y3Rk4y7vdfCrEhZpCw9g0X9uP5sGg4o4BC0Yd1gYxYw7pYbS4Y8xg9m5JxXqgT8o1aA', 'f2b9Qe0rTnWm8sKc3pZ1xQ', N'Chrome on Windows', SYSUTCDATETIME());
+  ROLLBACK; INSERT #r VALUES (N'T55 revoked device without a reason', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T55 revoked device without a reason', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT ops.PushSubscription (PersonId, Endpoint, P256dh, Auth, DeviceLabel, RevokedAtUtc, RevokeReason) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), 'https://fcm.googleapis.com/fcm/send/test-e', 'BBGNg1nOwfj1xJ6xJbZ9y3Rk4y7vdfCrEhZpCw9g0X9uP5sGg4o4BC0Yd1gYxYw7pYbS4Y8xg9m5JxXqgT8o1aA', 'f2b9Qe0rTnWm8sKc3pZ1xQ', N'Chrome on Windows', SYSUTCDATETIME(), N'Deleted');
+  ROLLBACK; INSERT #r VALUES (N'T56 unknown revoke reason', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T56 unknown revoke reason', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT ops.PushSubscription (PersonId, Endpoint, P256dh, Auth, DeviceLabel, FailureCount) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), 'https://fcm.googleapis.com/fcm/send/test-f', 'BBGNg1nOwfj1xJ6xJbZ9y3Rk4y7vdfCrEhZpCw9g0X9uP5sGg4o4BC0Yd1gYxYw7pYbS4Y8xg9m5JxXqgT8o1aA', 'f2b9Qe0rTnWm8sKc3pZ1xQ', N'Chrome on Windows', -1);
+  ROLLBACK; INSERT #r VALUES (N'T57 negative failure count', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T57 negative failure count', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+-- T58–T69 v5-lean-5: organization plans, JoPACC/CliQ payment attempts, monthly usage counters ---------------------------------
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Provider, Status, Currency, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Monthly', N'JoPACC', N'Pending', 'JOD', 2829);
+  INSERT billing.Payment (SubscriptionId, Provider, IdempotencyKey, Status, BillingReason, AmountMinor, Currency, InvoiceCreatedAtUtc) VALUES (SCOPE_IDENTITY(), N'JoPACC', NEWID(), N'Pending', N'manual_first', 2829, 'JOD', SYSUTCDATETIME());
+  ROLLBACK; INSERT #r VALUES (N'T58 JoPACC subscription and pending attempt in JOD (positive control)', N'ACCEPT', N'PASS', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T58 JoPACC subscription and pending attempt in JOD (positive control)', N'ACCEPT', N'FAIL', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Provider, Status, Currency, StripeCustomerId, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Monthly', N'JoPACC', N'Pending', 'JOD', 'cus_test_a', 2829);
+  ROLLBACK; INSERT #r VALUES (N'T59 JoPACC subscription carrying a Stripe customer', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T59 JoPACC subscription carrying a Stripe customer', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripePriceId, Currency, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Monthly', N'Pending', 'cus_test_a', 'price_test_m', 'JOD', 2829);
+  ROLLBACK; INSERT #r VALUES (N'T60 Stripe subscription priced in JOD', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T60 Stripe subscription priced in JOD', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanCode, PlanInterval, Status, StripeCustomerId, StripePriceId, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'OrganizationGrowth', N'Monthly', N'Pending', 'cus_test_a', 'price_test_g', 2900);
+  ROLLBACK; INSERT #r VALUES (N'T61 Organization Growth without an organization', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T61 Organization Growth without an organization', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  DECLARE @o bigint = (SELECT TOP 1 Id FROM org.Organization ORDER BY Id);
+  INSERT billing.Subscription (PersonId, OrganizationId, PlanCode, PlanInterval, Status, StripeCustomerId, StripePriceId, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), @o, N'OrganizationGrowth', N'Monthly', N'Pending', 'cus_test_o', 'price_test_g', 2900);
+  INSERT billing.Subscription (PersonId, OrganizationId, PlanCode, PlanInterval, Provider, Status, Currency, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'sami.student@example.com'), @o, N'OrganizationGrowth', N'Annual', N'JoPACC', N'Pending', 'JOD', 176541);
+  ROLLBACK; INSERT #r VALUES (N'T62 second live Growth subscription for one organization', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T62 second live Growth subscription for one organization', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  DECLARE @p bigint = (SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com');
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripePriceId, UnitAmountMinor) VALUES (@p, N'Monthly', N'Pending', 'cus_test_a', 'price_test_m', 399);
+  INSERT billing.Subscription (PersonId, OrganizationId, PlanCode, PlanInterval, Status, StripeCustomerId, StripePriceId, UnitAmountMinor) VALUES (@p, (SELECT TOP 1 Id FROM org.Organization ORDER BY Id), N'OrganizationGrowth', N'Monthly', N'Pending', 'cus_test_o', 'price_test_g', 2900);
+  ROLLBACK; INSERT #r VALUES (N'T63 personal Plus and organization Growth for the same payer (positive control)', N'ACCEPT', N'PASS', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T63 personal Plus and organization Growth for the same payer (positive control)', N'ACCEPT', N'FAIL', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Provider, Status, Currency, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Monthly', N'JoPACC', N'Pending', 'JOD', 2829);
+  DECLARE @s bigint = SCOPE_IDENTITY();
+  INSERT billing.Payment (SubscriptionId, Provider, IdempotencyKey, Status, AmountMinor, Currency, InvoiceCreatedAtUtc) VALUES (@s, N'JoPACC', NEWID(), N'Pending', 2829, 'JOD', SYSUTCDATETIME());
+  INSERT billing.Payment (SubscriptionId, Provider, IdempotencyKey, Status, AmountMinor, Currency, InvoiceCreatedAtUtc) VALUES (@s, N'JoPACC', NEWID(), N'Pending', 2829, 'JOD', SYSUTCDATETIME());
+  ROLLBACK; INSERT #r VALUES (N'T64 two pending JoPACC attempts for one subscription', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T64 two pending JoPACC attempts for one subscription', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Provider, Status, Currency, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Monthly', N'JoPACC', N'Pending', 'JOD', 2829);
+  DECLARE @s bigint = SCOPE_IDENTITY(), @k uniqueidentifier = NEWID();
+  INSERT billing.Payment (SubscriptionId, Provider, IdempotencyKey, Status, AmountMinor, Currency, InvoiceCreatedAtUtc) VALUES (@s, N'JoPACC', @k, N'Expired', 2829, 'JOD', SYSUTCDATETIME());
+  INSERT billing.Payment (SubscriptionId, Provider, IdempotencyKey, Status, AmountMinor, Currency, InvoiceCreatedAtUtc) VALUES (@s, N'JoPACC', @k, N'Pending', 2829, 'JOD', SYSUTCDATETIME());
+  ROLLBACK; INSERT #r VALUES (N'T65 the same JoPACC idempotency key reused', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T65 the same JoPACC idempotency key reused', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.Subscription (PersonId, PlanInterval, Status, StripeCustomerId, StripeSubscriptionId, StripePriceId, UnitAmountMinor) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'Monthly', N'Active', 'cus_test_a', 'sub_test_p', 'price_test_m', 399);
+  INSERT billing.Payment (SubscriptionId, Status, AmountMinor, InvoiceCreatedAtUtc) VALUES (SCOPE_IDENTITY(), N'Failed', 399, SYSUTCDATETIME());
+  ROLLBACK; INSERT #r VALUES (N'T66 Stripe payment without an invoice', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T66 Stripe payment without an invoice', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.UsageCounter (PersonId, OrganizationId, Metric, PeriodStart, Used) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), (SELECT TOP 1 Id FROM org.Organization ORDER BY Id), N'AzmRequest', '2026-12-01', 1);
+  ROLLBACK; INSERT #r VALUES (N'T67 usage counter with two owners', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T67 usage counter with two owners', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  DECLARE @p bigint = (SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com');
+  INSERT billing.UsageCounter (PersonId, Metric, PeriodStart, Used) VALUES (@p, N'AzmRequest', '2026-12-01', 1);
+  INSERT billing.UsageCounter (PersonId, Metric, PeriodStart, Used) VALUES (@p, N'AzmRequest', '2026-12-01', 2);
+  ROLLBACK; INSERT #r VALUES (N'T68 two usage rows for one person, metric and month', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T68 two usage rows for one person, metric and month', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
+BEGIN TRY BEGIN TRAN;
+  INSERT billing.UsageCounter (PersonId, Metric, PeriodStart, Used) VALUES ((SELECT Id FROM iam.Person WHERE NormalizedEmail = N'omar.student@example.com'), N'AzmRequest', '2026-12-15', -1);
+  ROLLBACK; INSERT #r VALUES (N'T69 usage mid-month period or negative usage', N'REJECT', N'FAIL', N'accepted');
+END TRY BEGIN CATCH IF @@TRANCOUNT > 0 ROLLBACK; INSERT #r VALUES (N'T69 usage mid-month period or negative usage', N'REJECT', N'PASS', LEFT(ERROR_MESSAGE(), 200)); END CATCH;
+GO
 SELECT Id, Test, Expect, Result, Detail FROM #r ORDER BY Id;
 SELECT SUM(CASE WHEN Result = N'PASS' THEN 1 ELSE 0 END) AS Passed, SUM(CASE WHEN Result = N'FAIL' THEN 1 ELSE 0 END) AS Failed, SUM(CASE WHEN Result = N'INFO' THEN 1 ELSE 0 END) AS Info FROM #r;
 GO

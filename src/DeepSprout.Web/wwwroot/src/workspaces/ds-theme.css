@@ -576,13 +576,14 @@ body {
 /* =====================================================================
    10 · Drop-lists
    ===================================================================== */
-/* Closed state for every native select (same selector weight as the rule it replaces). */
-:where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native) {
+/* Native select controls share the workspace theme, including Attendance. */
+:where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) {
   -webkit-appearance: none; appearance: none;
-  min-height: 48px; padding: 0 44px 0 18px;
+  min-height: 48px; min-width: 0; max-width: 100%; padding: 0 44px 0 18px;
+  text-overflow: ellipsis;
   border: 1px solid var(--dt-line-strong);
   border-radius: var(--dt-r-pill);
-  background: linear-gradient(180deg, #fff, #fcf9f2);
+  background-color: #fcf9f2;
   background-image: var(--dt-chevron), linear-gradient(180deg, #fff, #fcf9f2);
   background-repeat: no-repeat; background-position: right 16px center, 0 0; background-size: 16px, 100% 100%;
   color: var(--dt-ink); font: inherit; font-size: 14.5px; font-weight: 550;
@@ -590,25 +591,28 @@ body {
   cursor: pointer;
   transition: border-color .2s, box-shadow .25s var(--dt-ease), transform .2s;
 }
-:where(.main:not([data-page="attendance"]), #workspace-dialog) .field select:not([multiple]):not([size]):not(.iw-picker-native) { border-radius: var(--dt-r-sm); font-weight: 500; }
-:where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):hover { border-color: var(--dt-sage-300); box-shadow: inset 0 1px 0 #fff, 0 10px 20px -12px rgb(17 56 43 / 35%); }
-:where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):focus-visible { outline: none; border-color: var(--dt-forest-600); box-shadow: 0 0 0 4px rgb(42 106 79 / 14%); }
-.topbar select.workspace-select:not([multiple]):not([size]):not(.iw-picker-native) {
+:where(.main, #workspace-dialog) .field select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) { border-radius: var(--dt-r-sm); font-weight: 500; }
+:where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])):enabled:hover { border-color: var(--dt-sage-300); box-shadow: inset 0 1px 0 #fff, 0 10px 20px -12px rgb(17 56 43 / 35%); }
+:where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])):focus-visible { outline: 2px solid var(--dt-forest-600); outline-offset: 2px; border-color: var(--dt-forest-600); }
+:where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])):disabled {
+  opacity: .65; cursor: not-allowed; box-shadow: none;
+}
+.topbar select.workspace-select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) {
   max-width: 300px; min-width: 230px; min-height: 50px; padding-left: 22px; font-size: 15px; font-weight: 600;
   border-color: rgb(255 255 255 / 95%);
   box-shadow: 0 0 0 1px rgb(17 56 43 / 6%), 0 8px 18px -12px rgb(17 56 43 / 40%), inset 0 1px 0 #fff;
 }
 /* Scope pickers ("Start Today · Published") read as a single pill. */
-:where(.main:not([data-page="attendance"])) .iw-scope {
+:where(.main) .iw-scope {
   padding: 6px 10px 6px 18px; gap: 12px; min-height: 52px;
   border: 1px solid rgb(255 255 255 / 92%); border-radius: var(--dt-r-pill);
   background: linear-gradient(180deg, #fff, #fbf8f0);
   box-shadow: var(--dt-shadow);
   transition: box-shadow .3s var(--dt-ease), transform .3s var(--dt-ease);
 }
-:where(.main:not([data-page="attendance"])) .iw-scope:hover { box-shadow: var(--dt-shadow-lift); transform: translateY(-1px); }
-:where(.main:not([data-page="attendance"])) .iw-scope .icon { width: 22px; height: 22px; color: var(--dt-forest-600); }
-:where(.main:not([data-page="attendance"])) .iw-scope.is-select select:not([multiple]):not([size]):not(.iw-picker-native) {
+:where(.main) .iw-scope:hover { box-shadow: var(--dt-shadow-lift); transform: translateY(-1px); }
+:where(.main) .iw-scope .icon { width: 22px; height: 22px; color: var(--dt-forest-600); }
+:where(.main) .iw-scope.is-select select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) {
   min-height: 38px; border: 0; box-shadow: none; background-color: transparent;
   background-image: var(--dt-chevron); background-position: right 6px center; background-size: 16px;
   padding: 0 34px 0 2px; font-size: 15px; font-weight: 650;
@@ -616,23 +620,24 @@ body {
 
 /* Customizable select: a real styled list where the browser supports it. */
 @supports (appearance: base-select) {
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native) {
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) {
     appearance: base-select;
     display: inline-flex; align-items: center;
     background-image: linear-gradient(180deg, #fff, #fcf9f2);
     background-size: 100% 100%;
   }
-  :where(.main:not([data-page="attendance"])) .iw-scope.is-select select:not([multiple]):not([size]):not(.iw-picker-native) { background-image: none; }
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native)::picker-icon {
-    content: ""; width: 16px; height: 16px; margin-left: auto;
+  :where(.main) .iw-scope.is-select select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) { background-image: none; }
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden]))::picker-icon {
+    content: ""; width: 16px; height: 16px; flex: none; margin-inline-start: auto;
     background: var(--dt-chevron) center / 16px no-repeat;
     transition: rotate .35s var(--dt-spring);
   }
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):open::picker-icon { rotate: 180deg; }
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native) { padding-right: 16px; gap: 10px; }
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native)::picker(select) {
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])):open::picker-icon { rotate: 180deg; }
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) { padding-right: 16px; gap: 10px; }
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden]))::picker(select) {
     appearance: base-select;
-    min-width: anchor-size(width);
+    min-width: min(anchor-size(width), calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
     max-height: min(380px, 60vh);
     margin-block: 8px;
     padding: 6px;
@@ -644,21 +649,22 @@ body {
     transform-origin: top center;
     transition: opacity .2s var(--dt-ease), translate .28s var(--dt-ease), scale .28s var(--dt-ease), display .28s allow-discrete, overlay .28s allow-discrete;
   }
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):open::picker(select) { opacity: 1; translate: 0; scale: 1; }
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])):open::picker(select) { opacity: 1; translate: 0; scale: 1; }
   @starting-style {
-    :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):open::picker(select) { opacity: 0; translate: 0 -6px; scale: .98; }
+    :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])):open::picker(select) { opacity: 0; translate: 0 -6px; scale: .98; }
   }
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native) option {
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) option {
     display: flex; align-items: center; gap: 10px;
+    white-space: normal; overflow-wrap: anywhere;
     padding: 10px 14px; border-radius: 12px;
     color: var(--dt-text); font-size: 14px; font-weight: 500;
     transition: background .15s, color .15s;
   }
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native) option:is(:hover, :focus-visible) { background: var(--dt-sage-50); color: var(--dt-ink); outline: none; }
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native) option:checked { background: linear-gradient(90deg, #e3eddb, #eef3e7); color: var(--dt-forest-900); font-weight: 650; }
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native) option::checkmark { order: 1; margin-left: auto; color: var(--dt-forest-600); }
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native) option:disabled { opacity: .45; }
-  :where(.main:not([data-page="attendance"]), #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native) optgroup { font-size: 11px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; color: var(--dt-faint); padding: 8px 8px 2px; }
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) option:is(:hover, :focus-visible) { background: var(--dt-sage-50); color: var(--dt-ink); outline: none; }
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) option:checked { background: linear-gradient(90deg, #e3eddb, #eef3e7); color: var(--dt-forest-900); font-weight: 650; }
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) option::checkmark { order: 1; margin-left: auto; color: var(--dt-forest-600); }
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) option:disabled { opacity: .45; }
+  :where(.main, #workspace-dialog, .demo-panel, .topbar) select:not([multiple]):not([size]):not(.iw-picker-native):where(:not([hidden])) optgroup { font-size: 11px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; color: var(--dt-faint); padding: 8px 8px 2px; }
 }
 
 /* People picker and builder menus (custom drop-lists). */
@@ -752,7 +758,7 @@ body {
     border-radius: var(--dt-r-lg);
     background: radial-gradient(400px 200px at 50% 0%, rgb(229 237 221 / 60%), transparent 70%), rgb(255 255 255 / 50%);
   }
-  & :is(.ds-empty, .empty-state) img { animation: dt-float 5s ease-in-out infinite; }
+  & :is(.ds-empty, .empty-state) img:not(.empty-illustration) { animation: dt-float 5s ease-in-out infinite; }
   & .avatar { box-shadow: 0 0 0 2px #fff; }
   & .breadcrumbs { font-size: 13px; color: var(--dt-muted); }
 }

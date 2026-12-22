@@ -1,7 +1,7 @@
 @model DeepSprout.Web.Controllers.InitiativeStaffController.InvitationPage
 @{
     var path = $"/account/staff-invitation/{Model.Id}";
-    var login = "/src/pages/auth/login/login.html?returnUrl=" + Uri.EscapeDataString(path);
+    var login = "/login?returnUrl=" + Uri.EscapeDataString(path);
 }
 <!doctype html>
 <html lang="en">

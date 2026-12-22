@@ -16,7 +16,7 @@ namespace DeepSprout.Web.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/initiative-reports")]
-public sealed class InitiativeReportsController(DeepSproutV5DbContext db, TimeProvider clock) : ControllerBase
+public sealed partial class InitiativeReportsController(DeepSproutV5DbContext db, TimeProvider clock, Entitlements entitlements) : ControllerBase
 {
     private const string Resource = "task.OperationalReport";
     private sealed record Narrative(string? Observations, string? Issues, string? Recommendations);
@@ -27,7 +27,11 @@ public sealed class InitiativeReportsController(DeepSproutV5DbContext db, TimePr
     public sealed record ReportReview(string? Version, [MaxLength(2000)] string? Note, [MaxLength(2000)] string? Correction);
     private sealed record Source(Guid AssignmentId, string Title, Guid GroupId, string GroupName, DateTime? DueAtUtc,
         string AssignmentStatus, long RecipientId, string Student, string Status, int Attempts, bool CanReview,
-        int PhysicalReceipts, bool AwaitingReceipt);
+        int PhysicalReceipts, bool AwaitingReceipt)
+    {
+        public bool PendingReview => Status == "Submitted" && CanReview && !AwaitingReceipt;
+        public bool IsOverdue(DateTime now) => CanReview && DueAtUtc < now && Status is "Assigned" or "InProgress" or "NeedsRevision";
+    }
     private sealed record Metrics(int Assignments, int AssignedTasks, int SubmittedTasks, int ApprovedTasks, int PendingReviews,
         int NeedsRevision, int Rejected, int Overdue, int Cancelled, int? PhysicalReceipts = null, int? AwaitingReceipt = null);
     private sealed record ParticipationMetrics(int ConfirmedSessionRegistrations, int Present, int Late, int Absent,
@@ -196,7 +200,7 @@ public sealed class InitiativeReportsController(DeepSproutV5DbContext db, TimePr
     }
 
     private Task<List<Source>> SourceRows(IQueryable<OperationalGroup> groups, long initiative, DateOnly from, DateOnly to,
-        Guid? groupId, CancellationToken ct)
+        Guid? groupId, CancellationToken ct, Guid? assignmentId = null)
     {
         var first = from.ToDateTime(TimeOnly.MinValue);
         var next = to.AddDays(1).ToDateTime(TimeOnly.MinValue);
@@ -206,7 +210,8 @@ public sealed class InitiativeReportsController(DeepSproutV5DbContext db, TimePr
                 join team in groups on assignment.GroupId equals team.Id
                 join person in db.Set<Person>() on recipient.PersonId equals person.Id
                 where assignment.Status != "Draft" && recipient.AssignedAtUtc >= first && recipient.AssignedAtUtc < next &&
-                    (!groupId.HasValue || team.PublicId == groupId.Value)
+                    (!groupId.HasValue || team.PublicId == groupId.Value) &&
+                    (!assignmentId.HasValue || assignment.PublicId == assignmentId.Value)
                 orderby assignment.Title, person.DisplayName
                 select new Source(assignment.PublicId, assignment.Title, team.PublicId, team.Name, assignment.DueAtUtc,
                     assignment.Status, recipient.Id, person.DisplayName, recipient.Status, recipient.LastAttemptNo,
@@ -220,9 +225,9 @@ public sealed class InitiativeReportsController(DeepSproutV5DbContext db, TimePr
 
     private static Metrics Count(List<Source> rows, DateTime now) =>
         new(rows.Select(row => row.AssignmentId).Distinct().Count(), rows.Count, rows.Count(row => row.Attempts > 0),
-            rows.Count(row => row.Status == "Approved"), rows.Count(row => row.Status == "Submitted" && row.CanReview && !row.AwaitingReceipt),
+            rows.Count(row => row.Status == "Approved"), rows.Count(row => row.PendingReview),
             rows.Count(row => row.Status == "NeedsRevision"), rows.Count(row => row.Status == "Rejected"),
-            rows.Count(row => row.CanReview && row.DueAtUtc < now && row.Status is "Assigned" or "InProgress" or "NeedsRevision"),
+            rows.Count(row => row.IsOverdue(now)),
             rows.Count(row => row.Status == "Cancelled"), rows.Sum(row => row.PhysicalReceipts), rows.Count(row => row.AwaitingReceipt));
 
     private async Task<ParticipationMetrics> Participation(Initiative initiative, DateOnly from, DateOnly to, CancellationToken ct)

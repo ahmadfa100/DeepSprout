@@ -7,7 +7,11 @@ export const APP_ORIGIN = ORIGINS[0];
 export const SITES = ['instagram.com', 'youtube.com', 'tiktok.com', 'facebook.com', 'x.com', 'reddit.com', 'snapchat.com', 'netflix.com', 'twitch.tv', 'pinterest.com'];
 export const isPerson = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,119}$/.test(value) && value !== 'preview';
 export function appURL(value) {
-  try { const u = new URL(value); return ORIGINS.includes(u.origin) && /^\/src\/pages\/member\//.test(u.pathname) && !u.username && !u.password; } catch { return false; }
+  try {
+    const u = new URL(value);
+    const memberPage = u.pathname.startsWith('/member/') || u.pathname.startsWith('/src/pages/member/');
+    return ORIGINS.includes(u.origin) && memberPage && !u.username && !u.password;
+  } catch { return false; }
 }
 export function domains(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > SITES.length) throw new Error('Choose at least one supported domain.');

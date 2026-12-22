@@ -4,7 +4,7 @@ send('popup').then(r=>{
  if(!r.ok){$('status').textContent=r.error;return;}
  $('status').textContent=`Installed · v${r.info.version} · ${r.personId?'Connected':'Not connected yet'}`;
  $('status').classList.toggle('is-connected',!!r.personId);
- $('open-shield').href=r.appOrigin+'/src/pages/member/shield/shield.html';
+ $('open-shield').href=r.appOrigin+'/member/shield';
  $('capability-status').textContent=r.error||(r.protection?`Protection ${r.protection.status} · ${r.protection.domains.join(', ')} · ends ${new Date(r.protection.expiresAt).toLocaleTimeString()}`:'No active protection session.');
  $('popup-observation').textContent=r.reminder?.enabled?`Shared reminder on · ${r.reminder.thresholdSeconds%60===0?r.reminder.thresholdSeconds/60+' min':r.reminder.thresholdSeconds+' s'} · ${r.todaySeconds>0?`${r.todaySeconds.toLocaleString(undefined,{maximumFractionDigits:3})} recorded seconds today`:'no selected-site time recorded today'}`:'Usage reminder off.';
  $('popup-sync').textContent=r.syncPending?'Waiting for DeepSprout to save the latest records.':'';

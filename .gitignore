@@ -76,3 +76,6 @@ artifacts/
 *.ldf
 *.bak
 *.bacpac
+
+# Azm practice drafts awaiting human review (generated locally; not catalog content)
+src/DeepSprout.Web/App_Data/azm-practice-drafts/

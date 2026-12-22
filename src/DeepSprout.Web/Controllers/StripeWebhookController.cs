@@ -193,13 +193,19 @@ public sealed class StripeWebhookController(
         {
             if (!subscription.Metadata.TryGetValue("deepsprout_subscription_id", out var text) || text != row.Id.ToString())
                 return (null, "UnknownSubscription");
-            if (await db.Set<BillingSubscription>().AnyAsync(other => other.StripeCustomerId == row.StripeCustomerId && other.PersonId != row.PersonId, ct))
+            // A Stripe Customer belongs to one owner: a person's own plan, or one organization.
+            if (await db.Set<BillingSubscription>().AnyAsync(other => other.StripeCustomerId == row.StripeCustomerId &&
+                    (row.OrganizationId == null ? other.OrganizationId != null || other.PersonId != row.PersonId
+                                                : other.OrganizationId != row.OrganizationId), ct))
                 return (null, "CustomerMismatch");
             row.StripeSubscriptionId = subscription.Id;
         }
         else if (row.StripeSubscriptionId != subscription.Id) return (null, "UnknownSubscription");
 
         if (subscription.Items?.Data?.FirstOrDefault()?.Price?.Currency is { } currency && currency != "usd") return (null, "UnsupportedCurrency");
+        // A Plus row can never become Growth (or the reverse) through a price changed outside DeepSprout.
+        if (subscription.Items?.Data?.FirstOrDefault()?.Price?.Id is { } priceId && billing.PlanOfPrice(priceId) != row.PlanCode)
+            return (null, "PlanMismatch");
         StripeBilling.Apply(row, subscription, now);
         return (row, null);
     }
@@ -224,7 +230,7 @@ public sealed class StripeWebhookController(
         if (!paid && type != EventTypes.InvoicePaymentFailed) return "InvoiceNotPaid";
         if (payment is null)
         {
-            payment = new Payment { SubscriptionId = row.Id, StripeInvoiceId = invoice.Id, CreatedAtUtc = now };
+            payment = new Payment { SubscriptionId = row.Id, Provider = SubscriptionPlans.Stripe, StripeInvoiceId = invoice.Id, CreatedAtUtc = now };
             db.Add(payment);
         }
         else if (payment.SubscriptionId != row.Id) return "CustomerMismatch";

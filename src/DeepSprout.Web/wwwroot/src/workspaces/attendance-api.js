@@ -32,9 +32,11 @@ export function participantAttendance(row,buttonClass) {
       '<p>Check-in window: '+escape(attendanceTime(row.opensAtUtc))+' – '+escape(attendanceTime(row.closesAtUtc))+'</p>' : ''}
     ${row.canIssue ? `<button type="button" class="${buttonClass}" data-issue-attendance>Show check-in pass</button><div data-attendance-pass></div>` : ''}
     ${row.excuse ? `<div><strong>Excuse: ${escape(row.excuse.status)}</strong><p>${escape(row.excuse.reason)}</p>
+      ${row.excuse.document ? `<p><a href="${escape(row.excuse.document)}" download>Supporting document</a></p>` : ''}
       ${row.excuse.decisionReason ? '<p>Decision reason: '+escape(row.excuse.decisionReason)+'</p>' : ''}</div>` : ''}
     ${row.canSubmit ? `<form data-attendance-excuse>
       <label class="field ex-field">Reason for absence<textarea name="reason" rows="3" maxlength="1000" required></textarea></label>
+      <label class="field ex-field">Supporting document (optional PDF, PNG or JPEG, up to 5 MB)<input type="file" name="document" accept=".pdf,.png,.jpg,.jpeg"></label>
       <button type="submit" class="${buttonClass}">Submit excuse</button></form>` : ''}
     <p class="form-error ex-error" data-attendance-error role="alert" hidden></p>`;
 }
@@ -59,7 +61,15 @@ export function bindParticipantAttendance(host,row,onChanged) {
     event.preventDefault();
     const form = event.currentTarget;
     run(form.querySelector('button'),async ()=>{
-      await attendanceRequest(sessionAttendancePath(row.sessionId)+'/excuse',{registrationId:row.registrationId,reason:form.elements.reason.value});
+      const document = form.elements.document?.files[0];
+      if (document) {
+        const data = new FormData();
+        data.append('registrationId',row.registrationId);
+        data.append('reason',form.elements.reason.value);
+        data.append('document',document);
+        await attendanceRequest(sessionAttendancePath(row.sessionId)+'/excuse/document',data);
+      } else
+        await attendanceRequest(sessionAttendancePath(row.sessionId)+'/excuse',{registrationId:row.registrationId,reason:form.elements.reason.value});
       await onChanged();
     });
   });

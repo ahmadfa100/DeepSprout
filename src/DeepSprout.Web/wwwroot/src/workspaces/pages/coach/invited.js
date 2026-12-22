@@ -156,7 +156,7 @@ function groupCard(s, g) {
 }
 export function groupsPage(ctx) {
   const {s} = ctx, groups = institutionGroups(ctx);
-  if (!groups.length) return coachInitiatives(s, ctx.person.id).length ? head({eyebrow:'MY GROUPS', title:'My groups'}) + emptyState('No group yet.', 'The Representative will give you a group. It appears here with its students.') : notInvited(ctx);
+  if (!groups.length) return coachInitiatives(s, ctx.person.id).length ? head({eyebrow:'MY GROUPS', title:'My groups'}) + emptyState('No group yet.', 'The Representative will give you a group. It appears here with its students.', '', 'people') : notInvited(ctx);
   return head({eyebrow:'MY GROUPS', title:'My groups', lead:'The groups an institution has given you to coach. The institution manages who is in each one.'})
     + u.filterBar(['Open', 'Archived']) + `<div class="cw-groups">${groups.map(g => groupCard(s, g)).join('')}</div><p class="no-results" hidden>No matching groups.</p>`;
 }
@@ -226,7 +226,7 @@ export function studentsPage(ctx) {
   return head({eyebrow:'MY STUDENTS', title:'Students', lead:'Everyone in the groups you coach, and how each of them is doing.'})
     + groupFilter
     + (rows.length ? `<div class="iw-card iw-reveal">${u.filterBar()}${rosterTable(s, visibleGroups.length === 1 ? visibleGroups[0] : null, rows)}</div>`
-      : emptyState('No students in this group yet.', 'The institution adds students to its groups. Choose another group or show all groups.'));
+      : emptyState('No students in this group yet.', 'The institution adds students to its groups. Choose another group or show all groups.', '', 'people'));
 }
 
 export function studentDetail(ctx, pid) {
@@ -255,7 +255,7 @@ export function tasksPage(ctx) {
   return head({eyebrow:'TASKS', title:'Tasks', lead:'Give your students one clear next step, then see who has done it.', actions:u.button('Assign a task', 'assignment-create', {group:groups[0].id}, 'button primary')})
     + (list.length ? `<div class="tk-strip iw-reveal"><span><b>${live.length}</b> active</span><span class="${waiting ? 'is-attention' : ''}"><b>${waiting}</b> waiting for your review</span><span class="${late ? 'is-critical' : ''}"><b>${late}</b> past due with work missing</span><span><b>${list.filter(a => (a.attachments || []).length).length}</b> with files</span></div>
       <div class="iw-card iw-reveal tcards-card">${u.filterBar(['Active', 'Cancelled'])}<div class="tcards">${list.map((a, i) => taskCard(s, a, groups.find(g => g.id === a.groupId), {showGroup:groups.length > 1}).replace('<article class="tcard', `<article style="--i:${Math.min(i, 8)}" class="tcard`)).join('')}</div><p class="no-results" hidden>No matching tasks.</p></div>`
-      : emptyState('No tasks yet.', 'A good first task is small and concrete: one step a student can try this week.', u.button('Assign a task', 'assignment-create', {group:groups[0].id}, 'button primary')))
+      : emptyState('No tasks yet.', 'A good first task is small and concrete: one step a student can try this week.', u.button('Assign a task', 'assignment-create', {group:groups[0].id}, 'button primary'), 'tasks'))
     + `<p class="iw-footnote">${u.icon('shield')}Rescheduling keeps the earlier version. Cancelling keeps every submission. Files stay in this browser in the demo.</p>`;
 }
 
@@ -332,7 +332,7 @@ export function reviewQueue(ctx) {
 
 export function reportPage(ctx) {
   const {s, person:p, route:r} = ctx, groups = institutionGroups(ctx);
-  if (!groups.length) return head({eyebrow:'COACH REPORT', title:'Reports'}) + emptyState('No group to report on yet.', 'Reports are about the group an institution gives you.');
+  if (!groups.length) return head({eyebrow:'COACH REPORT', title:'Reports'}) + emptyState('No group to report on yet.', 'Reports are about the group an institution gives you.', '', 'reports');
   const g = groups.find(x => x.id === r.query.get('group')) || groups[0], i = initiativeOf(s, g), a = appointment(s, p.id, i);
   const day = today(s);
   const from = r.query.get('from') || [i?.start, i?.registrationOpen, day].filter(Boolean).sort()[0];

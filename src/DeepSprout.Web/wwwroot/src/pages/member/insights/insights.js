@@ -1,417 +1,213 @@
 /**
  * Insights.
  *
- * Personal plan, practice, and routine figures use the saved Insights endpoint.
+ * Three tabs: Plan & Practice, Digital Usage and Offline Life.
+ * Plan and practice figures use the saved Insights endpoint; weekly history, practice
+ * history and routine check-ins come from the saved records the account model already reads.
  * Browser usage keeps its own evidence source.
  */
 (() => {
   if (window.DeepSproutPersonal?.denied()) { try { window.DeepSproutPersonal.requireAccess(); } catch {} return; }
   const Account = window.DeepSproutAccount;
   const root = document.body.dataset.root || '../../../../';
-  const fmt = Account.format;
   const $ = id => document.getElementById(id);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
   const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
-  const num = value => `<span class="ins-num">${esc(value)}</span>`;
+  const arrow = '<svg class="ins-go" aria-hidden="true"><use href="#i-arrow"/></svg>';
   const plural = (count, one, many = `${one}s`) => (count === 1 ? one : many);
   const href = path => `${root}${path}`;
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-  const BADGE_ICONS = {
-    measured: 'i-gauge',
-    'source-labelled': 'i-gauge',
-    'self-reported': 'i-pencil',
-    'organiser-confirmed': 'i-badge',
-    'supervisor-confirmed': 'i-eye'
+  const TYPE_ICONS = { depth: 'i-sprout', listening: 'i-headphones', 'visual-observation': 'i-eye', 'digital-judgment': 'i-scale' };
+  const shortMonth = new Intl.DateTimeFormat('en-US', { month: 'short' });
+  const monthYear = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
+  const fullDate = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+
+  /** "Dec 14 – 20", or "Nov 30 – Dec 6" across a month boundary. */
+  const weekRange = (from, to) => from.getMonth() === to.getMonth()
+    ? `${shortMonth.format(from)} ${from.getDate()} – ${to.getDate()}`
+    : `${shortMonth.format(from)} ${from.getDate()} – ${shortMonth.format(to)} ${to.getDate()}`;
+  const dateTile = date => `<span class="ins-date"><small>${shortMonth.format(date)}</small><strong>${date.getDate()}</strong></span>`;
+  const link = (label, url) => `<a class="ins-link" href="${url}">${esc(label)}${icon('i-arrow')}</a>`;
+  const segments = (done, total, attributes = 'aria-hidden="true"') =>
+    `<span class="ins-segments" ${attributes}>${Array.from({ length: total }, (_, index) => `<i${index < done ? ' class="is-on"' : ''}></i>`).join('')}</span>`;
+  const empty = (message, action = '') => `<div class="ins-empty"><p>${message}</p>${action}</div>`;
+  const routineIcon = title => /walk|run|hike|outdoor|garden|bike|cycle/i.test(title || '') ? 'i-mountain'
+    : /read|book|paper|journal|write/i.test(title || '') ? 'i-book' : 'i-sprout';
+
+  let account, insights, verificationObservations, todayKey, shownMonth;
+  let period = 7;
+
+  /* ----------------------------------------------------------------- tabs */
+
+  const tabList = document.querySelector('.ins-header [role="tablist"]');
+  const tabs = [...tabList.querySelectorAll('[role="tab"]')];
+  // Older links named sections of the single-page layout.
+  const LEGACY_HASHES = { '#glance': '#practice', '#adherence': '#practice', '#training': '#practice', '#next': '#practice',
+    '#beyond': '#offline', '#coach-programs': '#offline', '#provider-experiences': '#offline' };
+  const tabFor = hash => tabs.find(tab => tab.hash === (LEGACY_HASHES[hash] || hash));
+
+  const showTab = (tab, { updateUrl = false, focus = false } = {}) => {
+    if (updateUrl && tab.hash !== location.hash) history.pushState(null, '', tab.hash);
+    for (const item of tabs) {
+      const selected = item === tab;
+      item.setAttribute('aria-selected', String(selected));
+      item.tabIndex = selected ? 0 : -1;
+      $(item.getAttribute('aria-controls')).hidden = !selected;
+    }
+    if (focus) tab.focus({ preventScroll: true });
   };
-  const badge = provenance =>
-    `<span class="ins-badge" data-kind="${provenance.id}" title="${esc(provenance.label)}">${icon(BADGE_ICONS[provenance.id])}${esc(provenance.label)}</span>`;
+  const showLinkedTab = () => showTab(tabFor(location.hash) || tabs[0]);
 
-  const button = (label, url, { quiet = false, iconName = 'i-arrow' } = {}) =>
-    `<a class="ins-button${quiet ? ' is-quiet' : ''}" href="${url}">${esc(label)}${icon(iconName)}</a>`;
+  tabList.addEventListener('click', event => {
+    const tab = event.target.closest('[role="tab"]');
+    if (!tab || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    showTab(tab, { updateUrl: true });
+  });
+  tabList.addEventListener('keydown', event => {
+    const index = tabs.indexOf(event.target);
+    if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const next = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length,
+      Home: 0, End: tabs.length - 1, ' ': index }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    showTab(tabs[next], { updateUrl: true, focus: true });
+  });
+  showLinkedTab();
+  window.addEventListener('popstate', showLinkedTab);
+  window.addEventListener('hashchange', showLinkedTab);
+  if (tabFor(location.hash)) window.addEventListener('load', () => window.scrollTo({ top: 0, behavior: 'instant' }), { once: true });
 
-  const empty = (message, action) =>
-    `<div class="ins-empty"><p>${message}</p>${action || ''}</div>`;
+  /* ------------------------------------------------------- weekly progress */
 
-  // Secondary explanations live behind an accessible "?" toggletip, never in the main copy.
-  const help = (label, text, title = '') => window.DeepSproutUI ? window.DeepSproutUI.help(label, text, title) : '';
-  /** A compact empty state: icon, one line, one action. */
-  const compactEmpty = (iconName, title, line, action = '') =>
-    `<div class="ds-empty"><span class="ds-empty-icon">${icon(iconName)}</span><p class="ds-empty-copy"><strong>${title}</strong><span>${line}</span></p>${action}</div>`;
-
-  const TYPE_ICONS = { depth: 'i-book', listening: 'i-headphones', 'visual-observation': 'i-shapes', 'digital-judgment': 'i-evidence' };
-  const DAY_STATE_LABELS = {
-    completed: 'Completed',
-    missed: 'Missed',
-    rest: 'Planned rest day',
-    'not-due': 'Not due yet',
-    none: 'Nothing scheduled'
+  /** Earlier detailed weeks, newest first, from the saved cycle evidence. */
+  const previousWeeks = () => {
+    const server = insights && account.serverRecovery();
+    if (!server) return [];
+    const before = insights.current ? insights.current.week.startsOn : insights.today;
+    const cycles = [server, ...(server.history || []).map(cycle => ({ startsOn: cycle.startsOn, reviewWeeks: cycle.cycleReview?.evidence.weeks }))];
+    const weeks = new Map();
+    for (const cycle of cycles) {
+      if (!cycle.startsOn) continue;
+      for (const week of cycle.reviewWeeks || []) {
+        if (!week.detailed || week.dueOn >= before || weeks.has(week.dueOn)) continue;
+        weeks.set(week.dueOn, { from: Account.addDays(Account.parse(cycle.startsOn), (week.week - 1) * 7), to: Account.parse(week.dueOn),
+          due: week.evidence.due, completed: week.evidence.completed });
+      }
+    }
+    return [...weeks].sort(([a], [b]) => b.localeCompare(a)).slice(0, 3).map(([, week]) => week);
   };
-  const SAVED_DAY_STATES = {Completed:'completed', Missed:'missed', Rest:'rest', Upcoming:'not-due',
-    Due:'due', Partial:'partial', Unavailable:'unknown', Excluded:'excluded'};
-  const SAVED_DAY_LABELS = {...DAY_STATE_LABELS, due:'Due today', partial:'In progress', unknown:'No data', excluded:'Excluded'};
-  const planEvidence = {id:'source-labelled',label:'Linked practice evidence'};
-  const scoredEvidence = {id:'source-labelled',label:'System-scored'};
-  const selfReported = {id:'self-reported',label:'Self-reported'};
 
-  let account, insights, guidance, verificationObservations;
-  let period = 14;
+  const renderWeek = () => {
+    const current = insights?.current;
+    const plan = insights ? current : account.plan();
+    if (!plan) {
+      const preview = insights && account.serverRecovery()?.canEdit;
+      $('week-body').innerHTML = empty(`${insights ? 'No data for a current cycle' : 'No active Recovery Plan yet'}. Your week appears here once your plan is active.`,
+        link(preview ? 'Open plan preview' : 'Continue setup', href(preview ? 'member/starting-point' : 'member/onboarding')));
+      $('weeks-history').innerHTML = '';
+      return;
+    }
+    let from, to, adherence;
+    if (insights) {
+      from = Account.parse(current.week.startsOn);
+      to = Account.parse(current.week.endsOn);
+      adherence = current.week.adherence;
+    } else {
+      const days = account.schedule();
+      from = days[0].date;
+      to = days[6].date;
+      adherence = account.adherence();
+    }
+    const final = current && ['Ended', 'Reviewed'].includes(current.cycle.status);
+    $('week-body').innerHTML = `<div class="wk-now">
+      <span class="ins-tile">${icon('i-sprout')}</span>
+      <div class="wk-figure">
+        <strong id="week-progress-value">${adherence.due ? `${adherence.completed} of ${adherence.due}` : 'None due'}</strong>
+        <p>${adherence.due ? `due ${plural(adherence.due, 'practice')} completed` : `No practice has been due yet ${final ? 'in the final week' : 'this week'}`}</p>
+        <small>${weekRange(from, to)}${final ? ' · final week' : ' · a practice counts once its day arrives'}</small>
+      </div>
+      ${adherence.due ? segments(adherence.completed, adherence.due,
+        `role="progressbar" aria-label="Eligible due practices completed" aria-valuemin="0" aria-valuemax="${adherence.due}" aria-valuenow="${adherence.completed}"`) : '<span></span>'}
+    </div>`;
+    const weeks = previousWeeks();
+    $('weeks-history').innerHTML = `<div class="wk-history">
+      ${weeks.length ? `<h3>Previous weeks</h3><ul class="ins-list">${weeks.map(week => `<li class="ins-row">
+        <span>${weekRange(week.from, week.to)}</span>
+        ${week.due ? segments(week.completed, week.due, `role="img" aria-label="${week.completed} of ${week.due} due practices completed"`) : '<span class="ins-empty">No practices due</span>'}
+        <strong>${week.due ? `${week.completed}/${week.due}` : '—'}</strong>
+      </li>`).join('')}</ul>` : ''}
+      ${link('View weekly history', href('member/recovery-plan#history'))}
+    </div>`;
+  };
 
-  /* ------------------------------------------------------------ periods */
+  /* ------------------------------------------------------- practice levels */
 
-  const {mount, duration} = window.DeepSproutDigitalUsage;
-  const digitalUsage = mount({esc, icon, href});
+  const renderLevels = () => {
+    const types = insights
+      ? insights.practices.map(item => ({ id: item.activityType, title: account.activityType(item.activityType)?.title || item.activityType,
+        level: item.progress?.level, maxLevel: insights.maxLevel }))
+      : account.training().map(type => ({ id: type.id, title: type.title, level: type.level, maxLevel: type.maxLevel }));
+    if (!types.some(type => type.level)) {
+      $('levels-body').innerHTML = empty(`${insights ? 'No practice data yet' : 'Levels start with your plan'}. Each practice type starts at Level 1 when your plan is activated.`);
+      return;
+    }
+    $('levels-body').innerHTML = `<ul class="ins-list lv">${types.map(type => `<li>
+      <a class="ins-row" href="${href('member/activities#training-types')}" data-practice-level="${esc(type.id)}">
+        <span class="ins-tile">${icon(TYPE_ICONS[type.id] || 'i-book')}</span>
+        <span class="ins-row-copy"><strong>${esc(type.title)}</strong><span>${type.level ? `Level ${type.level} of ${type.maxLevel}` : 'Not started'}</span></span>
+        ${segments(type.level || 0, type.maxLevel)}
+        ${arrow}
+      </a></li>`).join('')}</ul>`;
+  };
+
+  /* ------------------------------------------------------ recent practices */
+
+  const renderRecent = () => {
+    const rows = account.practiceHistory().filter(row => row.valid && !row.legacy).slice(0, 3);
+    if (!rows.length) {
+      $('recent-body').innerHTML = empty('No practices recorded yet.', link('Browse practices', href('member/activities#training-types')));
+      return;
+    }
+    $('recent-body').innerHTML = `<ul class="ins-list rp">${rows.map(row => {
+      const typeTitle = account.activityType(row.activityType)?.title || 'Practice';
+      const score = Number.isInteger(row.correctCount) && row.questionCount ? `${row.correctCount}/${row.questionCount} correct` : row.outcome || 'Completed';
+      return `<li><a class="ins-row" href="${href('member/activities#history')}" data-practice="${esc(row.activityType)}">
+        ${dateTile(Account.parse(row.on))}
+        <span class="ins-tile">${icon(TYPE_ICONS[row.activityType] || 'i-book')}</span>
+        <span class="ins-row-copy"><strong>${esc(typeTitle)}</strong>${row.title && row.title !== typeTitle ? `<span>${esc(row.title)}</span>` : ''}</span>
+        <span class="rp-score">${esc(score)}</span>
+        ${arrow}
+      </a></li>`;
+    }).join('')}</ul>${link('See all practice history', href('member/activities#history'))}`;
+  };
+
+  /* --------------------------------------------------------- digital usage */
+
+  const { mount, duration } = window.DeepSproutDigitalUsage;
+  const digitalUsage = mount({ esc, icon, href });
 
   const renderUsage = () => {
     const usage = account.browserUsage(period);
     digitalUsage.render(usage);
-    digitalUsage.renderTracking(window.DeepSproutShield?.view());
     if (verificationObservations) renderShieldEvidence(usage);
-    return usage;
   };
-
-  const setPeriod = days => {
-    period = days;
-    document.querySelectorAll('.ins-period button').forEach((item, index) => {
-      const selected = Number(item.dataset.period) === days;
-      item.setAttribute('aria-pressed', String(selected));
-      if (selected) item.parentElement.style.setProperty('--index', index);
-    });
-    if (account) renderGlance(renderUsage());
-  };
-
-  /* ---------------------------------------------------------- at a glance */
-
-  const renderGlance = usage => {
-    const plan = insights ? insights.current : account.plan();
-    const adherence = insights ? plan?.week.adherence : plan ? account.adherence() : null;
-    const routine = routineMetrics();
-    const date = insights ? Account.parse(insights.today) : account.today;
-    const week = plan?.cycle && ['Ended','Reviewed'].includes(plan.cycle.status) ? 'in the final week' : 'this week';
-    const tile = (target, iconName, title, value, detail, tone = '') => `<a class="ins-glance-card ${tone}" href="#${target}"><span class="ins-glance-icon">${icon(iconName)}</span><span class="ins-glance-label">${title}</span><strong class="ins-glance-value">${value}</strong><span class="ins-glance-sub">${detail}</span></a>`;
-    $('glance-grid').innerHTML = [
-      tile('adherence','i-calendar','Plan adherence',adherence?.due ? `${adherence.completed} of ${adherence.due}` : insights?'No data':'No plan',adherence?.due ? `due practices completed ${week}` : adherence?.unavailable ? 'No reliable completion records' : plan ? `No eligible practices due ${week}` : 'Start your Recovery Plan','is-plan'),
-      tile('usage','i-chart','Digital usage',usage.available ? esc(duration(usage.totalSeconds)) : 'No data',usage.available ? `${usage.observedDays} observed ${plural(usage.observedDays,'day')} in the last ${period} days` : 'No browser observations in this period','is-usage'),
-      tile('beyond','i-walk','Offline routine',insights&&!routine.monthDays&&!routine.skippedDays?'No data':`${routine.monthDays} ${plural(routine.monthDays,'day')}`,routine.monthDays ? `self-reported in ${date.toLocaleDateString('en-GB',{month:'long'})}` : routine.skippedDays ? `${routine.skippedDays} self-reported skipped` : routine.primary ? 'No days reported this month' : 'Add a routine in Activities','is-routine')
-    ].join('');
-  };
-
-  /* ------------------------------------------------------- plan adherence */
-
-  const shortTitle = day => {
-    if (day.title) return day.title;
-    if (!day.action) return 'Nothing scheduled';
-    if (day.action.kind === 'rest') return 'Rest day';
-    if (day.action.kind === 'review') return 'Weekly review';
-    return day.action.type?.title || 'Practice';
-  };
-
-  const renderAdherence = () => {
-    const current = insights?.current;
-    const plan = insights ? current : account.plan();
-    const history = insights ? cycleHistory() : '';
-    if (!plan) {
-      // Six setup answers and the story lead to Home; plan activation is a separate choice.
-      const preview = insights && account.serverRecovery()?.canEdit;
-      $('adherence-body').innerHTML = compactEmpty('i-flag', insights?'No data for a current cycle':'No active Recovery Plan yet',
-        'Your week appears here once your plan is active.',
-        `<a class="ds-btn" data-size="sm" href="${href(preview?'src/pages/member/onboarding/starting-point.html':'src/pages/member/onboarding/onboarding.html')}">${preview?'Open plan preview':'Continue setup'}${icon('i-arrow')}</a>`)+history;
-      return;
-    }
-    const days = insights ? current.week.days.map(row=>({
-      date:Account.parse(row.date), title:row.title||account.activityType(row.activityType)?.title||(row.state==='Unavailable'?'No practice record':null),
-      state:SAVED_DAY_STATES[row.state]||'unknown',isToday:row.date===insights.today
-    })) : account.schedule();
-    const adherence = insights ? {...current.week.adherence,provenance:planEvidence,
-      restDays:days.filter(day=>day.state==='rest').length} : account.adherence();
-    const reviews = insights ? {
-      completed:current.cycle.reviews.filter(review=>review.decision!=='AutoContinued').length,
-      expected:current.cycle.detailedWeeks,nextDue:current.nextReviewOn&&Account.parse(current.nextReviewOn),
-      lastAdjustment:current.lastPlanChangeOn&&{on:Account.parse(current.lastPlanChangeOn),label:'Plan revision effective'}
-    } : account.reviews();
-    const range = `${fmt.date(days[0].date)} – ${fmt.date(days[6].date)}`;
-    const weekHeading = $('adherence-heading');
-    if (weekHeading && current && ['Ended','Reviewed'].includes(current.cycle.status)) weekHeading.textContent = 'Final week adherence';
-    $('adherence-meta').innerHTML = `${badge(adherence.provenance)}`;
-
-    const tiles = days.map((day, index) => {
-      const label = `${fmt.date(day.date, { weekday: true })} · ${shortTitle(day)} · ${SAVED_DAY_LABELS[day.state]}${day.isToday ? ' · today' : ''}`;
-      return `<li class="ins-day${day.isToday ? ' is-today' : ''}">
-        <span class="ins-day-mark" data-state="${markFor(day.state)}" style="--i:${index}" role="img" aria-label="${esc(label)}"></span>
-        <span class="ins-day-name">${fmt.weekday(day.date)} ${day.date.getDate()}</span>
-        <span class="ins-day-what">${esc(shortTitle(day))}</span>
-        ${day.isToday ? '<span class="ins-day-today">Today</span>' : ''}
-      </li>`;
-    }).join('');
-
-    const legend = (insights ? [...new Set(days.map(day=>day.state))].map(state=>[state,SAVED_DAY_LABELS[state]]) : Object.entries(DAY_STATE_LABELS))
-      .map(([state, label]) => `<li><span class="ins-day-mark" data-state="${markFor(state)}" aria-hidden="true"></span>${label}</li>`).join('');
-
-    const restNote = adherence.restDays
-      ? ` The rest ${plural(adherence.restDays, 'day is', 'days are')} not counted.`
-      : '';
-    const formula = adherence.due
-      ? `${num(adherence.completed)} ÷ ${num(adherence.due)} eligible due practices.${restNote}`
-      : insights?'No data for eligible due practices.':'Nothing has been due yet this week.';
-
-    const adjustment = reviews.lastAdjustment
-      ? `<li>Last adjustment: <strong>${fmt.date(reviews.lastAdjustment.on)} — ${esc(reviews.lastAdjustment.label.toLowerCase())}</strong></li>`
-      : '<li>No plan adjustments yet.</li>';
-    const nextReview = reviews.nextDue ? ` · next due ${fmt.date(reviews.nextDue, { weekday: true })}` : '';
-
-    const fill = adherence.due ? `<div class="ins-progress-track" role="progressbar" aria-valuenow="${adherence.completed}" aria-valuemin="0" aria-valuemax="${adherence.due}" aria-label="Eligible due practices completed"><span style="width:${100*(adherence.completionRate??adherence.completed/adherence.due)}%"></span></div>` : '';
-    const weekLabel = insights ? `Cycle ${current.cycle.number} · ${current.cycle.status} · Week ${current.week.number} of 4 · Day ${current.day}` : `Week ${plan.week} of ${plan.weeks}`;
-    const counts = insights ? `<li>${adherence.scheduled} scheduled · ${adherence.missed} missed${adherence.unavailable?` · ${adherence.unavailable} unavailable`:''}</li>` : '';
-    $('adherence-body').innerHTML = `
-      <div class="ins-week-summary"><div class="ins-week-progress">${fill}<p>${range} · ${weekLabel}</p></div><strong>${adherence.due?`${adherence.completed} of ${adherence.due}`:'No data'}</strong><a class="ins-link" href="${href('src/pages/member/recovery-plan/recovery-plan.html#week')}">View week details${icon('i-arrow')}</a></div>
-      <details class="ins-detail-disclosure"><summary>See daily schedule and review evidence</summary><div class="ins-detail-content"><ol class="ins-days" aria-label="This week's schedule">${tiles}</ol><ul class="ins-legend" aria-label="Legend">${legend}</ul><div class="ins-adherence-foot"><p class="ins-formula">${formula}</p><ul class="ins-facts">${counts}<li>Weekly reviews: <strong>${reviews.completed} of ${reviews.expected} completed</strong>${nextReview}</li>${adjustment}<li><a class="ins-link" href="${href('src/pages/member/recovery-plan/recovery-plan.html#history')}">Roadmap → History${icon('i-arrow')}</a></li></ul></div>${insights?weeklyReviews(current.cycle.reviews):''}</div></details>${history}`;
-  };
-
-  const markFor = state => ({due:'not-due',partial:'not-due',unknown:'none',excluded:'none'})[state]||state;
-  const decisionLabels = {AcceptNext:'Accepted next week',KeepPace:'Kept current pace',Adjust:'Adjusted the proposal',
-    AutoContinued:'Continued without review answers'};
-  const weeklyReviews = rows => rows.length ? `<ul class="ins-facts">${rows.map(row=>`
-    <li>Week ${row.week} · ${esc(decisionLabels[row.decision]||row.decision)} · ${fmt.date(row.recordedOn)}
-    ${row.manageability?` · Manageability: ${esc(row.manageability.replaceAll('-',' '))}`:''}
-    ${row.fit?` · Fit: ${esc(row.fit.replaceAll('-',' '))}`:''}</li>`).join('')}</ul>` : '<p>No weekly reviews recorded.</p>';
-  const cycleHistory = () => {
-    const {history,comparison} = insights;
-    if (!history.length && !comparison) return '';
-    const completion = item => item.due ? `${item.completed} of ${item.due} eligible due practices completed` : 'No data for eligible due practices';
-    return `<details class="ins-detail-disclosure"><summary>Previous cycles and comparison</summary><div class="ins-detail-content">
-      ${history.map(cycle=>`<div><h4>Cycle ${cycle.number} · ${esc(cycle.kind==='Maintenance'?'Maintenance':cycle.status)}</h4>
-      <p>${fmt.date(cycle.startsOn)} – ${fmt.date(cycle.endsOn)} · ${completion(cycle.adherence)} · ${cycle.reportedRoutineDays} self-reported routine days</p>
-      ${weeklyReviews(cycle.reviews)}</div>`).join('')}
-      ${comparison?`<p>Scheduled practice adherence · two completed cycles with the same goal and mode.</p>
-        <ul class="ins-facts"><li>Cycle ${comparison.earlierCycle} · ${completion(comparison.earlier)}</li>
-        <li>Cycle ${comparison.laterCycle} · ${completion(comparison.later)}</li></ul>`:'<p>No comparable completed cycles yet.</p>'}
-      <a class="ins-link" href="${href('src/pages/member/recovery-plan/recovery-plan.html#history')}">Open Roadmap history${icon('i-arrow')}</a>
-    </div></details>`;
-  };
-
-  /* -------------------------------------------------------- digital usage */
+  $('usage-period').value = String(period);
+  $('usage-period').addEventListener('change', event => {
+    period = Number(event.target.value);
+    if (account) renderUsage();
+  });
 
   const renderPhone = () => {
     const phone = account.phoneScreenTime();
     const box = $('phone-box');
-    if (!phone) { box.hidden = true; return; }
-    box.hidden = false;
-    box.innerHTML = `<div class="ins-phone-heading">${icon('i-phone')}<strong>Phone screen time</strong>${help('phone screen time','You entered this yourself. It is never added to the browser figures — the two are measured differently.')}</div><div class="ins-phone-value">${num(fmt.duration(phone.minutesPerDay))}<span>/ day</span></div><p>Self-reported · ${fmt.date(phone.on, {year:true})}</p><div class="ins-phone-note">${icon('i-info')}<span>This is a manual entry, not an automatic measurement.</span></div>`;
+    box.hidden = !phone;
+    if (phone) box.innerHTML = `<span class="ins-tile">${icon('i-phone')}</span><p><strong>Phone screen time · ${esc(Account.format.duration(phone.minutesPerDay))} / day</strong>
+      Self-reported on ${esc(Account.format.date(phone.on, { year: true }))}. It is never added to the browser figures.</p>`;
   };
 
-  /* ------------------------------------------------------------- training */
-
-  /** A short, human label for why a level is what it is; the full reason sits in a toggletip. */
-  const levelLabel = type => {
-    const reason = type.levelReason || '';
-    if (/accepted the next/i.test(reason)) return 'You moved up';
-    if (/lower difficulty|step(ped)? down/i.test(reason)) return 'You chose a lighter level';
-    if (/stay/i.test(reason)) return 'You chose to stay';
-    if (/placed|placement/i.test(reason)) return 'Placed from your starting point';
-    if (/introductory|starting level|everyone starts/i.test(reason)) return 'Starting level';
-    if (/chose level|preference/i.test(reason)) return 'Your chosen level';
-    return reason.length > 42 ? 'Current level' : reason;
-  };
-
-  const renderTraining = () => {
-    const types = insights ? insights.practices.map(item => {
-      const type = account.activityType(item.activityType);
-      const level = item.progress?.level;
-      return {...type,id:item.activityType,level,maxLevel:insights.maxLevel,required:insights.requiredExamples,
-        requiredDays:insights.requiredDays,validAtLevel:item.progress?.validAtLevel,days:item.progress?.days,
-        atMax:level===insights.maxLevel,eligible:item.progress?.eligible,provenance:scoredEvidence,insight:item};
-    }) : account.training();
-    if (!types.some(type => type.level)) {
-      $('training-body').innerHTML = compactEmpty('i-book', insights?'No practice data yet':'Levels start with your plan', 'Each practice type starts at Level 1 when your plan is activated.');
-      $('training-note').textContent = '';
-      return;
-    }
-    $('training-meta').innerHTML = badge(types[0].provenance);
-    let order = 0;
-    $('training-body').innerHTML = types.map(type => {
-      const notches = [];
-      for (let step = 1; step <= type.maxLevel; step++) {
-        notches.push(`<span class="ins-notch${step <= type.level ? ' is-on' : ''}" style="--i:${order++}"></span>`);
-        if (step < type.maxLevel) notches.push(`<span class="ins-notch-link" style="--fill:${step < type.level ? 1 : 0}"></span>`);
-      }
-      const ticks = Array.from({ length: type.required }, (_, index) => `<i class="${index < type.validAtLevel ? 'is-on' : ''}"></i>`).join('');
-      const progress = type.atMax
-        ? 'Top level reached.'
-        : type.eligible
-          ? `Requirement met — level ${type.level + 1} is ready when you are.`
-          : `${type.validAtLevel} of ${type.required} eligible examples · ${type.days} of ${type.requiredDays} days`;
-      const latest = type.insight?.latest;
-      const earlier = type.insight?.comparableEarlier;
-      const score = item => `${item.result.correctCount} of ${item.result.questionCount} correct`;
-      const last = type.insight ? latest ? `${type.insight.validAttempts} valid ${plural(type.insight.validAttempts,'attempt')} ·
-        ${esc(latest.result.title)} · Level ${latest.level} · ${score(latest)} · ${fmt.date(latest.date)} · ${esc(latest.result.evidenceTier)}`
-        : 'No scored attempts recorded.' : type.lastAttempt
-        ? `Last attempt ${fmt.date(type.lastAttempt.on)} · ${type.lastAttempt.valid ? esc(type.lastAttempt.outcome) : `not counted: ${esc(type.lastAttempt.invalidReason || type.lastAttempt.outcome)}`}`
-        : 'No attempts yet.';
-      return `<article class="ins-skill" data-practice="${esc(type.id)}">
-        <div class="ins-skill-head">
-          <span class="ins-skill-icon">${icon(TYPE_ICONS[type.id] || 'i-book')}</span>
-          <div><h3>${esc(type.title)}</h3><small>${esc(levelLabel(type))}${type.levelReason ? help(`${type.title} level`, type.levelReason) : ''}</small></div>
-        </div>
-        <div class="ins-level-line"><span>Level ${num(type.level)} <span class="ins-caption">of ${type.maxLevel}</span></span></div>
-        <div class="ins-notches" role="img" aria-label="Level ${type.level} of ${type.maxLevel}">${notches.join('')}</div>
-        <div class="ins-attempts"><div class="ins-ticks" aria-hidden="true">${ticks}</div><span>${progress}</span></div>
-        <p class="ins-last">${last}</p>
-        ${earlier?`<p class="ins-note">Same exercise version · ${fmt.date(earlier.date)}: ${score(earlier)}</p>`:''}
-        ${type.verificationNote ? `<p class="ins-note">${icon('i-info')}<span>${esc(type.verificationNote)}</span></p>` : ''}
-      </article>`;
-    }).join('');
-    $('training-note').textContent = 'Each practice type has its own level. Progress in one never moves another.';
-  };
-
-  /* ---------------------------------------------------- beyond the screen */
-
-  const routineMetrics = () => insights ? {
-    primary:insights.routine.activeTitle&&{title:insights.routine.activeTitle},
-    monthDays:insights.routine.doneDays.length,skippedDays:insights.routine.skippedDays.length,
-    provenance:selfReported
-  } : account.routine();
-
-  const renderBeyond = () => {
-    const routine = routineMetrics();
-    const cards = [];
-
-    if (routine.monthDays || routine.skippedDays || !insights && routine.primary) {
-      const today = insights ? Account.parse(insights.today) : account.today;
-      const first = insights ? Account.parse(insights.routine.monthStartsOn) : new Date(today.getFullYear(), today.getMonth(), 1, 12);
-      const last = new Date(today.getFullYear(), today.getMonth() + 1, 0, 12);
-      const done = new Set(insights ? insights.routine.doneDays : account.routineDays(first, today));
-      const offset = (first.getDay() + 6) % 7;
-      const dots = [];
-      for (let blank = 0; blank < offset; blank++) dots.push('<i class="is-blank"></i>');
-      for (let day = 1; day <= last.getDate(); day++) {
-        const key = Account.keyOf(new Date(today.getFullYear(), today.getMonth(), day, 12));
-        const cls = done.has(key) ? 'is-done' : key > account.todayKey ? 'is-future' : '';
-        dots.push(`<i class="${cls}" style="--i:${day}"></i>`);
-      }
-      cards.push(`<article class="ins-beyond-card">
-        <header><h3>Offline routine</h3>${badge(routine.provenance)}</header>
-        <div class="ins-glance-figure">${num(routine.monthDays)}<span>${plural(routine.monthDays, 'day')} in ${today.toLocaleDateString('en-GB', { month: 'long' })}${routine.primary ? ` · ${esc(routine.primary.title)}` : ''}</span></div>
-        <div class="ins-month" role="img" aria-label="${esc(`Routine ticked on ${routine.monthDays} ${plural(routine.monthDays, 'day')} this month`)}">${dots.join('')}</div>
-        <p>${routine.skippedDays?`${routine.skippedDays} ${plural(routine.skippedDays,'day')} with a self-reported skipped check-in. `:''}Each tick is your own report. It is never graded.</p>
-      </article>`);
-    } else {
-      cards.push(`<article class="ins-beyond-card"><header><h3>Offline routine</h3>${insights?badge(selfReported):''}</header>
-        ${empty(insights?'No data for routine check-ins this month.':'No routine yet.', button(routine.primary?'Open Offline Routine':'Add a routine item', href('src/pages/member/training/training.html#offline-routine'), { quiet: true }))}</article>`);
-    }
-
-    // Verified Institution initiatives: read from the shared records, never copied.
-    const repo = window.DeepSproutRepo, me = repo?.me();
-    const live = repo && me ? repo.selectors.myInitiatives(repo.read(), me.id) : [];
-    const initiatives = account.initiatives();
-    if (initiatives.registered) {
-      const items = initiatives.items.map(item => `<li>${esc(item.opportunity?.title)} · ${esc(item.opportunity?.organizer)}${item.opportunity?.verified ? '' : ' · <em>demo listing</em>'}</li>`).join('');
-      cards.push(`<article class="ins-beyond-card">
-        <header><h3>Initiatives</h3>${badge(initiatives.provenance)}</header>
-        <div class="ins-counts">
-          <div class="ins-count">${num(initiatives.registered)}<small>registered</small></div>
-          <div class="ins-count">${num(initiatives.attended)}<small>attended</small></div>
-          <div class="ins-count">${num(initiatives.completed)}<small>completed</small></div>
-        </div>
-        <ul class="ins-facts">${items}</ul>
-        <p class="ins-card-note">Organiser-confirmed${help('initiative counts','Registering is not attending, and attending is not completing. The organiser confirms the last two.')}</p>
-      </article>`);
-    } else if (!live.length) {
-      cards.push(`<article class="ins-beyond-card"><header><h3>Initiatives</h3></header>
-        ${empty('You haven’t joined an initiative yet.', button('Browse initiatives', href('src/pages/member/explore/explore.html'), { quiet: true }))}</article>`);
-    }
-
-    if (live.length) {
-      const sessions = live.flatMap(entry => entry.sessions);
-      const attended = sessions.filter(ss => ss.attendance && ss.attendance.status !== 'Absent').length;
-      const absent = sessions.filter(ss => ss.attendance?.status === 'Absent').length;
-      const excused = sessions.filter(ss => ss.display === 'Excused Absence').length;
-      cards.push(`<article class="ins-beyond-card">
-        <header><h3>Institution initiatives</h3><span class="ins-badge">Supervisor-confirmed</span></header>
-        <div class="ins-counts">
-          <div class="ins-count">${num(live.filter(entry => ['Accepted', 'Suspended', 'Completed'].includes(entry.admission.status)).length)}<small>joined</small></div>
-          <div class="ins-count">${num(attended)}<small>sessions attended</small></div>
-          <div class="ins-count">${num(live.filter(entry => entry.admission.status === 'Completed').length)}<small>completed</small></div>
-        </div>
-        <ul class="ins-facts">${live.map(entry => `<li>${esc(entry.initiative.title)} · ${esc(entry.initiative.organizer)} · ${esc(entry.admission.status)}</li>`).join('')}</ul>
-        <p class="ins-card-note">${absent ? `${absent} recorded ${plural(absent, 'absence')}${excused ? ` · ${excused} excused` : ''}` : 'Attendance by the initiative’s Supervisor'}${help('initiative attendance','Attendance is recorded by the initiative’s Supervisor. An excused absence is a separate decision and never counts as attendance. Completion adds history, not a Garden object, and never changes your Recovery results.')}</p>
-      </article>`);
-    }
-
-    // Independent Coach Programs: the same records the Coach and limited Student views read.
-    const programs = repo && me ? repo.selectors.programHistoryFor(repo.read(), me.id) : [];
-    if (programs.length) {
-      cards.push(`<article class="ins-beyond-card" id="coach-programs">
-        <header><h3>Coach programs</h3><span class="ins-badge">Coach-reviewed</span></header>
-        <div class="ins-counts">
-          <div class="ins-count">${num(programs.length)}<small>joined</small></div>
-          <div class="ins-count">${num(programs.reduce((n, entry) => n + entry.approved, 0))}<small>tasks approved</small></div>
-          <div class="ins-count">${num(programs.filter(entry => entry.completion?.status === 'Completed').length)}<small>completed</small></div>
-        </div>
-        <ul class="ins-facts">${programs.map(entry => `<li>${esc(entry.program.title)} · ${esc(entry.program.coach)} · ${esc(entry.completion ? entry.completion.status : entry.program.status)}</li>`).join('')}</ul>
-        <p class="ins-card-note">From your Coach’s reviews${help('Coach programs','Approved tasks come from your Coach’s reviews. Completing a Program adds history, never a Garden object, and never changes your Recovery results.')}</p>
-      </article>`);
-    }
-
-    const providerBookings=repo&&me?repo.selectors.myActivityBookings(repo.read(),me.id):[];
-    if(providerBookings.length)cards.push(`<article class="ins-beyond-card" id="provider-experiences">
-      <header><h3>Outdoor experiences</h3><span class="ins-badge">Supervisor-confirmed</span></header>
-      <div class="ins-counts"><div class="ins-count">${num(providerBookings.length)}<small>${plural(providerBookings.length,'booking')}</small></div><div class="ins-count">${num(providerBookings.reduce((n,b)=>n+b.attendance.filter(a=>['Present','Late'].includes(a.status)).length,0))}<small>sessions attended</small></div><div class="ins-count">${num(providerBookings.filter(b=>b.completion?.status==='Completed').length)}<small>completed</small></div></div>
-      <ul class="ins-facts">${providerBookings.map(b=>`<li data-booking-id="${esc(b.id)}"><strong>${esc(b.experience.title)}</strong> · ${esc(b.status)} <span class="ins-ref">Ref ${esc(b.id)}</span>${b.attendance.length?`<p>${b.attendance.map(a=>`${esc(b.experience.sessions.find(ss=>ss.id===a.sessionId)?.title||a.sessionId)}: ${esc(a.status)} <span class="ins-ref">${esc(a.id)}</span>`).join('<br>')}</p>`:''}${b.completion?`<p>Completion: ${esc(b.completion.status)} <span class="ins-ref">${esc(b.completion.id)} · criteria v${b.completion.resourceVersion}</span></p>`:''}</li>`).join('')}</ul>
-      <p class="ins-card-note">Original Outdoor Activity records (organized by verified Institutions)${help('outdoor experience records','Booking and QR check-in do not award growth. Qualifying attendance and the published Camp criteria supply bounded Garden decorations; corrections stay in the original evidence history.')}</p></article>`);
-
-    const experiences = account.experiences();
-    if (!providerBookings.length || experiences.registered) cards.push(`<article class="ins-beyond-card">
-      <header><h3>${providerBookings.length ? 'Sample listings' : 'Outdoor experiences'}</h3>${experiences.registered ? badge(experiences.provenance) : ''}</header>
-      ${experiences.registered
-        ? `<div class="ins-counts"><div class="ins-count">${num(experiences.registered)}<small>registered</small></div><div class="ins-count">${num(experiences.attended)}<small>attended</small></div><div class="ins-count">${num(experiences.completed)}<small>completed</small></div></div>`
-        : `<p>None yet.</p>${button('Find an experience', href('src/pages/member/explore/explore.html'), { quiet: true, iconName: 'i-compass' })}`}
-    </article>`);
-
-    $('beyond-body').innerHTML = cards.join('');
-  };
-
-  /* ------------------------------------------------------------ next steps */
-
-  const renderNext = () => {
-    const saved = account.serverAuthenticated();
-    const steps = saved ? (guidance?.nextAction ? [guidance.nextAction] : []) : account.nextSteps(root);
-    $('next-source').textContent = saved ? guidance?.wordingSource || 'Guidance unavailable' : 'Next steps for this demo.';
-    $('next-body').innerHTML = steps.length
-      ? steps.map(step => `<li><a class="ins-step" href="${esc(step.href)}"><span class="ins-step-icon">${icon(step.href.includes('shield') ? 'i-shield' : step.href.includes('review') ? 'i-calendar' : 'i-arrow')}</span><span class="ins-step-copy"><strong>${esc(step.label || step.action)}</strong><small>${esc(step.reason)}</small>${step.source ? `<small>${esc(step.source)}</small>` : ''}</span>${icon('i-arrow')}</a></li>`).join('')
-      : `<li>${empty(esc(saved ? guidance?.emptyMessage || 'Your next action could not be loaded. Reload to try again.' : 'Nothing needs your attention right now.'))}</li>`;
-    window.DeepSproutGemini?.mount($('next-body').parentElement, guidance);
-  };
-
-  /* ------------------------------------------------------------- motion */
-
-  const enableReveal = () => {
-    if (reducedMotion.matches || !('IntersectionObserver' in window)) return;
-    document.body.classList.add('ins-motion');
-    const observer = new IntersectionObserver(entries => entries.forEach(entry => {
-      if (!entry.isIntersecting) return;
-      entry.target.classList.add('is-in');
-      observer.unobserve(entry.target);
-    }), { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
-    document.querySelectorAll('.reveal').forEach(section => observer.observe(section));
-  };
-
-  /* -------------------------------------------------------------- start */
-
-  document.querySelectorAll('.ins-period button').forEach(item =>
-    item.addEventListener('click', () => setPeriod(Number(item.dataset.period))));
-  const updateSectionNav = () => {
-    const target = location.hash || '#glance';
-    document.querySelectorAll('.ins-section-nav a').forEach(link => {
-      if (link.getAttribute('href') === target) link.setAttribute('aria-current', 'location');
-      else link.removeAttribute('aria-current');
-    });
-  };
-  window.addEventListener('hashchange', updateSectionNav);
-  updateSectionNav();
-
-  function renderShieldEvidence({from,to}) {
-    const observations=verificationObservations.filter(row=>row.localDate>=from&&row.localDate<=to);
+  function renderShieldEvidence({ from, to }) {
+    const observations = verificationObservations.filter(row => row.localDate >= from && row.localDate <= to);
     $('shield-sql-evidence').hidden = false;
     $('shield-sql-empty').hidden = observations.length > 0;
     $('shield-sql-observations').replaceChildren(...observations.map(row => {
@@ -422,51 +218,151 @@
   }
 
   async function loadShieldEvidence() {
-    const response = await fetch('/api/shield/usage',{cache:'no-store'});
+    const response = await fetch('/api/shield/usage', { cache: 'no-store' });
     if (!response.ok) return;
-    const {verificationEnabled,observations} = await response.json();
+    const { verificationEnabled, observations } = await response.json();
     if (!verificationEnabled) return;
     verificationObservations = observations;
     renderShieldEvidence(account.browserUsage(period));
   }
+
+  /* ---------------------------------------------------------- offline life */
+
+  /** Every routine check-in, newest first, each with the routine's title on that day. */
+  const checkIns = () => account.history().filter(event => ['routine', 'skipped'].includes(event.kind) && event.on <= todayKey);
+  const monthStart = date => new Date(date.getFullYear(), date.getMonth(), 1, 12);
+
+  const renderMonth = () => {
+    const entries = checkIns();
+    const today = Account.parse(todayKey);
+    const first = shownMonth;
+    const last = new Date(first.getFullYear(), first.getMonth() + 1, 0, 12);
+    const earliest = monthStart(Account.parse(entries.at(-1)?.on || todayKey));
+    const done = new Set(account.routineDays(first, last < today ? last : today));
+    const skipped = new Set(entries.filter(event => event.kind === 'skipped').map(event => event.on));
+    const cells = [];
+    const offset = (first.getDay() + 6) % 7;
+    for (let index = 0; index < offset; index++) cells.push('<li class="oc-day" data-state="before" aria-hidden="true">—</li>');
+    for (let day = 1; day <= last.getDate(); day++) {
+      const date = new Date(first.getFullYear(), first.getMonth(), day, 12);
+      const key = Account.keyOf(date);
+      const state = done.has(key) ? 'recorded' : key > todayKey ? 'upcoming' : 'none';
+      const reading = { recorded: 'Recorded', upcoming: 'Upcoming', none: skipped.has(key) ? 'Skipped, self-reported' : 'No entry' }[state];
+      const isToday = key === todayKey;
+      cells.push(`<li class="oc-day${isToday ? ' is-today' : ''}" data-state="${state}" data-day="${key}"${isToday ? ' aria-current="date"' : ''}
+        aria-label="${esc(`${fullDate.format(date)}: ${reading}${isToday ? ', today' : ''}`)}">${day === 1 ? `${shortMonth.format(date)} 1` : day}</li>`);
+    }
+    while (cells.length % 7) cells.push('<li class="oc-day" data-state="after" aria-hidden="true">—</li>');
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => `<span class="oc-weekday">${day}</span>`).join('');
+    $('month-label').textContent = monthYear.format(first);
+    $('month-count').innerHTML = `${icon('i-calendar')}<span>${done.size} ${plural(done.size, 'day')} recorded</span>`;
+    $('month-body').innerHTML = `<div class="oc-grid" aria-hidden="true">${weekdays}</div>
+      <ol class="oc-grid oc-days" aria-label="${esc(`Offline routine check-ins, ${monthYear.format(first)}`)}">${cells.join('')}</ol>`;
+    $('month-prev').disabled = first <= earliest;
+    $('month-next').disabled = first >= monthStart(today);
+  };
+  const stepMonth = change => {
+    shownMonth = new Date(shownMonth.getFullYear(), shownMonth.getMonth() + change, 1, 12);
+    renderMonth();
+  };
+  $('month-prev').addEventListener('click', () => stepMonth(-1));
+  $('month-next').addEventListener('click', () => stepMonth(1));
+
+  const renderRoutine = () => {
+    const primary = account.routine().primary;
+    const title = (insights ? insights.routine.activeTitle : null) || primary?.title;
+    const minutes = primary?.durationMinutes ?? primary?.minutes;
+    $('routine-row').innerHTML = `<div class="ins-row">
+      <span class="ins-tile">${icon(routineIcon(title))}</span>
+      <p class="ins-row-copy">${title ? `<strong>${esc(title)}</strong>${minutes ? `<span> · ${minutes} minutes planned</span>` : ''}` : '<strong>No offline routine yet</strong>'}</p>
+      ${link(title ? 'View routine' : 'Add a routine', href('member/activities#offline-routine'))}
+    </div>`;
+  };
+
+  const renderOfflineRecent = () => {
+    const recent = checkIns().filter(event => event.kind === 'routine').slice(0, 3);
+    $('offline-recent').innerHTML = recent.length ? `<ul class="ins-list of-recent">${recent.map((event, index) => `<li class="ins-row">
+        ${dateTile(Account.parse(event.on))}
+        <span class="ins-tile">${icon(routineIcon(event.title))}</span>
+        <span class="ins-row-copy"><strong>${esc(event.title)}</strong>${index === 0 ? '<span>Based on your own check-ins</span>' : ''}</span>
+        ${link('View details', href('member/activities#offline-routine'))}
+      </li>`).join('')}</ul>${link('View history', href('member/recovery-plan#history'))}`
+      : empty('No offline activities recorded yet. Tick your routine in Activities and it appears here.');
+  };
+
+  const renderParticipation = () => {
+    const repo = window.DeepSproutRepo, me = repo?.me();
+    const count = (...parts) => parts.join(' · ');
+    const row = (iconName, title, status, details, action) => `<li class="ins-row">
+      <span class="ins-tile">${icon(iconName)}</span>
+      <span class="ins-row-copy"><strong>${title}</strong><span>${esc(status)}</span>${details.map(detail => `<small>${esc(detail)}</small>`).join('')}</span>
+      ${action || ''}
+    </li>`;
+    const rows = [];
+
+    // Initiatives: personal registrations plus verified Institution initiatives read from the shared records.
+    const initiatives = account.initiatives();
+    const live = repo && me ? repo.selectors.myInitiatives(repo.read(), me.id) : [];
+    const sessions = live.flatMap(entry => entry.sessions);
+    const joined = initiatives.registered + live.filter(entry => ['Accepted', 'Suspended', 'Completed'].includes(entry.admission.status)).length;
+    const attended = initiatives.attended + sessions.filter(session => session.attendance && session.attendance.status !== 'Absent').length;
+    const completed = initiatives.completed + live.filter(entry => entry.admission.status === 'Completed').length;
+    rows.push(row('i-flag', 'Initiatives', joined || live.length ? count(`${joined} joined`, `${attended} attended`, `${completed} completed`) : 'No participation yet',
+      [...initiatives.items.map(item => `${item.opportunity?.title} · ${item.opportunity?.organizer}`),
+        ...live.map(entry => `${entry.initiative.title} · ${entry.initiative.organizer} · ${entry.admission.status}`)],
+      link('Explore initiatives', href('member/explore'))));
+
+    // Coach programs: the same records the Coach and limited Student views read.
+    const programs = repo && me ? repo.selectors.programHistoryFor(repo.read(), me.id) : [];
+    if (programs.length) rows.push(row('i-users', 'Coach programs',
+      count(`${programs.length} joined`, `${programs.reduce((total, entry) => total + entry.approved, 0)} tasks approved`,
+        `${programs.filter(entry => entry.completion?.status === 'Completed').length} completed`),
+      programs.map(entry => `${entry.program.title} · ${entry.program.coach} · ${entry.completion ? entry.completion.status : entry.program.status}`)));
+
+    const bookings = repo && me ? repo.selectors.myActivityBookings(repo.read(), me.id) : [];
+    const experiences = account.experiences();
+    const booked = bookings.length + experiences.registered;
+    rows.push(row('i-mountain', 'Outdoor experiences', booked ? count(`${booked} ${plural(booked, 'booking')}`,
+      `${bookings.reduce((total, booking) => total + booking.attendance.filter(entry => ['Present', 'Late'].includes(entry.status)).length, 0) + experiences.attended} attended`,
+      `${bookings.filter(booking => booking.completion?.status === 'Completed').length + experiences.completed} completed`) : 'No participation yet',
+      bookings.map(booking => `${booking.experience.title} · ${booking.status}`),
+      link('Find an experience', href('member/explore'))));
+
+    $('participation-body').innerHTML = `<ul class="ins-list pt">${rows.join('')}</ul>`;
+  };
+
+  /* ---------------------------------------------------------------- start */
 
   Account.load().then(async loaded => {
     account = loaded;
     renderUsage();
     renderPhone();
     if (account.serverAuthenticated()) {
-      const [response, next] = await Promise.all([
-        fetch('/api/insights',{cache:'no-store'}),
-        Account.readGuidance().catch(() => null)
-      ]);
+      const response = await fetch('/api/insights', { cache: 'no-store' });
       if (!response.ok) throw new Error('Insights data could not be loaded.');
       insights = await response.json();
-      guidance = next;
       loadShieldEvidence().catch(() => {});
     }
-    const date = insights ? Account.parse(insights.today) : account.today;
-    $('ins-snapshot').innerHTML = `${icon('i-calendar')}<span>${insights?'Saved records':'Demo snapshot'} · ${fmt.date(date, { year: true })}</span>${help('snapshot date',insights?'Plan, practice and routine figures use your saved records. Browser observations use the device calendar and are labeled separately.':'This page shows the local demonstration account at its planning date.')}`;
-    renderAdherence();
-    renderTraining();
-    renderBeyond();
-    renderNext();
-    setPeriod(period);
-    enableReveal();
+    todayKey = insights ? insights.today : account.todayKey;
+    shownMonth = monthStart(Account.parse(todayKey));
+    renderWeek();
+    renderLevels();
+    renderRecent();
+    renderMonth();
+    renderRoutine();
+    renderOfflineRecent();
+    renderParticipation();
     $('insights').setAttribute('aria-busy', 'false');
   }).catch(() => {
     $('insights').setAttribute('aria-busy', 'false');
-    if ($('usage-body').getAttribute('aria-busy') === 'true') {
-      $('usage-body').setAttribute('aria-busy', 'false');
-      $('usage-body').textContent = 'Browser observations could not be loaded. Reload to try again.';
+    if ($('usage-summary').getAttribute('aria-busy') === 'true') {
+      $('usage-summary').setAttribute('aria-busy', 'false');
+      $('usage-summary').textContent = 'Browser observations could not be loaded. Reload to try again.';
     }
     const error = $('ins-error');
     error.hidden = false;
     error.textContent = 'Your Insights could not be loaded. Reload to try again.';
-    document.querySelectorAll('.ins-section:not(#usage)').forEach(section => { section.hidden = true; });
+    document.querySelectorAll('#practice .ins-card, #offline .ins-card').forEach(card => { card.hidden = true; });
   });
-  window.addEventListener('deepsprout:shield',()=>{
-    if (!account) return;
-    const usage = renderUsage();
-    if (!account.serverAuthenticated() || insights) renderGlance(usage);
-  });
+  window.addEventListener('deepsprout:shield', () => { if (account) renderUsage(); });
 })();

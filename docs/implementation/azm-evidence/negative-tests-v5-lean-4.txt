@@ -1,0 +1,63 @@
+Changed database context to 'DeepSprout_NegTest_Push'.
+Id|Test|Expect|Result|Detail
+--|----|------|------|------
+1|T01 duplicate e-mail identity|REJECT|PASS|Cannot insert duplicate key row in object 'iam.Person' with unique index 'UX_Person_NormalizedEmail_1'. The duplicate key value is (omar.student@example.com).
+2|T02 duplicate live application (same initiative)|REJECT|PASS|Cannot insert duplicate key row in object 'institution.InitiativeApplication' with unique index 'UX_InitiativeApplication_InitiativeId_PersonId_1'. The duplicate key value is (1, 7).
+3|T03 second Accepted membership in another initiative|REJECT|PASS|Cannot insert duplicate key row in object 'institution.InitiativeApplication' with unique index 'UX_InitiativeApplication_PersonId_2'. The duplicate key value is (2).
+4|T04 initiative capacity 136 (max 135)|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_InitiativeRevision_Capacity". The conflict occurred in database "DeepSprout_NegTest_Push", table "institution.InitiativeRevision", column 
+5|T05 coach group capacity 0|REJECT|PASS|The UPDATE statement conflicted with the CHECK constraint "CK_OperationalGroup_Capacity". The conflict occurred in database "DeepSprout_NegTest_Push", table "coach.OperationalGroup", column 'Capacity'
+6|T06 provider cohort capacity -1|REJECT|PASS|The UPDATE statement conflicted with the CHECK constraint "CK_ProviderCohort_Capacity". The conflict occurred in database "DeepSprout_NegTest_Push", table "provider.ProviderCohort", column 'Capacity'.
+7|T07 duplicate initial ReviewDecision for one submission|REJECT|PASS|Cannot insert duplicate key row in object 'task.ReviewDecision' with unique index 'UX_ReviewDecision_AttemptId_2'. The duplicate key value is (1).
+8|T08 review correction that supersedes the original|ACCEPT|PASS|accepted
+9|T09 expired invitation without PersonId|ACCEPT|PASS|accepted
+10|T10 Active group member without a person|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_GroupMembership_Identity". The conflict occurred in database "DeepSprout_NegTest_Push", table "coach.GroupMembership".
+11|T11 duplicate outbox (event, recipient key)|REJECT|PASS|Violation of UNIQUE KEY constraint 'UQ_OutboxMessage_EventPublicId_DedupKey'. Cannot insert duplicate key in object 'ops.OutboxMessage'. The duplicate key value is (9eafbc51-ab54-4ec9-a7ad-66ca20cdf4f
+12|T12 same event, third recipient|ACCEPT|PASS|accepted
+13|T13 cancel an unpublished draft experience|ACCEPT|PASS|accepted
+14|T14 Published experience without a revision|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_Experience_Published". The conflict occurred in database "DeepSprout_NegTest_Push", table "provider.Experience".
+15|T15 invalid JSON in FormVersion.DefinitionJson|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_FormVersion_DefinitionJson_IsJson". The conflict occurred in database "DeepSprout_NegTest_Push", table "forms.FormVersion", column 'Defini
+16|T16 negative usage seconds|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_BrowserUsagePeriod_Seconds". The conflict occurred in database "DeepSprout_NegTest_Push", table "shield.BrowserUsagePeriod".
+17|T17 replayed Shield batch|REJECT|PASS|Violation of UNIQUE KEY constraint 'UQ_BrowserUsagePeriod_InstallationId_SequenceNo'. Cannot insert duplicate key in object 'shield.BrowserUsagePeriod'. The duplicate key value is (1, 1).
+18|T18 duplicate attendance (session, person)|REJECT|PASS|Violation of UNIQUE KEY constraint 'UQ_Attendance_SessionId_PersonId'. Cannot insert duplicate key in object 'session.Attendance'. The duplicate key value is (1, 2).
+19|T19 registration for a session that does not exist (FK)|REJECT|PASS|The INSERT statement conflicted with the FOREIGN KEY constraint "FK_SessionRegistration_SessionId". The conflict occurred in database "DeepSprout_NegTest_Push", table "session.Session", column 'Id'.
+20|T20 second live booking by the same person|REJECT|PASS|Cannot insert duplicate key row in object 'provider.ExperienceBooking' with unique index 'UX_ExperienceBooking_ExperienceId_PersonId_1'. The duplicate key value is (1, 1).
+21|T21 second valid baseline for the same instrument|REJECT|PASS|Cannot insert duplicate key row in object 'lab.AssessmentAttempt' with unique index 'UX_AssessmentAttempt_PersonId_InstrumentCode_1'. The duplicate key value is (1, DigitalHabits).
+22|T22 second open recovery cycle|REJECT|PASS|Cannot insert duplicate key row in object 'recovery.RecoveryCycle' with unique index 'UX_RecoveryCycle_PersonId_1'. The duplicate key value is (1).
+23|T23 application role UPDATE on AuditEvent|REJECT|PASS|The UPDATE permission was denied on the object 'AuditEvent', database 'DeepSprout_NegTest_Push', schema 'ops'.
+24|T24 application role DELETE on ConsentRecord|REJECT|PASS|The DELETE permission was denied on the object 'ConsentRecord', database 'DeepSprout_NegTest_Push', schema 'iam'.
+25|T25 application role INSERT on AuditEvent|ACCEPT|PASS|accepted
+26|T26 attendance.PersonId <> registration.PersonId|INFO|INFO|SQL accepts it: application rule (handler loads registration through the actor and copies PersonId)
+27|T27 setup answers without a version|REJECT|PASS|The UPDATE statement conflicted with the CHECK constraint "CK_IndividualProfile_SetupAnswers". The conflict occurred in database "DeepSprout_NegTest_Push", table "personal.IndividualProfile".
+28|T28 setup answers stored as a JSON array|REJECT|PASS|The UPDATE statement conflicted with the CHECK constraint "CK_IndividualProfile_SetupAnswers". The conflict occurred in database "DeepSprout_NegTest_Push", table "personal.IndividualProfile".
+29|T29 setup version without answers|REJECT|PASS|The UPDATE statement conflicted with the CHECK constraint "CK_IndividualProfile_SetupAnswers". The conflict occurred in database "DeepSprout_NegTest_Push", table "personal.IndividualProfile".
+30|T30 Journey Level 0|REJECT|PASS|The UPDATE statement conflicted with the CHECK constraint "CK_IndividualProfile_JourneyLevel". The conflict occurred in database "DeepSprout_NegTest_Push", table "personal.IndividualProfile", column '
+31|T31 new profile starts at Journey Level 1|ACCEPT|PASS|level 1, stage Started
+32|T32 explicit activation with zero Lab attempts|ACCEPT|PASS|accepted
+33|T33 plan accepted without an acceptance time|REJECT|PASS|The UPDATE statement conflicted with the CHECK constraint "CK_PlanRevision_Accepted". The conflict occurred in database "DeepSprout_NegTest_Push", table "recovery.PlanRevision".
+34|T34 cycle made Active without an activation time|REJECT|PASS|The UPDATE statement conflicted with the CHECK constraint "CK_RecoveryCycle_Activated". The conflict occurred in database "DeepSprout_NegTest_Push", table "recovery.RecoveryCycle".
+35|T35 new Provider organization|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_Organization_Kind". The conflict occurred in database "DeepSprout_NegTest_Push", table "org.Organization", column 'Kind'.
+36|T36 Supervisor self-request (Requested)|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_StaffAppointment_Status". The conflict occurred in database "DeepSprout_NegTest_Push", table "org.StaffAppointment", column 'Status'.
+37|T37 Institution owns a new outdoor activity|ACCEPT|PASS|accepted
+38|T38 application role creates an independent Program|REJECT|PASS|The INSERT permission was denied on the object 'CoachProgram', database 'DeepSprout_NegTest_Push', schema 'coach'.
+39|T39 application role changes a retired partnership|REJECT|PASS|The UPDATE permission was denied on the object 'PartnershipLink', database 'DeepSprout_NegTest_Push', schema 'partnership'.
+40|T40 retired history stays readable|ACCEPT|PASS|2 historical rows readable
+41|T41 second live subscription for one person|REJECT|PASS|Cannot insert duplicate key row in object 'billing.Subscription' with unique index 'UX_Subscription_PersonId_3'. The duplicate key value is (2).
+42|T42 new subscription after an ended one keeps history|ACCEPT|PASS|accepted
+43|T43 one Stripe subscription bound to two people|REJECT|PASS|Cannot insert duplicate key row in object 'billing.Subscription' with unique index 'UX_Subscription_StripeSubscriptionId_1'. The duplicate key value is (sub_test_same).
+44|T44 the same Stripe invoice recorded twice|REJECT|PASS|Violation of UNIQUE KEY constraint 'UQ_Payment_StripeInvoiceId'. Cannot insert duplicate key in object 'billing.Payment'. The duplicate key value is (in_test_1).
+45|T45 Paid invoice without a paid time|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_Payment_Paid". The conflict occurred in database "DeepSprout_NegTest_Push", table "billing.Payment".
+46|T46 subscription for a person who does not exist|REJECT|PASS|The INSERT statement conflicted with the FOREIGN KEY constraint "FK_Subscription_PersonId". The conflict occurred in database "DeepSprout_NegTest_Push", table "iam.Person", column 'Id'.
+47|T47 the same Stripe event stored twice|REJECT|PASS|Violation of UNIQUE KEY constraint 'UQ_WebhookEvent_StripeEventId'. Cannot insert duplicate key in object 'billing.WebhookEvent'. The duplicate key value is (evt_test_1).
+48|T48 Active subscription without a Stripe subscription|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_Subscription_Linked". The conflict occurred in database "DeepSprout_NegTest_Push", table "billing.Subscription".
+49|T49 non-USD subscription|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_Subscription_Currency". The conflict occurred in database "DeepSprout_NegTest_Push", table "billing.Subscription", column 'Currency'.
+50|T50 unapproved plan interval|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_Subscription_PlanInterval". The conflict occurred in database "DeepSprout_NegTest_Push", table "billing.Subscription", column 'PlanInterva
+51|T51 event marked Processed without a processed time|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_WebhookEvent_Processed". The conflict occurred in database "DeepSprout_NegTest_Push", table "billing.WebhookEvent".
+52|T52 push device for a person (positive control)|ACCEPT|PASS|accepted
+53|T53 the same browser endpoint stored twice|REJECT|PASS|Violation of UNIQUE KEY constraint 'UQ_PushSubscription_Endpoint'. Cannot insert duplicate key in object 'ops.PushSubscription'. The duplicate key value is (https://fcm.googleapis.com/fcm/send/test-b)
+54|T54 push device for a person who does not exist|REJECT|PASS|The INSERT statement conflicted with the FOREIGN KEY constraint "FK_PushSubscription_PersonId". The conflict occurred in database "DeepSprout_NegTest_Push", table "iam.Person", column 'Id'.
+55|T55 revoked device without a reason|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_PushSubscription_Revoked". The conflict occurred in database "DeepSprout_NegTest_Push", table "ops.PushSubscription".
+56|T56 unknown revoke reason|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_PushSubscription_RevokeReason". The conflict occurred in database "DeepSprout_NegTest_Push", table "ops.PushSubscription", column 'RevokeR
+57|T57 negative failure count|REJECT|PASS|The INSERT statement conflicted with the CHECK constraint "CK_PushSubscription_FailureCount". The conflict occurred in database "DeepSprout_NegTest_Push", table "ops.PushSubscription", column 'Failure
+Passed|Failed|Info
+------|------|----
+56|0|1

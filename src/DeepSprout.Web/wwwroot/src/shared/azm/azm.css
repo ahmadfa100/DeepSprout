@@ -1,0 +1,354 @@
+/* Azm — the Living Trail ----------------------------------------------------
+   Azm lives in the header as a small presence: the original portrait and a
+   short botanical vine. The vine carries Azm's state (listening, thinking,
+   speaking, done, error). Opening Azm grows a panel out of that trail:
+   a short answer first, then the action that answers it, then the controls.
+   Built on the shared tokens in src/styles/style.css. */
+
+.azm {
+  --azm-ink: var(--color-ink, #173c33);
+  --azm-pine: var(--color-pine, #123f34);
+  --azm-leaf: var(--color-leaf, #168557);
+  --azm-muted: var(--color-muted, #5d7469);
+  --azm-line: var(--color-line, #e2e9de);
+  --azm-mint: var(--color-mint, #dff2df);
+  --azm-surface: var(--color-surface, #fffefa);
+  --azm-wash: #f3f7ee;
+  --azm-quiet: #f6f8f2;
+  --azm-ochre: #9a6a0c;
+  --azm-clay: #a0452f;
+  --azm-ease: cubic-bezier(.16, 1, .3, 1);
+  font-family: var(--font-sans, 'DM Sans', system-ui, sans-serif);
+  color: var(--azm-ink);
+}
+.azm *, .azm *::before, .azm *::after { box-sizing: border-box; }
+.azm [hidden] { display: none !important; }
+.azm ::selection { background: var(--azm-mint); color: var(--azm-pine); }
+
+/* Header presence ------------------------------------------------------------ */
+.azm-trigger {
+  display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 3px 12px 3px 3px;
+  border: 1px solid var(--azm-line); border-radius: 999px; background: var(--azm-surface);
+  color: var(--azm-pine); font: 700 12.5px/1 var(--font-sans, sans-serif); cursor: pointer;
+  transition: border-color .25s var(--azm-ease), background-color .25s var(--azm-ease), opacity .4s var(--azm-ease), visibility .4s;
+}
+.azm-trigger:hover { border-color: #b9d1b4; background: var(--azm-wash); }
+.azm-trigger[aria-expanded="true"] { border-color: #a9c8a3; background: var(--azm-wash); }
+.azm-trigger:focus-visible, .azm-sheet :focus-visible { outline: 3px solid #65bc80; outline-offset: 2px; }
+.azm-face {
+  position: relative; display: block; flex: none; width: 30px; height: 30px; overflow: hidden;
+  border-radius: 50%; background: radial-gradient(circle at 50% 30%, #eef6e8, #dcead4);
+}
+.azm-face img { position: absolute; left: 50%; top: 2px; width: 30px; height: auto; transform: translateX(-50%); }
+.azm-vine { display: block; flex: none; width: 50px; height: 22px; overflow: visible; }
+.azm-label { letter-spacing: .01em; }
+/* The microphone is on: a small, steady signal on the trigger itself. */
+.azm[data-state="listening"] .azm-trigger { border-color: var(--azm-leaf); box-shadow: 0 0 0 3px rgb(22 133 87 / .14); }
+
+/* The vine: one shared drawing used small in the header and as the panel's lower header edge. */
+.azm-path { fill: none; stroke: var(--azm-leaf); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; opacity: .62; transition: stroke .4s, opacity .4s; }
+.azm-pulse { fill: none; stroke: var(--azm-leaf); stroke-width: 2.6; stroke-linecap: round; vector-effect: non-scaling-stroke; stroke-dasharray: 0 1; opacity: 0; }
+.azm-leaf { fill: var(--azm-mint); stroke: var(--azm-leaf); stroke-width: 1.2; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: 0% 100%; transition: transform .6s var(--azm-ease), fill .4s; }
+.azm-bud { fill: var(--azm-leaf); opacity: 0; transform-box: fill-box; transform-origin: center; transition: opacity .3s, transform .5s var(--azm-ease); transform: scale(.4); }
+
+.azm[data-state="guiding"] .azm-bud, .azm[data-state="confirm"] .azm-bud, .azm[data-state="action"] .azm-bud { opacity: 1; transform: scale(1); }
+.azm[data-state="confirm"] .azm-bud { fill: none; stroke: var(--azm-leaf); stroke-width: 1.4; }
+.azm[data-state="listening"] .azm-path, .azm[data-state="speaking"] .azm-path { opacity: 1; stroke-width: 1.8; }
+.azm[data-state="thinking"] .azm-pulse, .azm[data-state="working"] .azm-pulse, .azm[data-state="transcribing"] .azm-pulse {
+  opacity: .9; stroke-dasharray: .1 .9; animation: azm-travel 1.6s cubic-bezier(.45, 0, .55, 1) infinite;
+}
+.azm[data-state="working"] .azm-pulse, .azm[data-state="transcribing"] .azm-pulse { animation-duration: 1.1s; }
+.azm[data-state="completed"] .azm-leaf { fill: #bfe3c2; animation: azm-unfurl .9s var(--azm-ease); }
+.azm[data-state="error"] .azm-path, .azm[data-state="offline"] .azm-path { stroke: var(--azm-ochre); stroke-dasharray: 3 4; opacity: .8; }
+.azm[data-state="error"] .azm-leaf, .azm[data-state="offline"] .azm-leaf { fill: #f4ead2; stroke: var(--azm-ochre); transform: rotate(14deg); }
+@keyframes azm-travel { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes azm-unfurl { 0% { transform: rotate(-38deg) scale(.55); } 60% { transform: rotate(6deg) scale(1.12); } 100% { transform: none; } }
+
+/* Focus mode: Azm steps out of the way while a practice is running. */
+.azm[data-state="focus"] .azm-trigger { opacity: 0; visibility: hidden; pointer-events: none; }
+
+/* Panel ------------------------------------------------------------------------
+   Desktop: docked under the header on the right, as tall as its content needs (no empty canvas).
+   Phones: a bottom sheet. */
+.azm-sheet {
+  position: fixed; z-index: 450; top: calc(var(--azm-top, 68px) + 8px); right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; width: clamp(360px, 30vw, 440px);
+  max-height: calc(100dvh - var(--azm-top, 68px) - 24px); min-height: 0; overflow: hidden;
+  border: 1px solid var(--azm-line); border-radius: 22px; background: var(--azm-surface);
+  box-shadow: 0 24px 60px -20px rgb(18 63 52 / .26), 0 2px 6px rgb(18 63 52 / .05);
+}
+.azm-sheet.is-opening { animation: azm-grow .48s var(--azm-ease); }
+@keyframes azm-grow {
+  from { clip-path: inset(0 0 calc(100% - 40px) calc(100% - 140px) round 22px); opacity: .4; }
+  to { clip-path: inset(0 0 0 0 round 22px); opacity: 1; }
+}
+.azm-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+
+.azm-head { position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 10px 8px 12px 12px; }
+.azm-pose { position: relative; width: 40px; height: 40px; margin: 0; overflow: hidden; border-radius: 50%; background: radial-gradient(circle at 50% 30%, #eef6e8, #dcead4); }
+.azm-pose img { position: absolute; left: 50%; top: 2px; width: 40px; height: auto; transform: translateX(-50%); opacity: 0; transition: opacity .45s var(--azm-ease); }
+.azm-pose img[data-opaque] { mix-blend-mode: multiply; }
+.azm-pose img.is-shown { opacity: 1; }
+.azm-title { min-width: 0; }
+.azm-title h2 { margin: 0; font: 700 17px/1.1 var(--font-sans, 'DM Sans', sans-serif); letter-spacing: -.01em; color: var(--azm-pine); }
+.azm-status { margin: 2px 0 0; overflow: hidden; color: var(--azm-muted); font-size: 12.5px; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
+.azm[data-state="listening"] .azm-status { color: var(--azm-leaf); font-weight: 600; }
+.azm[data-state="error"] .azm-status, .azm[data-state="offline"] .azm-status { color: var(--azm-ochre); }
+.azm-head-actions { display: flex; gap: 0; }
+.azm-icon-button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--azm-pine); cursor: pointer; transition: background-color .2s; }
+.azm-icon-button:hover { background: var(--azm-wash); }
+.azm-sheet svg.azm-glyph { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.azm-trail { position: absolute; left: 0; right: 0; bottom: -9px; display: block; width: 100%; height: 18px; overflow: visible; pointer-events: none; }
+.azm-trail .azm-path { stroke-width: 1.4; opacity: .5; }
+
+/* Conversation ------------------------------------------------------------------ */
+.azm-log { flex: 1 1 auto; min-height: 96px; overflow-y: auto; padding: 16px 16px 8px; scroll-behavior: smooth; scrollbar-width: thin; scrollbar-color: #c5d8c2 transparent; overscroll-behavior: contain; }
+.azm-turn { margin: 0 0 14px; }
+.azm-say { margin: 0; font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
+.azm-you { display: block; width: fit-content; max-width: 86%; margin: 0 0 12px auto; padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: #e9f1e5; color: var(--azm-pine); font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.azm-you small { display: block; margin-top: 2px; color: var(--azm-muted); font-size: 11px; }
+.azm-earlier { margin: 2px 0 12px; color: var(--azm-muted); font-size: 11.5px; text-align: center; }
+.azm-error { color: #6f4c08; }
+.azm-kicker { margin: 14px 0 6px; color: var(--azm-muted); font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.azm-next .azm-card { margin-top: 0; }
+.azm-behind { margin-top: 10px; }
+.azm-behind > summary { width: fit-content; padding: 4px 2px; color: var(--azm-pine); font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.azm-notice { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 10px; margin: 12px 0 0; padding: 10px 12px; border-radius: 14px; background: var(--azm-wash); font-size: 13px; line-height: 1.45; }
+.azm-notice strong { display: block; color: var(--azm-pine); }
+.azm-notice svg.azm-glyph { margin-top: 1px; color: var(--azm-leaf); }
+.azm-link { color: var(--azm-pine); font-weight: 700; font-size: 13px; text-underline-offset: 3px; }
+/* Waiting for an answer: three seeds that breathe. */
+.azm-pending { display: inline-flex; gap: 5px; padding: 6px 0; }
+.azm-pending i { width: 7px; height: 7px; border-radius: 50%; background: var(--azm-leaf); opacity: .35; animation: azm-seed 1.2s ease-in-out infinite; }
+.azm-pending i:nth-child(2) { animation-delay: .15s; }
+.azm-pending i:nth-child(3) { animation-delay: .3s; }
+@keyframes azm-seed { 40% { opacity: 1; transform: translateY(-2px); } }
+
+/* One quiet row that scrolls sideways, so suggestions never push the answer and its action out of view. */
+.azm-suggest { display: flex; flex-wrap: nowrap; gap: 6px; padding: 6px 16px 10px; overflow-x: auto; scrollbar-width: none; scroll-padding: 16px;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+.azm-suggest::-webkit-scrollbar { display: none; }
+.azm-suggest button { flex: none; padding: 7px 11px; border: 1px solid #d6e5d2; border-radius: 999px; background: var(--azm-surface); color: var(--azm-pine); font: 600 12.5px/1.25 var(--font-sans, sans-serif); white-space: nowrap; cursor: pointer; transition: background-color .2s, border-color .2s; }
+.azm-suggest button:hover { background: var(--azm-wash); border-color: #a9c8a3; }
+
+/* Composer -------------------------------------------------------------------- */
+.azm-composer { padding: 10px 12px calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--azm-line); background: var(--azm-surface); }
+.azm-compose-row, .azm-record { display: flex; align-items: flex-end; gap: 6px; }
+.azm-input { flex: 1; min-width: 0; min-height: 42px; max-height: 120px; overflow-y: hidden; resize: none; padding: 10px 13px; border: 1px solid #cddfc9; border-radius: 21px; background: white; color: var(--azm-ink); font: 14.5px/1.4 var(--font-sans, sans-serif); caret-color: var(--azm-leaf); }
+.azm-input::placeholder { color: #6b7f75; }
+.azm-input:focus { border-color: var(--azm-leaf); outline: none; box-shadow: 0 0 0 3px rgb(22 133 87 / .14); }
+.azm-round { display: grid; place-items: center; flex: none; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; transition: background-color .2s, color .2s, box-shadow .3s; }
+.azm-mic, .azm-quiet-round { background: var(--azm-wash); color: var(--azm-pine); }
+.azm-mic:hover, .azm-quiet-round:hover { background: var(--azm-mint); }
+.azm-send { background: var(--azm-pine); color: white; }
+.azm-send:hover { background: var(--azm-leaf); }
+.azm-round:disabled { opacity: .4; cursor: not-allowed; }
+.azm-compose-note { margin: 6px 4px 0; color: var(--azm-muted); font-size: 11px; line-height: 1.35; }
+.azm-heard { margin: 0 4px 8px; color: var(--azm-pine); font-size: 12.5px; line-height: 1.4; }
+/* Recording: the whole row says the microphone is on, with the real input level and a clear stop. */
+.azm-record { align-items: center; min-height: 42px; padding-left: 14px; border-radius: 21px; background: #eaf4e8; }
+.azm-record-dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--azm-clay); box-shadow: 0 0 0 4px rgb(160 69 47 / .16); animation: azm-live 1.6s ease-in-out infinite; }
+@keyframes azm-live { 50% { box-shadow: 0 0 0 7px rgb(160 69 47 / .06); } }
+.azm-record-label { color: var(--azm-pine); font-size: 13.5px; font-weight: 700; }
+.azm-record-time { color: var(--azm-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.azm-record-time[data-late="true"] { color: var(--azm-clay); font-weight: 700; }
+.azm-record-bars { display: flex; flex: 1; align-items: center; justify-content: center; gap: 3px; height: 26px; min-width: 40px; }
+.azm-record-bars i { width: 3px; height: calc(4px + var(--level, 0) * 22px); border-radius: 2px; background: var(--azm-leaf); opacity: .75; transition: height .08s linear; }
+.azm-speaking { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 8px; padding: 6px 12px 6px 9px; border: 0; border-radius: 999px; background: var(--azm-wash); color: var(--azm-pine); font: 600 12.5px/1 var(--font-sans, sans-serif); cursor: pointer; }
+.azm-speaking b { padding-left: 7px; border-left: 1px solid #c9dbc5; text-decoration: underline; text-underline-offset: 2px; }
+.azm-speaking svg.azm-glyph { width: 16px; height: 16px; color: var(--azm-leaf); }
+
+/* Cards: the trusted catalog --------------------------------------------------------
+   info   = facts from records, on a quiet surface without a border;
+   action = something to do or confirm, on white with a hairline and one primary button. */
+.azm-card { margin: 10px 0 0; padding: 12px 14px 13px; border-radius: 16px; background: var(--azm-quiet); }
+.azm-card[data-kind="action"] { background: white; box-shadow: inset 0 0 0 1px #d8e6d3, 0 6px 18px -14px rgb(18 63 52 / .4); }
+.azm-card[data-done="true"] { box-shadow: inset 0 0 0 1px #cfe6cf; }
+.azm-card-label { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--azm-muted); font-size: 11.5px; font-weight: 700; letter-spacing: .02em; }
+.azm-card-label svg.azm-glyph { width: 15px; height: 15px; color: var(--azm-leaf); }
+.azm-card p { margin: 0 0 6px; font-size: 13.5px; line-height: 1.5; }
+.azm-headline { color: var(--azm-pine); font-size: 15.5px !important; font-weight: 700; line-height: 1.3 !important; }
+.azm-meta-line { color: var(--azm-muted); font-size: 12.5px !important; }
+.azm-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.azm-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1px 10px; padding: 8px 0; border-top: 1px solid rgb(18 63 52 / .07); font-size: 13.5px; line-height: 1.35; }
+.azm-row:first-child { border-top: 0; padding-top: 2px; }
+.azm-row a, .azm-row strong { color: var(--azm-ink); font-weight: 600; text-decoration: none; }
+.azm-row a:hover { color: var(--azm-leaf); text-decoration: underline; text-underline-offset: 3px; }
+.azm-row small { grid-column: 1; color: var(--azm-muted); font-size: 12px; }
+.azm-tag { justify-self: end; grid-row: 1 / span 2; grid-column: 2; padding: 3px 8px; border-radius: 999px; background: white; color: var(--azm-pine); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.azm-card[data-kind="action"] .azm-tag { background: var(--azm-wash); }
+.azm-tag[data-tone="done"] { background: #dff2df; }
+.azm-tag[data-tone="warn"] { background: #f6edd6; color: #6f4c08; }
+.azm-quote { font-style: italic; color: var(--azm-ink); }
+.azm-source { display: block; margin: 6px 0 0 !important; color: var(--azm-muted); font-size: 11.5px !important; line-height: 1.45 !important; }
+.azm-empty { color: var(--azm-muted); font-size: 13px; }
+.azm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.azm-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 9px 15px; border: 1px solid transparent; border-radius: 999px; font: 700 13px/1.1 var(--font-sans, sans-serif); text-decoration: none; cursor: pointer; transition: background-color .2s, border-color .2s, opacity .2s; }
+.azm-button.primary { background: var(--azm-pine); color: white; }
+.azm-button.primary:hover { background: var(--azm-leaf); }
+.azm-button.quiet { border-color: #cddfc9; background: white; color: var(--azm-pine); }
+.azm-button.quiet:hover { background: var(--azm-wash); }
+.azm-button.danger { border-color: #e7c9bf; background: white; color: var(--azm-clay); }
+.azm-button.danger:hover { background: #fbf0ec; }
+.azm-button:disabled, .azm-button[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.azm-button[data-busy="true"] { opacity: .75; cursor: progress; }
+.azm-result { display: flex; align-items: flex-start; gap: 7px; margin: 10px 0 0 !important; padding: 8px 11px; border-radius: 12px; background: #e6f3e4; color: var(--azm-pine); font-size: 13px !important; line-height: 1.45; }
+.azm-result svg.azm-glyph { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--azm-leaf); }
+.azm-result[data-tone="error"] { background: #fbf2e1; color: #6f4c08; }
+
+/* Inputs inside cards */
+.azm-field { display: grid; gap: 5px; margin: 8px 0 0; font-size: 12px; font-weight: 700; color: var(--azm-muted); }
+.azm-field input, .azm-field textarea, .azm-field select, .azm-draft-q > input { width: 100%; padding: 8px 10px; border: 1px solid #cddfc9; border-radius: 11px; background: white; color: var(--azm-ink); font: 400 13.5px/1.45 var(--font-sans, sans-serif); }
+.azm-field textarea { min-height: 84px; resize: vertical; }
+.azm-field input:focus, .azm-field textarea:focus, .azm-field select:focus, .azm-draft-q input:focus { border-color: var(--azm-leaf); outline: none; box-shadow: 0 0 0 3px rgb(22 133 87 / .12); }
+.azm-inline-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.azm-inline-fields .azm-field { flex: 1 1 110px; }
+.azm-choice, .azm-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.azm-choice button, .azm-days button { min-height: 34px; padding: 7px 12px; border: 1px solid #cddfc9; border-radius: 999px; background: white; color: var(--azm-pine); font: 600 12.5px/1.2 var(--font-sans, sans-serif); cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
+.azm-days button { min-width: 42px; padding: 7px 8px; }
+.azm-choice button[aria-checked="true"], .azm-days button[aria-pressed="true"] { border-color: var(--azm-pine); background: var(--azm-pine); color: white; }
+.azm-choice button:disabled { opacity: .4; cursor: not-allowed; }
+.azm-question { margin-top: 12px; }
+.azm-question > p { margin: 0 0 6px !important; color: var(--azm-ink); font-weight: 600; }
+.azm-adjust { margin-top: 10px; padding: 10px 12px 12px; border-radius: 12px; background: var(--azm-quiet); }
+.azm-stepper { display: inline-flex; align-items: center; gap: 4px; }
+.azm-stepper button { width: 34px; height: 34px; border: 1px solid #cddfc9; border-radius: 50%; background: white; color: var(--azm-pine); font: 700 16px/1 var(--font-sans, sans-serif); cursor: pointer; }
+.azm-stepper output { min-width: 28px; color: var(--azm-ink); font-size: 15px; font-weight: 700; text-align: center; }
+.azm-schedule { margin-top: 10px; padding: 8px 12px; border-radius: 12px; background: var(--azm-quiet); }
+.azm-schedule-head { padding: 2px 0 4px; color: var(--azm-muted); font-size: 11.5px; font-weight: 700; }
+.azm-schedule-note { padding: 4px 0; color: var(--azm-ink); font-size: 12.5px; line-height: 1.45; }
+.azm-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 13.5px; }
+.azm-toggle input { width: 18px; height: 18px; flex: none; accent-color: var(--azm-leaf); }
+.azm-consent { display: flex; align-items: flex-start; gap: 9px; margin-top: 10px; font-size: 13px; line-height: 1.45; }
+.azm-consent input { width: 18px; height: 18px; margin-top: 1px; flex: none; accent-color: var(--azm-leaf); }
+.azm-compare { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; margin: 6px 0 4px; }
+.azm-compare > div { padding: 8px 10px; border-radius: 12px; background: var(--azm-quiet); font-size: 12.5px; line-height: 1.4; }
+.azm-compare > div:last-child { background: #e7f3e4; }
+.azm-compare b { display: block; font-size: 10.5px; color: var(--azm-muted); font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.azm-compare svg.azm-glyph { width: 14px; height: 14px; color: var(--azm-muted); }
+.azm-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 6px 0 4px; }
+.azm-week > span { display: grid; gap: 3px; justify-items: center; padding: 5px 0; border-radius: 10px; background: white; font-size: 10.5px; color: var(--azm-muted); }
+.azm-week i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid #a7bfa4; }
+.azm-week i[data-s="Completed"] { background: var(--azm-leaf); border-color: var(--azm-leaf); }
+.azm-week i[data-s="Missed"] { border-style: dashed; border-color: var(--azm-ochre); }
+.azm-week i[data-s="Due"] { border-color: var(--azm-pine); box-shadow: 0 0 0 2px var(--azm-mint); }
+.azm-plain-list { margin: 6px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.5; }
+.azm-plain-list small { color: var(--azm-muted); }
+
+/* Practice review */
+.azm-qas { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.azm-qa { padding: 9px 11px; border-radius: 12px; background: white; }
+.azm-qa p { margin: 0 0 3px !important; font-size: 13px !important; }
+.azm-q { color: var(--azm-ink); font-weight: 600; }
+.azm-a { color: var(--azm-muted); }
+.azm-mark { display: inline-block; width: 16px; color: var(--azm-leaf); font-weight: 700; }
+.azm-qa[data-correct="false"] .azm-a:first-of-type .azm-mark { color: var(--azm-clay); }
+.azm-why { color: var(--azm-pine); font-size: 12.5px !important; }
+
+/* Practice drafts (Admin) */
+.azm-draft-q { margin: 10px 0 0; padding: 10px 12px; border: 0; border-radius: 12px; background: var(--azm-quiet); }
+.azm-draft-q legend { padding: 0; color: var(--azm-muted); font-size: 11.5px; font-weight: 700; }
+.azm-draft-options { display: grid; gap: 5px; margin-top: 6px; }
+.azm-draft-options label { display: flex; align-items: center; gap: 8px; }
+.azm-draft-options input[type="text"], .azm-draft-options input:not([type]) { flex: 1; padding: 6px 9px; border: 1px solid #cddfc9; border-radius: 9px; font: 400 13px/1.4 var(--font-sans, sans-serif); }
+.azm-draft-options input[type="radio"] { accent-color: var(--azm-leaf); }
+.azm-card audio { width: 100%; margin-top: 8px; }
+.azm-scene { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.azm-scene figure { margin: 0; text-align: center; }
+.azm-scene figcaption { margin-top: 4px; color: var(--azm-muted); font-size: 11.5px; font-weight: 700; }
+.azm-grid { display: grid; gap: 4px; width: 132px; padding: 6px; border-radius: 12px; background: white; box-shadow: inset 0 0 0 1px #dfe9db; }
+.azm-grid > span { display: grid; place-items: center; aspect-ratio: 1; border-radius: 7px; background: var(--azm-quiet); }
+.azm-grid i { display: block; width: 58%; height: 58%; background: var(--shape-color, #2f8051); }
+.azm-grid i[data-color="sage"] { --shape-color: #5f9472; }
+.azm-grid i[data-color="ochre"] { --shape-color: #c08a1d; }
+.azm-grid i[data-color="ink"] { --shape-color: #24413a; }
+.azm-grid i[data-color="clay"] { --shape-color: #b55a43; }
+.azm-grid i[data-shape="circle"] { border-radius: 50%; }
+.azm-grid i[data-shape="ring"] { border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 3px var(--shape-color); }
+.azm-grid i[data-shape="triangle"] { clip-path: polygon(50% 4%, 96% 94%, 4% 94%); }
+.azm-grid i[data-shape="diamond"] { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.azm-grid i[data-shape="cross"] { clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); }
+.azm-grid i[data-shape="arch"] { border-radius: 50% 50% 0 0; }
+
+/* Chart (source-labelled; missing data is shown as "not measured", never as zero) */
+.azm-chart { display: grid; gap: 12px; margin: 4px 0 6px; }
+.azm-series > span { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 600; }
+.azm-series > span small { color: var(--azm-muted); font-weight: 500; }
+.azm-bars { display: grid; gap: 4px; margin-top: 6px; }
+.azm-bar { display: grid; grid-template-columns: 74px 1fr 40px; align-items: center; gap: 8px; font-size: 11.5px; color: var(--azm-muted); }
+.azm-bar b { display: block; height: 10px; border-radius: 0 6px 6px 0; background: #2f8051; transform-origin: left; animation: azm-bar .7s var(--azm-ease) both; }
+.azm-bar[data-p="1"] b { background: #4c74b9; }
+.azm-bar em { font-style: normal; text-align: right; color: var(--azm-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.azm-bar .azm-none { height: 10px; border-radius: 6px; background: repeating-linear-gradient(135deg, #c9d5c6 0 1.5px, transparent 1.5px 6px); }
+@keyframes azm-bar { from { transform: scaleX(0); } }
+.azm-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11.5px; color: var(--azm-muted); }
+.azm-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 3px; background: #2f8051; vertical-align: -1px; }
+.azm-legend span[data-p="1"]::before { background: #4c74b9; }
+.azm-card details { margin-top: 8px; font-size: 12px; }
+.azm-card summary { cursor: pointer; color: var(--azm-pine); font-weight: 700; }
+.azm-card table { width: 100%; margin-top: 6px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.azm-card th, .azm-card td { padding: 5px 4px; border-bottom: 1px solid #eef2ec; text-align: left; font-weight: 500; }
+.azm-card th { color: var(--azm-muted); font-weight: 700; }
+
+/* Settings ------------------------------------------------------------------------ */
+.azm-settings { padding-top: 6px; }
+.azm-set { padding: 12px 0 14px; border-bottom: 1px solid rgb(18 63 52 / .07); }
+.azm-set:last-child { border-bottom: 0; }
+.azm-set h3 { margin: 0 0 6px; font-size: 13.5px; color: var(--azm-pine); }
+.azm-set h4 { margin: 14px 0 4px; font-size: 12.5px; color: var(--azm-ink); }
+.azm-set p { margin: 0 0 6px; font-size: 13px; line-height: 1.5; }
+.azm-row-actions { display: flex; gap: 5px; grid-row: 1 / span 2; grid-column: 2; }
+.azm-row-actions button { padding: 5px 9px; border: 1px solid #cddfc9; border-radius: 999px; background: white; color: var(--azm-pine); font: 600 11.5px/1 var(--font-sans, sans-serif); cursor: pointer; }
+.azm-row-actions button:hover { background: var(--azm-wash); }
+.azm-editable .azm-field { grid-column: 1 / -1; }
+.azm-editable > .azm-actions, .azm-editable > p { grid-column: 1 / -1; }
+
+.azm-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* An inline entry point some pages place inside their own layout (data-azm-chat). */
+.azm-inline { display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px 8px 8px; border: 1px solid var(--azm-line); border-radius: 999px; background: var(--azm-surface); color: var(--azm-pine); font: 700 14px/1.2 var(--font-sans, sans-serif); cursor: pointer; }
+.azm-inline:hover { background: var(--azm-wash); }
+.azm-inline .azm-face { width: 36px; height: 36px; }
+.azm-inline .azm-face img { width: 36px; }
+
+@media (min-width: 1500px) {
+  .azm-sheet { width: 460px; }
+}
+@media (max-width: 650px) {
+  .azm-label { display: none; }
+  .azm-trigger { padding-right: 8px; }
+  .azm-vine { width: 34px; }
+  .azm-sheet { top: auto; right: 0; bottom: 0; left: 0; width: 100%; max-height: 88dvh; border-radius: 22px 22px 0 0; border-bottom: 0; }
+  /* A grab line tells people this is a sheet; Escape, the close button or the trigger close it. */
+  .azm-head::before { content: ""; position: absolute; top: 5px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: #d3e0cf; }
+  .azm-head { padding-top: 14px; }
+  .azm-actions .azm-button.primary { flex: 1 1 100%; }
+  .azm-input { font-size: 16px; } /* avoids iOS zoom on focus */
+  @keyframes azm-grow { from { transform: translateY(40px); opacity: .3; } to { transform: none; opacity: 1; } }
+}
+/* Narrow phones: the portrait alone; a thin ring around it carries the state instead of the vine. */
+@media (max-width: 480px) {
+  .azm-trigger { gap: 0; padding: 3px; }
+  .azm-trigger .azm-vine { display: none; }
+  .azm-trigger .azm-face { box-shadow: 0 0 0 1.5px transparent; transition: box-shadow .4s; }
+  .azm[data-state="guiding"] .azm-trigger .azm-face, .azm[data-state="confirm"] .azm-trigger .azm-face { box-shadow: 0 0 0 2px var(--azm-leaf); }
+  .azm[data-state="listening"] .azm-trigger .azm-face, .azm[data-state="speaking"] .azm-trigger .azm-face { box-shadow: 0 0 0 2px var(--azm-leaf), 0 0 0 5px rgb(22 133 87 / .18); }
+  .azm[data-state="thinking"] .azm-trigger .azm-face, .azm[data-state="working"] .azm-trigger .azm-face { animation: azm-ring 1.4s ease-in-out infinite; }
+  .azm[data-state="error"] .azm-trigger .azm-face { box-shadow: 0 0 0 2px var(--azm-ochre); }
+  @keyframes azm-ring { 50% { box-shadow: 0 0 0 2px rgb(22 133 87 / .55); } }
+  .azm-compare { grid-template-columns: 1fr; }
+  .azm-compare svg.azm-glyph { transform: rotate(90deg); justify-self: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .azm *, .azm *::before, .azm *::after { animation: none !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .azm[data-state="thinking"] .azm-pulse, .azm[data-state="working"] .azm-pulse, .azm[data-state="transcribing"] .azm-pulse { opacity: .9; stroke-dasharray: .3 .7; stroke-dashoffset: .35; }
+  .azm-pending i { opacity: .7; }
+  .azm-record-bars i { transition: none; }
+}
+@media (forced-colors: active) {
+  .azm-path, .azm-pulse { stroke: CanvasText; }
+  .azm-leaf { fill: Canvas; stroke: CanvasText; }
+  .azm-button.primary, .azm-send, .azm-card { border: 1px solid ButtonText; }
+  .azm-choice button[aria-checked="true"], .azm-days button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .azm-record-dot { forced-color-adjust: none; background: Mark; }
+}

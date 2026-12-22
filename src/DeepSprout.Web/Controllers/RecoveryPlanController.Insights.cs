@@ -85,7 +85,8 @@ public sealed partial class RecoveryPlanController
         }
 
         var practice = await InsightPractice(personId, activated.Length != 0, today, now, ct);
-        var comparison = CompareCycles(summaries, activated, revisions);
+        // Comparing completed cycles is a Plus insight (only while enforcement is on). Every past cycle stays listed.
+        var comparison = await entitlements.HistoricalInsightsAllowed(personId, ct) ? CompareCycles(summaries, activated, revisions) : null;
         await transaction.CommitAsync(ct);
         return new IndividualInsights(today, currentSummary,
             summaries.Where(item => item.CycleId != currentSummary?.Cycle.CycleId).ToArray(), comparison,

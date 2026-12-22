@@ -20,7 +20,7 @@ internal static class InitiativeSeats
     // Offers free seats to queued applicants in queue order. Manual-offer Initiatives (no hold hours) and
     // Initiatives without a waiting list keep the Representative's direct decisions.
     internal static async Task OfferNext(DeepSproutV5DbContext db, Initiative initiative, long? actor, string capacity,
-        DateTime now, CancellationToken ct)
+        DateTime now, CancellationToken ct, Entitlements? entitlements = null)
     {
         if (initiative.Status is not ("Published" or "RegistrationClosed")) return;
         var terms = await db.Set<InitiativeRevision>().AsNoTracking()
@@ -38,6 +38,8 @@ internal static class InitiativeSeats
                 !await db.Set<InitiativeApplication>().AnyAsync(item => item.PersonId == application.PersonId &&
                     (item.Status == "Accepted" || item.Status == "Suspended"), ct);
             if (!eligible) continue;
+            // The organization's plan can stop further offers; the queue simply waits (only while enforcement is on).
+            if (entitlements is not null && await entitlements.EnrollmentBlocked(initiative.InstitutionId, ct) is not null) break;
             application.Status = "Offered";
             application.OfferedAtUtc = now;
             application.OfferExpiresAtUtc = new[] { now.AddHours(hours), terms.EndsAtUtc }.Min();
@@ -45,6 +47,7 @@ internal static class InitiativeSeats
             Audit(db, application, actor, capacity, "offer", "Queued", $"A seat was released. The offer is held for {hours} hours.", now);
             InAppNotifications.Add(db, application.PersonId, Resource, application.Id, "initiative.application.decision", now, status: "Offered");
             free--;
+            if (entitlements is not null) await db.SaveChangesAsync(ct);
         }
     }
 

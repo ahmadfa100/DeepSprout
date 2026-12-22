@@ -1,54 +1,116 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <link rel="icon" type="image/png" href="../../../../assets/brand/logo.png">
+  <link rel="icon" type="image/png" href="/assets/brand/logo.png">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#fbfbf6">
-  <meta name="description" content="Your Personal Garden: four practice trees grown only from real records.">
+  <meta name="theme-color" content="#f8f8f0">
+  <meta name="description" content="Explore the four groves grown from your saved practice and achievements.">
   <title>My Garden — DeepSprout</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../../../../src/styles/style.css">
-  <link rel="stylesheet" href="../../../../src/layouts/member-layout/member-layout.css">
-  <link rel="stylesheet" href="garden.css">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700&family=Fraunces:opsz,wght@@9..144,500;9..144,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/styles/style.css">
+  <link rel="stylesheet" href="/src/layouts/member-layout/member-layout.css">
+  <link rel="stylesheet" href="/src/pages/member/garden/garden.css">
   
-  <script type="module" src="../../../../src/shared/member-bridge.js"></script>
-  <script src="../../../js/data/personal-access.js" defer></script>
-  <script src="../../../../src/js/data/account.js" defer></script>
-  <script src="../../../../src/layouts/member-layout/member-layout.js" defer></script>
-  <script src="garden.js" defer></script>
+  <script type="module" src="/src/shared/member-bridge.js"></script>
+  <script src="/src/js/data/personal-access.js" defer></script>
+  <script src="/src/js/data/account.js" defer></script>
+  <script src="/src/layouts/member-layout/member-layout.js" defer></script>
+  <script type="module" src="/src/pages/member/garden/garden.js"></script>
 </head>
-<body data-page="garden" data-root="../../../../">
+<body data-page="garden" data-root="/">
+  <a class="garden-skip" href="#main-content">Skip to garden</a>
   <div data-site-header></div>
 
-  <main class="garden-page">
-    <!-- 1 · Heading -->
+  <main class="garden-page" id="main-content" tabindex="-1">
     <header class="garden-head">
-      <p class="garden-eyebrow">Garden</p>
-      <h1>My Garden</h1>
-      <p id="garden-subtitle">Four small trees, grown only from what you actually did. Nothing here is a score.</p>
+      <div>
+        <p class="garden-demo" id="garden-demo" hidden>Local demo</p>
+        <h1>My Garden</h1>
+        <p id="garden-subtitle">Four groves grown from the practice you’ve done.</p>
+      </div>
+      <dl class="garden-totals" id="garden-totals" hidden></dl>
     </header>
 
-    <!-- 2 · The scene -->
-    <section class="garden-explorer" aria-label="Your garden">
-      <div class="garden-scene">
-        <canvas id="garden-canvas" role="img" aria-label="Your garden is loading"></canvas>
-        <div class="garden-trees" id="garden-trees" role="group" aria-label="Trees and decorations" hidden></div>
-        <button type="button" class="garden-replay" id="garden-replay" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5"/></svg>Replay entrance
-        </button>
+    <div class="garden-layout">
+      <section class="garden-explorer" aria-label="Your garden plot">
+        <div class="garden-toolbar">
+          <h2>Garden view</h2>
+          <button type="button" class="garden-control garden-replay" id="garden-replay" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5"/></svg>
+            Replay entrance
+          </button>
+        </div>
+        <div class="garden-scene">
+          <canvas id="garden-canvas" role="img" aria-label="Your garden is loading"></canvas>
+          <div class="garden-trees" id="garden-trees" role="group" aria-label="Trees and decorations" hidden></div>
+          <p class="garden-scene-message" id="garden-scene-message" role="status" hidden></p>
+        </div>
+        <div class="garden-footer">
+          <div class="garden-inspect" id="garden-inspect" hidden>
+            <label class="garden-sr-only" for="garden-object">Inspect a plant or reward</label>
+            <select id="garden-object" data-native></select>
+          </div>
+          <p id="garden-hint" role="status">Loading your garden…</p>
+          <nav class="garden-pagination" id="garden-pagination" aria-label="Garden plots" hidden>
+            <button class="garden-control" id="garden-prev" type="button" aria-label="Previous plot"><span aria-hidden="true">←</span></button>
+            <form id="garden-jump">
+              <label for="garden-plot-number">Plot</label>
+              <input id="garden-plot-number" type="number" min="1" step="1" value="1" required
+                     inputmode="numeric" enterkeyhint="go" aria-describedby="garden-plot-total">
+              <span id="garden-plot-total"></span>
+              <button type="submit" class="garden-control">Go</button>
+            </form>
+            <span class="garden-sr-only" id="garden-plot" role="status"></span>
+            <button class="garden-control" id="garden-forward" type="button" aria-label="Next plot"><span aria-hidden="true">→</span></button>
+          </nav>
+        </div>
+      </section>
+
+      <section class="garden-legend" id="garden-next" aria-labelledby="garden-legend-title" hidden></section>
+      <section class="garden-detail" id="garden-tip" aria-label="Garden object details" hidden></section>
+    </div>
+    <p class="garden-groups" id="garden-initiative-links" hidden></p>
+
+    <section class="garden-progress" id="garden-progress" aria-labelledby="garden-progress-title" hidden>
+      <header class="garden-progress-heading">
+        <h2 id="garden-progress-title">Your learning progress</h2>
+        <p id="garden-progress-range" hidden></p>
+      </header>
+      <p class="garden-progress-empty" id="garden-progress-empty" hidden>
+        Your activity calendar appears when you start your Recovery Plan.
+      </p>
+      <div class="garden-activity-card" id="garden-activity-card" hidden>
+        <div class="garden-activity-heading">
+          <div>
+            <h3 id="garden-activity-title"></h3>
+            <p>Each colored dot marks a day you completed a practice.</p>
+          </div>
+          <div class="garden-activity-week" hidden>
+            <label class="garden-sr-only" for="garden-activity-week">Week to display</label>
+            <select id="garden-activity-week" data-native></select>
+          </div>
+        </div>
+        <table class="garden-activity-grid" aria-labelledby="garden-activity-title"></table>
+        <ul class="garden-activity-key" aria-label="Calendar legend">
+          <li><span class="garden-activity-mark" data-state="completed" aria-hidden="true"></span>Completed</li>
+          <li><span class="garden-activity-mark" data-state="empty" aria-hidden="true"></span>No activity</li>
+          <li><span class="garden-activity-mark" data-state="upcoming" aria-hidden="true"></span>Upcoming</li>
+        </ul>
       </div>
-      <div class="garden-tip" id="garden-tip" role="tooltip" hidden></div>
+      <section class="garden-recent" aria-labelledby="garden-recent-title">
+        <header class="garden-progress-heading">
+          <h3 id="garden-recent-title">Recent activity</h3>
+          <a href="/member/activities#history" aria-label="View all practice history">View all
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+          </a>
+        </header>
+        <ol class="garden-recent-list" id="garden-recent-list" hidden></ol>
+        <p class="garden-progress-empty" id="garden-recent-empty" hidden>No completed practices yet.</p>
+      </section>
     </section>
-    <p class="garden-hint" id="garden-hint"></p>
-
-    <!-- 3 · Growth by practice: one summary card per practice type -->
-    <section class="garden-kinds" id="garden-next" aria-label="Growth by practice"></section>
-
-    <!-- 4 · Recently grown -->
-    <article class="garden-achievement" id="garden-achievement" aria-labelledby="achievement-title"></article>
   </main>
 
   <div data-site-footer></div>

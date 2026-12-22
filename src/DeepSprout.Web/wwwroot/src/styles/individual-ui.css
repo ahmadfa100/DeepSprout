@@ -7,6 +7,71 @@
  * stylesheet. See docs/design/individual-design-system.md.
  */
 
+/* Compact, opt-in layout for a set of views within the Individual workspace. */
+.ds-cycle {
+  --cycle-canvas: #fdfaf7;
+  --cycle-paper: #fffdfa;
+  --cycle-ink: #12392d;
+  --cycle-text: #43514d;
+  --cycle-accent: #00763b;
+  --cycle-sage: #e7f2dc;
+  --cycle-line: #d7dcd5;
+  --cycle-width: 1280px;
+  --cycle-gap: 22px;
+  --cycle-pad: 18px;
+  --cycle-radius: 15px;
+  --cycle-control: 42px;
+  --cycle-top: 68px;
+  --cycle-title: 30px;
+  --cycle-heading: 22px;
+  --cycle-card-title: 17px;
+  --cycle-body: 15px;
+  background: var(--cycle-canvas);
+}
+.ds-cycle-shell {
+  width: min(100% - 56px, var(--cycle-width));
+  min-height: calc(100dvh - var(--cycle-top));
+  margin-inline: auto;
+  padding: 22px 0 32px;
+  color: var(--cycle-ink);
+  font-size: var(--cycle-body);
+}
+.ds-cycle-header {
+  position: sticky;
+  z-index: 20;
+  top: var(--cycle-top);
+  display: flex;
+  align-items: center;
+  gap: var(--cycle-gap);
+  border-bottom: 1px solid var(--cycle-line);
+  background: var(--cycle-canvas);
+}
+.ds-cycle-header h1 { margin: 0; padding-inline-end: var(--cycle-gap); border-inline-end: 1px solid var(--cycle-line); font-size: var(--cycle-title); font-weight: 800; line-height: 1.15; letter-spacing: -.035em; }
+.ds-cycle-tabs { display: flex; flex-wrap: wrap; align-self: stretch; gap: 0 8px; min-width: 0; }
+.ds-cycle-tabs [role="tab"] { position: relative; display: flex; align-items: center; min-height: 52px; padding: 8px 13px; color: var(--cycle-ink); font-size: var(--cycle-body); font-weight: 600; white-space: nowrap; text-decoration: none; }
+.ds-cycle-tabs [role="tab"]:hover, .ds-cycle-tabs [aria-selected="true"] { color: var(--cycle-accent); }
+.ds-cycle-tabs [aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0 -1px; height: 3px; border-radius: 3px; background: currentColor; }
+.ds-cycle-tabs [role="tab"]:focus-visible { outline: 2px solid var(--cycle-accent); outline-offset: -4px; border-radius: 5px; }
+.ds-cycle-panel { padding-top: var(--cycle-gap); scroll-margin-top: 230px; }
+.ds-cycle-panel:focus-visible { outline: 2px solid var(--cycle-accent); outline-offset: 5px; }
+.ds-cycle-heading { margin-bottom: var(--cycle-gap); }
+.ds-cycle-heading h2 { margin: 0; font-size: var(--cycle-heading); font-weight: 800; letter-spacing: -.028em; line-height: 1.18; }
+.ds-cycle-heading p { margin: 6px 0 0; color: var(--cycle-text); }
+.ds-cycle-heading p:empty { display: none; }
+.ds-cycle-card, .ds-cycle-empty { border: 1px solid var(--cycle-line); border-radius: var(--cycle-radius); background: var(--cycle-paper); }
+.ds-cycle-empty { margin: 0; padding: var(--cycle-pad); color: var(--cycle-text); }
+.ds-cycle-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: var(--cycle-control); padding: 6px 15px; border: 1px solid transparent; border-radius: 9px; background: var(--cycle-ink); color: #fff; font: 700 var(--cycle-body)/1.2 var(--font-sans); text-decoration: none; cursor: pointer; }
+.ds-cycle-button:hover { background: #0c2b21; }
+.ds-cycle-button:focus-visible { outline: 2px solid var(--cycle-accent); outline-offset: 3px; }
+@media (max-width: 760px) {
+  .ds-cycle-shell { width: calc(100% - 32px); padding-top: 12px; }
+  .ds-cycle-header { display: block; }
+  .ds-cycle-header h1 { border: 0; padding: 8px 0 4px; font-size: 27px; }
+  .ds-cycle-tabs { gap: 0 5px; }
+  .ds-cycle-tabs [role="tab"] { padding-inline: 8px; min-height: 42px; font-size: 14px; }
+}
+@media (max-width: 650px) { .ds-cycle { --cycle-top: 62px; --cycle-gap: 18px; } }
+
 /* ---------------------------------------------------------------- type */
 .ds-eyebrow{display:inline-flex;align-items:center;gap:10px;margin:0;color:var(--color-leaf);font-size:var(--text-eyebrow);font-weight:var(--weight-heavy);letter-spacing:var(--tracking-eyebrow);text-transform:uppercase}
 .ds-eyebrow::before{content:'';width:18px;height:2px;border-radius:2px;background:currentColor}

@@ -14,8 +14,6 @@ namespace DeepSprout.Web.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class PersonalGardenController(DeepSproutV5DbContext db, PracticeCatalog catalog, TimeProvider clock) : ControllerBase
 {
-    // Preserve the four-tree Garden's existing values. The legacy points-based release
-    // describes a different Garden and cannot be applied to these stages.
     private static readonly GardenPolicy Policy = new([1, 3, 7, 12],
         ["Not started", "Sprout", "Sapling", "Young tree", "Full tree"], [3, 10, 21], 3, 1);
 
@@ -46,8 +44,12 @@ public sealed class PersonalGardenController(DeepSproutV5DbContext db, PracticeC
         var trees = Trees.Select(tree =>
         {
             var sources = treeEvidence.Where(item => item.Type == tree.Id).Select(item => item.Source)
-                .OrderBy(item => item.On).ThenBy(item => item.Key).ToArray();
-            return new GardenTree(tree.Id, tree.Title, Policy.TreeSteps.Count(step => sources.Length >= step), sources);
+                .OrderBy(item => item.On).ThenBy(item => item.Key, StringComparer.Ordinal).ToArray();
+            var capacity = Policy.TreeSteps[^1];
+            var plants = sources.Chunk(capacity).Select((batch, index) =>
+                new GardenPlant(index + 1, Stage(batch.Length), index * capacity, batch.Length)).ToArray();
+            // The original stage and source list also serve the compact Home preview.
+            return new GardenTree(tree.Id, tree.Title, Stage(sources.Length), sources, plants);
         }).ToArray();
 
         var routineDays = await (from check in db.Set<RoutineCheckIn>().AsNoTracking()
@@ -68,6 +70,8 @@ public sealed class PersonalGardenController(DeepSproutV5DbContext db, PracticeC
         await transaction.CommitAsync(ct);
         return new PersonalGardenState(trees, routineDays, flowers, rabbits, birdhouses, Policy);
     }
+
+    private static int Stage(int count) => Policy.TreeSteps.Count(step => count >= step);
 
     private async Task<TreeEvidence[]> ApprovedAssignments(long personId, DateTime now, CancellationToken ct)
     {
