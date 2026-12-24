@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="360" viewBox="0 0 1000 360" role="img" aria-labelledby="t d">
+  <title id="t">The DeepSprout loop</title>
+  <desc id="d">Animated loop of five steps, Notice, Plan, Practise, Review and Grow, with a dot travelling from one step to the next and each step lighting up in turn.</desc>
+  <defs>
+    <style>
+      .sans { font-family: 'DM Sans', 'Segoe UI', Helvetica, Arial, sans-serif; }
+      .serif { font-family: 'Fraunces', Georgia, serif; }
+      .node { animation: lit 10s ease-in-out infinite; }
+      .n2 { animation-delay: 1.6s; } .n3 { animation-delay: 3.4s; } .n4 { animation-delay: 5s; } .n5 { animation-delay: 7.5s; }
+      @keyframes lit { 0%, 22%, 100% { fill: #FFFEFA; } 4%, 16% { fill: #DFF2E7; } }
+      .ring { stroke-dasharray: 8 10; animation: flow 4s linear infinite; }
+      @keyframes flow { to { stroke-dashoffset: -72; } }
+      @media (prefers-reduced-motion: reduce) { .node, .ring { animation: none; } .dot { display: none; } }
+    </style>
+  </defs>
+  <rect width="1000" height="360" rx="24" fill="#F7F8F2"/>
+  <path id="track" class="ring" d="M120 180 C120 80 880 80 880 180 C880 280 120 280 120 180 Z" fill="none" stroke="#9CC7AE" stroke-width="3"/>
+
+  <g class="sans" text-anchor="middle">
+    <g><rect class="node" x="40" y="130" width="160" height="100" rx="20" fill="#FFFEFA" stroke="#168557" stroke-width="2.5"/>
+      <text class="serif" x="120" y="172" font-size="24" font-weight="600" fill="#173C33">1 · Notice</text>
+      <text x="120" y="200" font-size="14" fill="#4A5D55">six quick questions</text></g>
+    <g><rect class="node n2" x="240" y="40" width="160" height="100" rx="20" fill="#FFFEFA" stroke="#168557" stroke-width="2.5"/>
+      <text class="serif" x="320" y="82" font-size="24" font-weight="600" fill="#173C33">2 · Plan</text>
+      <text x="320" y="110" font-size="14" fill="#4A5D55">28 days, by choice</text></g>
+    <g><rect class="node n3" x="600" y="40" width="160" height="100" rx="20" fill="#FFFEFA" stroke="#168557" stroke-width="2.5"/>
+      <text class="serif" x="680" y="82" font-size="24" font-weight="600" fill="#173C33">3 · Practise</text>
+      <text x="680" y="110" font-size="14" fill="#4A5D55">server-scored</text></g>
+    <g><rect class="node n4" x="800" y="130" width="160" height="100" rx="20" fill="#FFFEFA" stroke="#168557" stroke-width="2.5"/>
+      <text class="serif" x="880" y="172" font-size="24" font-weight="600" fill="#173C33">4 · Review</text>
+      <text x="880" y="200" font-size="14" fill="#4A5D55">adapt next week</text></g>
+    <g><rect class="node n5" x="420" y="230" width="160" height="100" rx="20" fill="#FFFEFA" stroke="#168557" stroke-width="2.5"/>
+      <text class="serif" x="500" y="272" font-size="24" font-weight="600" fill="#173C33">5 · Grow</text>
+      <text x="500" y="300" font-size="14" fill="#4A5D55">evidence-based Garden</text></g>
+    <text x="500" y="160" font-size="15" font-weight="700" letter-spacing="2" fill="#168557">THE DEEPSPROUT LOOP</text>
+    <text x="500" y="186" font-size="14" fill="#4A5D55">a self-report is never shown as a scored result</text>
+  </g>
+
+  <circle class="dot" r="9" fill="#F58220">
+    <animateMotion dur="10s" repeatCount="indefinite" rotate="auto"><mpath href="#track"/></animateMotion>
+  </circle>
+</svg>
