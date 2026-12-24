@@ -154,7 +154,7 @@ internal static class SessionTeam
             "Supervisor" => $"supervisor/schedule/{session.PublicId}?initiative={initiative}",
             _ => $"organization/sessions/{session.PublicId}?initiative={initiative}&institution={organization}"
         };
-        return "/workspaces?partner=live#/" + route;
+        return "/workspaces/" + route;
     }
 
     internal static async Task<string?> OutdoorLink(DeepSproutV5DbContext db, Session session, long person, Experience activity,
@@ -164,6 +164,6 @@ internal static class SessionTeam
         var route = session.HostStaffAppointmentId == null
             ? $"organization/activities/{activity.PublicId}?tab=attendance&institution={institution}"
             : $"supervisor/experiences?activity={activity.PublicId}";
-        return "/workspaces?partner=live#/" + route;
+        return "/workspaces/" + route;
     }
 }

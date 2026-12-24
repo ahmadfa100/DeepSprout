@@ -150,7 +150,7 @@ export function dispatch(action,p={}) {
     const pp=person(s);requireThat(pp,'Sign in with the invited account first.');requireThat(pp.status==='Active','This demo identity is suspended.');
     const inv=s.invitations.find(x=>x.token===p.token);requireThat(inv,'This invitation link is not valid.');
     requireThat(!inv.email||inv.email.toLowerCase()===pp.email.toLowerCase(),'This invitation was sent to a different email. Sign in with that account instead.');
-    if(action==='auth.invite.decline'){requireThat(inv.email&&invitationStatus(s,inv)==='Active','This invitation can no longer be declined.');inv.status='Declined';inv.declinedAt=now();(inv.history||=[]).push({at:now(),actorId:pp.id,change:'Declined'});const g=find(s.groups,inv.groupId);notifyPerson(s,g.ownerId,`${pp.name} declined the invitation to “${g.name}”.`,`/workspaces#/mentor/groups/${g.id}?tab=invitations`);persist(s);return;}
+    if(action==='auth.invite.decline'){requireThat(inv.email&&invitationStatus(s,inv)==='Active','This invitation can no longer be declined.');inv.status='Declined';inv.declinedAt=now();(inv.history||=[]).push({at:now(),actorId:pp.id,change:'Declined'});const g=find(s.groups,inv.groupId);notifyPerson(s,g.ownerId,`${pp.name} declined the invitation to “${g.name}”.`,`/workspaces/mentor/groups/${g.id}?tab=invitations`);persist(s);return;}
     requireThat(pp.verified,'Verify your email first.');requireThat(inviteState(s,p.token)==='Valid','This invitation is no longer available.');
     const g=acceptInvitation(s,inv,pp);persist(s);return g.id;
   }

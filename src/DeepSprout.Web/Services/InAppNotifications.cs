@@ -14,7 +14,7 @@ internal static class InAppNotifications
     internal const string Excuse = "session.AbsenceExcuse";
     internal const string AttendanceRecord = "session.Attendance";
     private const string Explore = "/member/explore";
-    private const string Workspaces = "/workspaces?partner=live#/";
+    private const string Workspaces = "/workspaces/";
 
     internal static void Add(DeepSproutV5DbContext db, long person, string resource, long id, string template, DateTime now,
         Guid? eventId = null, string? status = null, string? reason = null) => db.Add(new Notification

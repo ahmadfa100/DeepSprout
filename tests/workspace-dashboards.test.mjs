@@ -317,14 +317,14 @@ const menu = page => page.$$eval('.sidebar nav a', links => links.map(link => (l
 // Rendered: the page has its heading (or an error) and no loading message.
 const settle = page => page.waitForFunction(() => document.querySelector('#main :is(h1, [role=alert])') &&
   !document.querySelector('#main [role=status]')?.textContent?.startsWith('Loading')).then(() => page.waitForTimeout(500));
-const open = async (page, hash) => { await page.goto(origin + '/workspaces?partner=live' + hash); await settle(page); };
+const open = async (page, path) => { await page.goto(origin + '/workspaces/' + path); await settle(page); };
 const INITIATIVE_MENU = ['Sessions & meetings', 'Attendance', 'Excuses', 'Groups', 'Reports', 'Group Garden'];
 
 async function sidebarJourney(email, { initiative, outdoor }) {
   const { page, errors, context } = await signIn(email);
   const expected = current => ['Dashboard', ...(initiative ? INITIATIVE_MENU : []), ...(outdoor ? ['Outdoor activities'] : []), 'Staff appointments', 'Notifications']
     .map(label => (label === current ? '*' : '') + label);
-  await open(page, '#/supervisor/dashboard');
+  await open(page, 'supervisor/dashboard');
   assert.deepEqual(await menu(page), expected('Dashboard'), email + ' dashboard menu');
   if (outdoor) {
     await page.click('.sidebar nav a:has-text("Outdoor activities")'); await settle(page);
@@ -338,7 +338,7 @@ async function sidebarJourney(email, { initiative, outdoor }) {
     await page.goBack(); await page.reload(); await settle(page);
     assert.deepEqual(await menu(page), expected('Outdoor activities'), 'reload on Outdoor activities');
   }
-  await open(page, '#/supervisor/experiences');
+  await open(page, 'supervisor/experiences');
   const direct = await menu(page);
   assert.deepEqual(direct, outdoor ? expected('Outdoor activities') : expected(''), 'direct Outdoor URL keeps the real menu');
   assert.deepEqual(errors, []);
@@ -348,7 +348,7 @@ async function sidebarJourney(email, { initiative, outdoor }) {
 test('Supervisor sidebar stays stable between Dashboard and Outdoor activities for every kind of Supervisor', async () => {
   // Both duties: the bug this fixes collapsed this menu to "Outdoor activities | Notifications".
   const both = await sidebarJourney(people.nadia, { initiative: true, outdoor: true });
-  await open(both.page, '#/supervisor/experiences?initiative=' + ids.green.publicId);
+  await open(both.page, 'supervisor/experiences?initiative=' + ids.green.publicId);
   await both.page.screenshot({ path: join(artifacts, '08-supervisor-outdoor-navigation.png'), fullPage: true });
   await both.page.click('.sidebar nav a:has-text("Attendance")'); await settle(both.page);
   assert.ok(both.page.url().includes('initiative=' + ids.green.publicId), 'the selected initiative is preserved');
@@ -357,34 +357,34 @@ test('Supervisor sidebar stays stable between Dashboard and Outdoor activities f
   (await sidebarJourney(people.khaled, { initiative: true, outdoor: false })).context.close();
   // No duties at all: a truthful empty dashboard.
   const none = await sidebarJourney(people.hamza, { initiative: false, outdoor: false });
-  await open(none.page, '#/supervisor/dashboard');
+  await open(none.page, 'supervisor/dashboard');
   assert.match(await none.page.textContent('#main'), /You have no active supervisor duties/);
   await none.context.close();
   // Outdoor only: end Nadia's Initiative appointment in this disposable database.
   await sql(`UPDATE s SET Status = N'Revoked', EndedAtUtc = SYSUTCDATETIME(), EndReason = N'Dashboard test' FROM org.StaffAppointment s JOIN dbo.AspNetUsers u ON u.PersonId = s.PersonId WHERE u.Email = N'${people.nadia}' AND s.InitiativeId IS NOT NULL`);
   const outdoorOnly = await sidebarJourney(people.nadia, { initiative: false, outdoor: true });
-  await open(outdoorOnly.page, '#/supervisor/dashboard');
+  await open(outdoorOnly.page, 'supervisor/dashboard');
   assert.match(await outdoorOnly.page.textContent('#main'), /Outdoor activity duties/);
   // Permission checks still apply to initiative pages reached by URL.
-  await open(outdoorOnly.page, '#/supervisor/attendance?initiative=' + ids.green.publicId);
+  await open(outdoorOnly.page, 'supervisor/attendance?initiative=' + ids.green.publicId);
   assert.match(await outdoorOnly.page.textContent('main'), /appointment/i);
   await outdoorOnly.context.close();
 });
 
 test('dashboards: tabs, keyboard week selection, URL state, phone width and screenshots of all seven tabs', async () => {
   const shots = [
-    [people.khaled, '#/supervisor/dashboard?initiative=' + ids.ai.publicId, '01-supervisor-overview', 'Needs your attention'],
-    [people.khaled, '#/supervisor/dashboard?initiative=' + ids.ai.publicId + '&tab=attendance', '02-supervisor-attendance', 'Attendance outcomes by week'],
-    [people.khaled, '#/supervisor/dashboard?initiative=' + ids.ai.publicId + '&tab=groups', '03-supervisor-groups', 'Students by group'],
-    [people.rania, '#/organization/dashboard', '04-institution-overview', 'Needs your attention'],
-    [people.rania, '#/organization/dashboard?tab=portfolio', '05-institution-portfolio', 'Capacity by initiative'],
-    [people.rania, '#/organization/dashboard?tab=admissions', '06-institution-admissions', 'Application status'],
-    [people.rania, '#/organization/dashboard?tab=attendance', '07-institution-attendance', 'Attendance outcomes by week']];
+    [people.khaled, 'supervisor/dashboard?initiative=' + ids.ai.publicId, '01-supervisor-overview', 'Needs your attention'],
+    [people.khaled, 'supervisor/dashboard?initiative=' + ids.ai.publicId + '&tab=attendance', '02-supervisor-attendance', 'Attendance outcomes by week'],
+    [people.khaled, 'supervisor/dashboard?initiative=' + ids.ai.publicId + '&tab=groups', '03-supervisor-groups', 'Students by group'],
+    [people.rania, 'organization/dashboard', '04-institution-overview', 'Needs your attention'],
+    [people.rania, 'organization/dashboard?tab=portfolio', '05-institution-portfolio', 'Capacity by initiative'],
+    [people.rania, 'organization/dashboard?tab=admissions', '06-institution-admissions', 'Application status'],
+    [people.rania, 'organization/dashboard?tab=attendance', '07-institution-attendance', 'Attendance outcomes by week']];
   const sessions = {};
-  for (const [email, hash, name, heading] of shots) {
+  for (const [email, route, name, heading] of shots) {
     sessions[email] ||= await signIn(email);
     const { page, errors } = sessions[email];
-    await open(page, hash);
+    await open(page, route);
     assert.match(await page.textContent('#main'), new RegExp(heading), name);
     assert.equal(await page.$$eval('.db-tabs a[aria-current="page"]', links => links.length), 1, name + ' has one selected tab');
     await page.screenshot({ path: join(artifacts, name + '.png'), fullPage: true });
@@ -393,7 +393,7 @@ test('dashboards: tabs, keyboard week selection, URL state, phone width and scre
 
   // Keyboard: move to the Attendance trends tab and open it, then choose a week with the keyboard.
   const { page } = sessions[people.khaled];
-  await open(page, '#/supervisor/dashboard?initiative=' + ids.ai.publicId);
+  await open(page, 'supervisor/dashboard?initiative=' + ids.ai.publicId);
   await page.focus('.db-tabs a[aria-current="page"]');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter'); await settle(page);
@@ -412,7 +412,7 @@ test('dashboards: tabs, keyboard week selection, URL state, phone width and scre
 
   // A failed request shows an alert inside the workspace shell, never placeholder numbers; Try again reloads it.
   await page.route('**/api/workspace-dashboard/**', route => route.fulfill({ status: 500, body: 'test failure' }));
-  await open(page, '#/supervisor/dashboard?initiative=' + ids.ai.publicId);
+  await open(page, 'supervisor/dashboard?initiative=' + ids.ai.publicId);
   assert.match(await page.textContent('#main [role=alert]'), /could not be loaded/);
   assert.equal(await page.locator('.db-kpis').count(), 0, 'no numbers are shown on failure');
   assert.ok((await menu(page)).includes('*Dashboard'), 'the sidebar stays in place');
@@ -423,7 +423,7 @@ test('dashboards: tabs, keyboard week selection, URL state, phone width and scre
   // Phone width: no horizontal page scroll; long initiative names wrap.
   const phone = await signIn(people.rania, { width: 390, height: 844 });
   for (const tab of ['', '?tab=portfolio', '?tab=admissions', '?tab=attendance']) {
-    await open(phone.page, '#/organization/dashboard' + tab);
+    await open(phone.page, 'organization/dashboard' + tab);
     const overflow = await phone.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(overflow <= 1, `no horizontal scroll at 390px (${tab || 'overview'}): ${overflow}px`);
   }

@@ -26,7 +26,7 @@ public sealed partial class AzmTools
             required = row.IsRequired, status = row.Status
         }).ToArray();
         return new(new { assignments = items, note = "Only this student's own tasks." },
-            new AzmCard("assignments", new { items, href = "/workspaces?partner=live#/student/tasks" }));
+            new AzmCard("assignments", new { items, href = "/workspaces/student/tasks" }));
     }
 
     // Initiatives this person may see as staff: active Coach/Supervisor appointments, or Representative
@@ -146,7 +146,7 @@ public sealed partial class AzmTools
             coaches = people.Where(person => person.role == "Coach").Select(person => new { person.name, person.initiatives }),
             supervisors = people.Where(person => person.role == "Supervisor").Select(person => new { person.name, person.initiatives }),
             note = "Active, accepted appointments only. Pending invitations are on the Team page."
-        }, new AzmCard("team", new { items = people.Take(12), more = Math.Max(0, people.Length - 12), href = "/workspaces?partner=live#/organization/team" }));
+        }, new AzmCard("team", new { items = people.Take(12), more = Math.Max(0, people.Length - 12), href = "/workspaces/organization/team" }));
     }
 
     private async Task<AzmToolResult> Moderation(CancellationToken ct)
@@ -177,7 +177,7 @@ public sealed partial class AzmTools
             openReports = reports,
             oldestReportedPosts = new { untrustedMemberText = true, items },
             rule = "Azm can summarise and flag. Decisions to hide, remove or restore content are made by an Admin in the moderation queue."
-        }, new AzmCard("moderation", new { reasons = reports, items, href = "/workspaces?community=live#/admin/moderation" }));
+        }, new AzmCard("moderation", new { reasons = reports, items, href = "/workspaces/admin/moderation" }));
     }
 
     // Structured output: the model must return JSON matching this schema. C# then validates every field
@@ -257,7 +257,7 @@ public sealed partial class AzmTools
         {
             title = Clip(title, 120), summary = Clip(JsonText(draft, "summary"), 400), objective = Clip(JsonText(draft, "objective"), 400),
             participationMode = mode, audience = Clip(JsonText(draft, "audience"), 120), weeks, sessions, tasks,
-            href = $"/workspaces?partner=live#/organization/initiatives/new?mode={Uri.EscapeDataString(mode == "Face-to-Face" ? "In-person" : mode!)}"
+            href = $"/workspaces/organization/initiatives/new?mode={Uri.EscapeDataString(mode == "Face-to-Face" ? "In-person" : mode!)}"
         };
         return new(new
         {

@@ -7,11 +7,35 @@
  // Must match SITES in extensions/digital-shield/policy.js.
  const SITE={'instagram.com':'Instagram','youtube.com':'YouTube','tiktok.com':'TikTok','facebook.com':'Facebook','x.com':'X','reddit.com':'Reddit','snapchat.com':'Snapchat','netflix.com':'Netflix','twitch.tv':'Twitch','pinterest.com':'Pinterest'};
  const sites=Object.keys(SITE),DEFAULT=['instagram.com','youtube.com'];
- const iconOf=site=>`../../../../assets/shield/apps/${site.split('.')[0]}.svg`;
- const GROUPS={protection:{max:120,input:'protection-duration',unit:'minutes'},reminder:{max:240,input:'reminder-threshold',unit:'min a day'}};
+ const iconOf=site=>`/assets/shield/apps/${site.split('.')[0]}.svg`;
+ const GROUPS={protection:{input:'protection-duration'},reminder:{input:'reminder-threshold'}};
  const inputs=group=>[...document.querySelectorAll(`input[name=${group}-site]`)];
  const selected=group=>inputs(group).filter(i=>i.checked).map(i=>i.value);
- const icon=(site,cls='')=>{const img=document.createElement('img');img.src=iconOf(site);img.alt='';img.draggable=false;if(cls)img.className=cls;return img;};
+ const icon=(site,cls='')=>{const img=document.createElement('img');img.src=iconOf(site);img.alt='';img.width=48;img.height=48;img.draggable=false;if(cls)img.className=cls;return img;};
+
+ const tabs=[...document.querySelectorAll('.sh-header [role="tab"]')];
+ function selectTab(panelId,focus=false,updateUrl=false){
+  for(const tab of tabs){
+   const active=tab.getAttribute('aria-controls')===panelId;
+   tab.setAttribute('aria-selected',String(active));
+   tab.tabIndex=active?0:-1;
+   $(tab.getAttribute('aria-controls')).hidden=!active;
+   if(active&&focus)tab.focus();
+  }
+  if(updateUrl)history.replaceState(history.state,'','#'+panelId);
+ }
+ const tabFromHash=()=>selectTab(location.hash==='#reminder-card'?'reminder-card':'protection-card');
+ tabFromHash();
+ window.addEventListener('hashchange',tabFromHash);
+ tabs.forEach((tab,index)=>{
+  tab.addEventListener('click',()=>selectTab(tab.getAttribute('aria-controls'),false,true));
+  tab.addEventListener('keydown',event=>{
+   const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[event.key];
+   if(next===undefined)return;
+   event.preventDefault();
+   selectTab(tabs[next].getAttribute('aria-controls'),true,true);
+  });
+ });
 
  /* ── App picker ───────────────────────────────────────────── */
  for(const group of Object.keys(GROUPS))for(const site of sites){
@@ -53,7 +77,7 @@
   $(d.group+'-tray').classList.toggle('is-over',overTray(d.group,e.clientX,e.clientY));
  }
  function endDrag(e,cancelled){
-  const d=drag;drag=null;if(!d)return;clearTimeout(d.hold);
+  const d=drag;if(d?.pointerId!==e.pointerId)return;drag=null;clearTimeout(d.hold);
   if(!d.active)return;
   const tray=$(d.group+'-tray'),hit=!cancelled&&overTray(d.group,e.clientX,e.clientY);
   tray.classList.remove('is-over','is-ready');d.label.classList.remove('is-lifted');document.body.classList.remove('sh-dragging');
@@ -72,12 +96,12 @@
  document.addEventListener('pointerdown',e=>{
   const label=e.target.closest?.('.sh-site');if(!label||e.button>0||drag)return;
   const group=label.querySelector('input').name.replace('-site','');
-  drag={label,group,site:label.dataset.site,x:e.clientX,y:e.clientY,active:false,touch:e.pointerType==='touch',armed:e.pointerType!=='touch'};
+  drag={label,group,site:label.dataset.site,pointerId:e.pointerId,x:e.clientX,y:e.clientY,active:false,touch:e.pointerType==='touch',armed:e.pointerType!=='touch'};
   // Touch: a short press lifts the icon, so a normal swipe still scrolls the page.
   if(drag.touch){const d=drag;d.hold=setTimeout(()=>{if(drag===d){d.armed=true;beginDrag(d,e);navigator.vibrate?.(8);}},230);}
  });
  document.addEventListener('pointermove',e=>{
-  const d=drag;if(!d)return;
+  const d=drag;if(d?.pointerId!==e.pointerId)return;
   if(!d.active){const moved=Math.hypot(e.clientX-d.x,e.clientY-d.y);if(d.touch&&!d.armed&&moved>8){clearTimeout(d.hold);drag=null;return;}if(d.armed&&moved>6)beginDrag(d,e);return;}
   moveDrag(e);
  });
@@ -91,45 +115,120 @@
  function renderTray(group){
   const chosen=selected(group),key=chosen.join('|');if(trayState[group]===key)return;
   const before=trayState[group]?.split('|')||[];trayState[group]=key;
-  $(group+'-count').textContent=chosen.length?`${chosen.length} ${chosen.length===1?'app':'apps'}`:'';
+  $(group+'-count').textContent=`${chosen.length} selected`;
   $(group+'-tray').classList.toggle('is-empty',!chosen.length);
   const items=$(group+'-tray-items');items.replaceChildren();
-  if(!chosen.length){const empty=document.createElement('span');empty.className='sh-tray-empty';empty.textContent='Drag apps here, or tap them above';items.append(empty);return;}
+  if(!chosen.length){const empty=document.createElement('span');empty.className='sh-tray-empty';empty.textContent='Drag websites here, or tap them above';items.append(empty);return;}
   for(const site of chosen){
    const button=document.createElement('button');button.type='button';button.className='sh-tray-site';if(trayState[group]&&before.length&&!before.includes(site))button.classList.add('is-new');
    button.setAttribute('aria-label',`Remove ${SITE[site]} from the ${group==='protection'?'focus':'reminder'} basket`);button.title=`Remove ${SITE[site]}`;
-   button.append(icon(site));button.addEventListener('click',()=>setSite(group,site,false));items.append(button);
+   button.append(icon(site));button.addEventListener('click',()=>{
+    setSite(group,site,false);
+    const next=items.querySelector('button')||inputs(group).find(input=>input.value===site);
+    next?.focus();
+   });items.append(button);
   }
  }
 
  /* ── Time dials ───────────────────────────────────────────── */
- const shown={};
- const endsAt=minutes=>new Date(Date.now()+minutes*60000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+ const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
+ function setMinutes(input,value){
+  const next=String(clamp(Math.round(value),Number(input.min),Number(input.max)));
+  if(input.value===next)return;
+  input.value=next;
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+ }
  function dial(group){
-  const g=GROUPS[group],raw=Number($(g.input).value),value=Number.isFinite(raw)?Math.min(g.max,Math.max(0,raw)):0,share=value/g.max;
+  const input=$(GROUPS[group].input),control=$(group+'-dial');
+  const valid=input.validity.valid,value=valid?input.valueAsNumber:Number(input.min),share=value/Number(input.max);
+  const display=valid?String(value):'—';
+  if(control.dataset.minutes===display)return;
+  control.dataset.minutes=display;
+  control.setAttribute('aria-valuenow',String(value));
+  control.setAttribute('aria-valuetext',valid?`${value} ${value===1?'minute':'minutes'}${group==='reminder'?' per day':''}`:'Choose a time');
   $(group+'-dial-fill').style.strokeDashoffset=String(100-share*100);
   $(group+'-dial-knob').style.transform=`rotate(${share*360}deg)`;
-  $(group+'-dial-note').textContent=group==='protection'?(value?`Ends at ${endsAt(value)}`:'Choose a length'):(value>=60?`${Math.floor(value/60)} h ${value%60?value%60+' min':''}`.trim():'Shared across the basket');
-  // The number counts to its new value instead of jumping.
-  const out=$(group+'-dial-value'),from=shown[group]??value;shown[group]=value;
-  if(still.matches||from===value){out.textContent=String(value);return;}
-  const start=performance.now(),tick=now=>{const t=Math.min(1,(now-start)/380),e=1-(1-t)**3;out.textContent=String(Math.round(from+(value-from)*e));if(t<1&&shown[group]===value)requestAnimationFrame(tick);};
-  requestAnimationFrame(tick);
+  $(group+'-dial-value').textContent=display;
  }
+ function wireDial(group){
+  const control=$(group+'-dial'),input=$(GROUPS[group].input);
+  const min=Number(input.min),max=Number(input.max);
+  let drag=null;
+  const position=event=>{
+   const bounds=control.getBoundingClientRect();
+   const x=event.clientX-bounds.left-bounds.width/2;
+   const y=event.clientY-bounds.top-bounds.height/2;
+   return {angle:(Math.atan2(x,-y)*180/Math.PI+360)%360,radius:Math.hypot(x,y)/(bounds.width/2)};
+  };
+  control.addEventListener('pointerdown',event=>{
+   if(drag||!event.isPrimary||event.button!==0)return;
+   const {angle,radius}=position(event);
+   if(radius<.61||radius>1.12)return;
+   event.preventDefault();
+   control.focus({preventScroll:true});
+   control.setPointerCapture(event.pointerId);
+   control.classList.add('is-dragging');
+   const current=clamp(input.valueAsNumber||min,min,max)*360/max;
+   const distance=Math.abs((angle-current+540)%360-180);
+   // Grabbing the thumb keeps its exact value. A track click jumps to that angle.
+   const atThumb=distance<9;
+   drag={id:event.pointerId,angle,sweep:atThumb?current:angle};
+   if(!atThumb)setMinutes(input,angle*max/360);
+  });
+  control.addEventListener('pointermove',event=>{
+   if(drag?.id!==event.pointerId)return;
+   const {angle,radius}=position(event);
+   if(radius<.28)return;
+   // Unwrap across noon so the max and min never jump into one another.
+   const delta=(angle-drag.angle+540)%360-180;
+   drag.angle=angle;
+   drag.sweep=clamp(drag.sweep+delta,0,360);
+   setMinutes(input,drag.sweep*max/360);
+  });
+  const end=event=>{
+   if(drag?.id!==event.pointerId)return;
+   drag=null;
+   control.classList.remove('is-dragging');
+  };
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])control.addEventListener(type,end);
+  control.addEventListener('keydown',event=>{
+   const current=input.valueAsNumber||min;
+   const next={ArrowLeft:current-1,ArrowDown:current-1,ArrowRight:current+1,ArrowUp:current+1,
+    PageDown:current-5,PageUp:current+5,Home:min,End:max}[event.key];
+   if(next===undefined)return;
+   event.preventDefault();
+   setMinutes(input,next);
+  });
+ }
+ Object.keys(GROUPS).forEach(wireDial);
  function presets(){for(const [attr,id] of [['duration','protection-duration'],['threshold','reminder-threshold']])document.querySelectorAll(`[data-${attr}]`).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset[attr]===String($(id).value))));}
+ const setText=(node,text)=>{if(node.textContent!==text)node.textContent=text;};
  function summary(){
-  const count=selected('protection').length,m=Number($('protection-duration').value);
-  $('protection-summary').textContent=count?`${count} ${count===1?'app':'apps'} blocked for ${m||'—'} ${m===1?'minute':'minutes'}`:'Add at least one app to the basket.';
-  renderTray('protection');renderTray('reminder');presets();dial('protection');dial('reminder');
+  for(const [group,{input}] of Object.entries(GROUPS)){
+   const count=selected(group).length,field=$(input);
+   const duration=field.validity.valid?`${field.value} min${group==='reminder'?' per day':''}`:'Choose a time';
+   setText($(group+'-summary'),count?`${count} ${count===1?'site':'sites'} selected · ${duration}`:'Add at least one website to the basket.');
+   renderTray(group);
+   dial(group);
+  }
+  presets();
  }
- document.querySelectorAll('[data-duration]').forEach(b=>b.addEventListener('click',()=>{$('protection-duration').value=b.dataset.duration;summary();}));
- document.querySelectorAll('[data-threshold]').forEach(b=>b.addEventListener('click',()=>{$('reminder-threshold').value=b.dataset.threshold;summary();}));
- document.querySelectorAll('[data-nudge]').forEach(b=>b.addEventListener('click',()=>{const input=$(b.dataset.for),step=Number(b.dataset.nudge),now=Number(input.value)||0;const next=step>0?Math.floor(now/5)*5+5:Math.ceil(now/5)*5-5;input.value=String(Math.min(Number(input.max),Math.max(Number(input.min),next)));summary();}));
+ document.querySelectorAll('[data-duration]').forEach(b=>b.addEventListener('click',()=>setMinutes($('protection-duration'),Number(b.dataset.duration))));
+ document.querySelectorAll('[data-threshold]').forEach(b=>b.addEventListener('click',()=>setMinutes($('reminder-threshold'),Number(b.dataset.threshold))));
+ document.querySelectorAll('[data-nudge]').forEach(b=>b.addEventListener('click',()=>{
+  const input=$(b.dataset.for),step=Number(b.dataset.nudge),now=input.valueAsNumber||0;
+  const next=step>0?Math.floor(now/step)*step+step:Math.ceil(now/-step)*-step+step;
+  setMinutes(input,next);
+ }));
 
  // Quick presets only fill the number field; nothing is applied until the person submits.
- const syncButtons=()=>{const v=bridge.view();$('start-protection').disabled=!v.connected||v.state==='Sync Pending'||!selected('protection').length;$('save-reminder').disabled=!v.connected||v.state==='Sync Pending'||!selected('reminder').length;};
+ const syncButtons=()=>{
+  const v=bridge.view(),unavailable=!v.connected||v.state==='Sync Pending';
+  $('start-protection').disabled=unavailable||!selected('protection').length||!$('protection-duration').validity.valid;
+  $('save-reminder').disabled=unavailable||!selected('reminder').length||!$('reminder-threshold').validity.valid;
+ };
  document.addEventListener('change',e=>{if(e.target.closest('#protection-form')||e.target.closest('#reminder-form')){summary();syncButtons();}});
- document.addEventListener('input',e=>{if(e.target.id==='protection-duration'||e.target.id==='reminder-threshold')summary();});
+ document.addEventListener('input',e=>{if(e.target.id==='protection-duration'||e.target.id==='reminder-threshold'){summary();syncButtons();}});
 
  /* ── Earlier preference (saved only) ──────────────────────── */
  const savedTime=access.preference('deepsprout-shield-time',null,personId);if(savedTime)$('shield-time').value=savedTime;
@@ -138,7 +237,7 @@
 
  /* ── Extension commands ───────────────────────────────────── */
  async function run(id,fn){$(id).textContent='Checking extension…';try{await fn();$(id).textContent='';}catch(e){$(id).textContent=e.message;}render();}
- const policyMessage='Server sync is pending privacy approval. Extension protection and observations stay in this browser.';
+ const policyMessage='Protection and observations stay in this browser. Server sync is pending privacy approval.';
  let verification=null,lastVerificationStatus='',verificationActionError='';
  async function loadVerification(){
   try{
@@ -182,8 +281,7 @@
   catch(error){$('pair-message').textContent=error.message;}
   finally{pairing=false;button.disabled=false;button.textContent='Connect';render();}
  };
- $('refresh-status').onclick=()=>bridge.refresh();
- $('disconnect-extension').onclick=()=>run('bridge-message',()=>bridge.command('disconnect'));
+ $('disconnect-extension').onclick=()=>run('extension-action-message',()=>bridge.command('disconnect'));
  // Plan limit on protected sites: read once; the server stays the authority (only enforced when switched on).
  let shieldLimit=null;fetch('/api/entitlements',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(e=>{if(e?.enforcementEnabled)shieldLimit=e.personal?.shieldSites??null;}).catch(()=>{});
  const overLimit=(group,target)=>{if(shieldLimit===null||selected(group).length<=shieldLimit)return false;$(target).textContent=`Your plan protects up to ${shieldLimit} sites at a time. Choose fewer sites, or see DeepSprout Plus on the Pricing page.`;return true;};
@@ -192,20 +290,21 @@
  $('reminder-form').onsubmit=e=>{e.preventDefault();if(overLimit('reminder','reminder-message'))return;run('reminder-message',()=>bridge.command('reminder',{domains:selected('reminder'),thresholdSeconds:Number($('reminder-threshold').value)*60,enabled:$('reminder-enabled').checked}));};
 
  /* ── Render from the extension's verified state ───────────── */
- let populated=null,protectionPopulated=null,lastLiveDomains='',lastState='';
+ let populated=null,protectionPopulated=null,lastLiveDomains='';
  const thresholdLabel=seconds=>seconds<60?`${seconds} sec (short demo interval)`:`${seconds/60} min`;
  const names=domains=>domains.map(d=>SITE[d]||d).join(', ');
  // Every label comes from a fresh extension reply (or its absence); nothing here is read from a saved flag.
- const LABEL={'Checking':'Checking for DeepSprout Shield…','Not Detected':'Extension not detected','Unsupported Browser':'Use Chrome on a computer','Installed but Not Connected':'Extension detected','Pairing Needed':'Extension detected · not connected','Disconnected':'Connection interrupted','Account Changed':'Account changed','Sync Pending':'Connected · saving','Connected':'Connected','Protection Expired':'Connected','Reminder Active':'Reminder active','Protection Active':'Protection active','Rule or Permission Failure':'Site access needed'};
- const TONE={'Checking':'idle','Not Detected':'idle','Unsupported Browser':'error','Installed but Not Connected':'pending','Pairing Needed':'pending','Disconnected':'error','Account Changed':'pending','Sync Pending':'pending','Connected':'ok','Reminder Active':'ok','Protection Expired':'ok','Protection Active':'live','Rule or Permission Failure':'error'};
- const DETAIL={'Checking':'Looking for the extension in this browser.','Not Detected':'Make sure DeepSprout Shield is enabled in Chrome, then reload the extension and this page.','Unsupported Browser':'DeepSprout Shield runs in Chrome 120 or newer on a computer. Phones and other browsers can’t use it.','Installed but Not Connected':'DeepSprout Shield answered from this browser. Connect it to your account to start.','Pairing Needed':'The extension answered, but it is no longer connected to this account. Create a new code to reconnect.','Disconnected':'The extension stopped answering this page.','Account Changed':'A different account is signed in now. Reload this page, then connect again.','Sync Pending':'The extension replied, but this browser has not saved it yet. Refresh to retry.','Rule or Permission Failure':'Chrome refused the site access the extension needs. Check its Site access setting, then refresh.'};
- const MODE={'Checking':'checking','Not Detected':'missing','Unsupported Browser':'unsupported','Installed but Not Connected':'detected','Pairing Needed':'detected','Disconnected':'interrupted','Account Changed':'interrupted'};
+ const LABEL={'Checking':'Checking extension…','Not Detected':'Extension not detected','Unsupported Browser':'Desktop Chrome required','Unsupported Origin':'Unsupported address','Installed but Not Connected':'Extension detected','Pairing Needed':'Pairing needed','Disconnected':'Connection interrupted','Account Changed':'Account changed','Sync Pending':'Connected · saving','Connected':'Connected','Protection Expired':'Connected','Reminder Active':'Reminder active','Protection Active':'Protection active','Rule or Permission Failure':'Site access needed'};
+ const TONE={'Checking':'idle','Not Detected':'pending','Unsupported Browser':'pending','Unsupported Origin':'pending','Installed but Not Connected':'pending','Pairing Needed':'pending','Disconnected':'error','Account Changed':'pending','Sync Pending':'pending','Connected':'ok','Reminder Active':'ok','Protection Expired':'ok','Protection Active':'ok','Rule or Permission Failure':'error'};
+ const DETAIL={'Checking':'Looking for the extension in this browser.','Not Detected':'No extension answered. If it’s installed, turn it on in Chrome and reload this page.','Unsupported Browser':'Open this page in Chrome 120 or newer on a computer.','Unsupported Origin':'Open DeepSprout at https://localhost:7443 to use this extension.','Installed but Not Connected':'DeepSprout Shield answered from this browser. Connect it to your account to start.','Pairing Needed':'The extension answered, but it is no longer connected to this account. Create a new code to reconnect.','Disconnected':'The extension stopped answering this page.','Account Changed':'A different account is signed in now. Reload this page, then connect again.','Sync Pending':'The extension replied, but this browser has not saved it yet. Refresh to retry.','Rule or Permission Failure':'Chrome refused the site access the extension needs. Check its Site access setting, then refresh.'};
+ const MODE={'Checking':'checking','Not Detected':'missing','Unsupported Browser':'unsupported','Unsupported Origin':'unsupported','Installed but Not Connected':'detected','Pairing Needed':'detected','Disconnected':'interrupted','Account Changed':'interrupted'};
  const DUPLICATE='Two copies of DeepSprout Shield are switched on in Chrome. Remove the older copy in chrome://extensions so only one answers.';
 
  /* ── Installation wizard ──────────────────────────────────── */
  const wizard=$('shield-wizard'),shell=$('shield-wizard-shell'),install=$('shield-install');
+ const setupContent=install.querySelector('.sh-setup-content');
  const panels=[...wizard.querySelectorAll('[data-panel]')],jumps=[...wizard.querySelectorAll('[data-goto]')];
- let step=1,mode=null,justPaired=false;
+ let step=1,mode=null,refreshing=false;
  function showStep(next,focus){
   const v=bridge.view();
   // Step 6 is the confirmed result, so it opens only after the extension confirms pairing.
@@ -221,24 +320,47 @@
   });
   $('wizard-back').disabled=step===1;
   $('wizard-next').hidden=step===6;
+  $('wizard-close').hidden=step!==6;
   $('wizard-next').disabled=step===5&&!v.connected;
   const hint=$('wizard-hint');hint.replaceChildren();
   if(step===5&&!v.connected){
    if(mode==='missing'){const reload=document.createElement('button');reload.type='button';reload.className='sh-link';reload.dataset.reloadPage='';reload.textContent='Reload this page';hint.append('Just loaded the extension? ',reload,' so Chrome can connect it.');}
    else hint.textContent='Connect your account to finish.';
   }
-  $('wizard-announce').textContent=`Step ${step} of 6`;
-  if(focus)panels[step-1].querySelector('h3').focus();
+  setText($('wizard-announce'),`Step ${step} of 6`);
+  if(focus&&install.open){
+   setupContent.scrollTop=0;
+   panels[step-1].querySelector('h3').focus({preventScroll:true});
+  }
  }
  jumps.forEach(button=>button.addEventListener('click',()=>showStep(Number(button.dataset.goto),true)));
  $('wizard-back').onclick=()=>showStep(step-1,true);
  $('wizard-next').onclick=()=>showStep(step+1,true);
- function finishWizard(){if(!justPaired)return;justPaired=false;shell.dataset.guided='false';shell.open=false;$('shield-connected').hidden=mode!=='connected';showStep(1,false);}
+ async function refreshConnection(){
+  if(refreshing)return;
+  refreshing=true;
+  const buttons=[...install.querySelectorAll('[data-refresh]'),$('refresh-status')];
+  buttons.forEach(button=>button.setAttribute('aria-disabled','true'));
+  setText($('connection-state'),'Checking extension…');
+  setText($('extension-action-message'),'Checking extension…');
+  try{
+   await bridge.refresh();
+   setText($('extension-action-message'),'');
+  }finally{
+   refreshing=false;
+   buttons.forEach(button=>button.removeAttribute('aria-disabled'));
+   render();
+  }
+ }
  document.addEventListener('click',async e=>{
+  if(e.target.closest('[data-setup]')){
+   if(!install.open)install.showModal();
+   return;
+  }
   const jump=e.target.closest('[data-jump]');
-  if(jump){e.preventDefault();finishWizard();const card=$(jump.dataset.jump);card.scrollIntoView({behavior:still.matches?'auto':'smooth',block:'start'});card.querySelector('h2').setAttribute('tabindex','-1');card.querySelector('h2').focus({preventScroll:true});return;}
+  if(jump){e.preventDefault();install.close();selectTab(jump.dataset.jump,true,true);return;}
   if(e.target.closest('[data-reload-page]')){location.reload();return;}
-  if(e.target.closest('[data-refresh]')){bridge.refresh();return;}
+  if(e.target.closest('[data-refresh]')){await refreshConnection();return;}
   const copy=e.target.closest('[data-copy]');if(!copy)return;
   const text=[...copy.childNodes].find(node=>node.nodeType===3&&node.nodeValue.trim());
   try{await navigator.clipboard.writeText(copy.dataset.copy);text.nodeValue='Copied';}
@@ -249,28 +371,20 @@
   const next=v.connected?'connected':MODE[v.state]||'missing';
   if(next===mode)return;
   const previous=mode;mode=next;install.dataset.mode=mode;
-  if(mode!=='connected')justPaired=false;
-  if(mode==='connected'&&(pairing||previous==='detected'))justPaired=true;
-  $('shield-connected').hidden=mode!=='connected'||justPaired;
-  $('shield-get').hidden=mode!=='missing'&&mode!=='unsupported';
-  $('shield-detected').hidden=mode!=='detected';
+  $('shield-connected').hidden=mode!=='connected';
   $('shield-interrupted').hidden=mode!=='interrupted';
   shell.hidden=mode==='checking';$('shield-troubleshooting').hidden=mode==='checking';
-  // Guided modes keep the steps open; afterwards they fold into "Need help reinstalling?".
-  const guided=mode==='missing'||mode==='detected'||justPaired;
-  shell.dataset.guided=String(guided);shell.open=guided;
-  showStep(mode==='connected'?justPaired?6:1:mode==='detected'?5:mode==='missing'&&previous!=='checking'?step:1,justPaired);
+  $('wizard-nav').hidden=mode==='checking';
+  const justPaired=mode==='connected'&&(pairing||previous==='detected');
+  showStep(mode==='connected'?6:mode==='detected'?5:Math.min(step,5),justPaired);
  }
- shell.addEventListener('toggle',()=>{if(shell.dataset.guided==='true'&&!shell.open)shell.open=true;});
  function renderConnection(v,s){
   applyMode(v);
   const interrupted=$('shield-interrupted');
   interrupted.querySelector('h2').textContent=v.state==='Account Changed'?'Your account changed':'The extension stopped answering';
   interrupted.querySelector('.sh-mini-steps').hidden=v.state==='Account Changed';
   interrupted.querySelector('.sh-fine').textContent=v.state==='Account Changed'?'Reload this page to continue with the account that is signed in now, then connect DeepSprout Shield again.':'This usually happens after DeepSprout Shield is reloaded, turned off or removed while this page is open. Nothing on this page has been changed.';
-  $('detected-detail').textContent=v.state==='Pairing Needed'?'The extension is installed, but it is no longer connected to this account. Create a new pairing code to reconnect.':`DeepSprout Shield ${v.info?.version||''} is installed in this browser. Connect it to your account to start using it.`.replace('  ',' ');
   if(v.connected){
-   $('connected-detail').textContent=`Extension ${v.info?.version||''} · ${v.info?.scope||''}${s?.connectedAt?' · connected '+new Date(s.connectedAt).toLocaleDateString():''}`;
    const active=s?.protection?.status==='Active',r=s?.reminder;
    $('chip-protection').dataset.on=String(active);
    $('chip-protection').textContent=s?.error?'Site access needed':active?`Focus session on · until ${new Date(s.protection.expiresAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`:'Focus session off';
@@ -281,25 +395,27 @@
  }
  function render(){const v=bridge.view(),s=v.snapshot;
   renderConnection(v,s);
+  $('connect-button').disabled=pairing||mode!=='detected';
   $('shield-verification-choice').hidden=!verification||v.connected;
   if(verification){
-   $('server-shield-status').textContent=verificationActionError||v.verificationStatus||'Disposable server verification is available. An explicit choice is required to send new observations.';
+   setText($('shield-privacy-copy'),verificationActionError||v.verificationStatus||'Disposable server verification is available. An explicit choice is required to send new observations.');
    if(v.verificationStatus!==lastVerificationStatus){
     lastVerificationStatus=v.verificationStatus;
     if(/paired|revoked|connected/i.test(lastVerificationStatus||''))loadVerification();
    }
-  }else $('server-shield-status').textContent=policyMessage;
-  $('connection-state').textContent=LABEL[v.state]||v.state;
-  const box=$('shield-status');box.dataset.state=TONE[v.state]||'idle';
-  if(lastState!==v.state){lastState=v.state;box.classList.remove('is-changed');void box.offsetWidth;box.classList.add('is-changed');}
-  $('connection-detail').textContent=v.connected&&v.state!=='Rule or Permission Failure'&&v.state!=='Sync Pending'?`Extension ${v.info.version} · ${v.info.scope}`:DETAIL[v.state]||'';
+  }else setText($('shield-privacy-copy'),policyMessage);
+  if(!refreshing)setText($('connection-state'),LABEL[v.state]||v.state);
+  $('shield-status').dataset.state=refreshing?'idle':TONE[v.state]||'idle';
+  setText($('setup-extension'),v.connected?'Manage':mode==='detected'?'Connect':'Set up');
+  document.querySelectorAll('.sh-state-line [data-setup]').forEach(button=>{button.hidden=v.connected;});
+  setText($('connection-detail'),v.connected&&v.state!=='Rule or Permission Failure'&&v.state!=='Sync Pending'?`Connected · extension ${v.info?.version||''} · ${v.info?.scope||'this browser'}`:DETAIL[v.state]||'');
   $('disconnect-extension').hidden=!v.connected;
   // Raw extension errors appear only where they explain an interruption; detection states use the plain wording above.
-  $('bridge-message').textContent=v.duplicate?DUPLICATE:['Disconnected','Sync Pending','Rule or Permission Failure'].includes(v.state)?v.error||'':'';
+  setText($('bridge-message'),v.duplicate?DUPLICATE:['Disconnected','Sync Pending','Rule or Permission Failure'].includes(v.state)?v.error||'':'');
   $('disconnect-extension').disabled=!v.connected;
-  syncButtons();
   $('stop-protection').disabled=!v.connected||s?.protection?.status!=='Active';$('stop-protection').hidden=$('stop-protection').disabled;
-  $('protection-state').textContent=s?.protection?`${s.protection.status} · ${names(s.protection.domains||[])} · ${s.error||(s.protection.status==='Active'?'Whole-domain navigation rules verified by the extension.':'No active session.')}`:v.connected?'No active session. Nothing is blocked until you start.':'Connect the extension to start a session.';
+  const unavailable=mode==='unsupported'?DETAIL[v.state]:null;
+  setText($('protection-state'),s?.protection?.status==='Expired'?'Focus session complete.':s?.protection?.status==='Stopped'?'Focus session ended.':v.connected?'No active session.':unavailable||'Connect the extension to start a session.');
   if(s?.protection&&protectionPopulated!==s.protection.id){protectionPopulated=s.protection.id;inputs('protection').forEach(i=>{i.checked=s.protection.domains.includes(i.value);});if(s.protection.durationSeconds>=60)$('protection-duration').value=s.protection.durationSeconds/60;}
   const seconds=s?.protection?.status==='Active'?Math.max(0,Math.ceil((s.protection.expiresAt-Date.now())/1000)):null;
   $('protection-countdown').textContent=seconds===null?'':`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
@@ -316,7 +432,7 @@
   }
   const r=s?.reminder,[day,zone]=s?.currentPeriodKey?.split('|')||[];
   const today=s?.periods?.filter(p=>p.day===day)||[];
-  $('reminder-state').textContent=r?.enabled?`Reminder Active · ${thresholdLabel(r.thresholdSeconds)} shared across ${names(r.domains)}`:v.connected?r?'Configured · observation disabled.':'Not configured / observation disabled.':'Connect to verify reminder state.';
+  setText($('reminder-state'),r?.enabled?`Reminder active · ${thresholdLabel(r.thresholdSeconds)} shared across ${names(r.domains)}`:v.connected?r?'Reminder configured and turned off.':'No reminder configured.':unavailable||'Connect the extension to save a reminder.');
   const used=r?today.reduce((total,p)=>r.domains.reduce((sum,domain)=>sum+(p.seconds[domain]||0),total),0):0;
   const covered=r?.domains.every(domain=>today.some(p=>p.configurations?.some(config=>config.coverageSeconds>0&&config.domains.includes(domain))));
   const event=today.find(p=>p.triggeredAt);
@@ -329,6 +445,7 @@
   $('reminder-coverage').textContent=s?`${coverage?`Partial coverage · ${formatSeconds(coverage)} of eligible monitored browser time.`:'No eligible monitored browser time available.'} ${gaps} excluded or uncertain samples. Last observation ${last?new Date(last).toLocaleString():'unavailable'}. Last verified reply ${new Date(s.observedAt).toLocaleTimeString()}. Missing intervals remain unknown.`:'';
   if(r&&populated!==r.revision){populated=r.revision;if(r.thresholdSeconds>=60)$('reminder-threshold').value=r.thresholdSeconds/60;$('reminder-enabled').checked=r.enabled;inputs('reminder').forEach(i=>{i.checked=r.domains.includes(i.value);});}
   summary();
+  syncButtons();
   $('shield-history').replaceChildren(...(s?.history||[]).slice(-20).reverse().map(h=>{const li=document.createElement('li');li.textContent=`${new Date(h.at).toLocaleString()} · ${h.type} · ${h.personId} · ${h.detail||''}`;return li;}));
  }
  window.addEventListener('deepsprout:shield',render);render();summary();loadVerification();setInterval(render,1000);

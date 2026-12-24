@@ -21,10 +21,10 @@ let period='30';
 let collapsed=localStorage.getItem('deepsprout-admin-sidebar-collapsed')==='true';
 let drawer=false;
 const app=document.getElementById('app');
-function route(){const name=location.hash.replace(/^#\/?/,'').split('/')[0];if(name==='reports')location.replace('/workspaces?community=live#/admin/reports');return labels[name]?name:'dashboard';}
+function route(){const name=location.hash.replace(/^#\/?/,'').split('/')[0];if(name==='reports')location.replace('/workspaces/admin/reports');return labels[name]?name:'dashboard';}
 function render(){
   if(route()==='community' && document.documentElement.dataset.communityAuth === 'True'){
-    location.replace('/workspaces?community=live#/admin/moderation');
+    location.replace('/workspaces/admin/moderation');
     return;
   }
   if(!isDemo())return;

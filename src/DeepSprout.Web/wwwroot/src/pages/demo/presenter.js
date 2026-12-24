@@ -124,7 +124,7 @@
 
     document.getElementById('dp-partners').innerHTML = PARTNERS.map(([id, role, note]) => `<article class="dp-card dp-card-small${me?.id === id ? ' is-current' : ''}">
       <p class="dp-role">${esc(role)}</p><h3>${esc(name(id))}</h3><p class="dp-note">${esc(note)}</p>
-      <button type="button" class="dp-btn dp-btn-line" data-enter="${id}" data-go="/workspaces#/auth/workspaces">Open workspace</button></article>`).join('');
+      <button type="button" class="dp-btn dp-btn-line" data-enter="${id}" data-go="/workspaces/auth/workspaces?demo=1">Open workspace</button></article>`).join('');
 
     document.getElementById('dp-resets').innerHTML = `
       <article class="dp-card dp-card-small"><h3>Ahmad’s seeded story</h3><p class="dp-note">Removes changes made on top of the original seeded record.</p><button type="button" class="dp-btn dp-btn-line" data-reset="ahmad">Restore seeded story</button></article>

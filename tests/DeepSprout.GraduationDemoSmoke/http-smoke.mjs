@@ -45,7 +45,7 @@ async function login(email, password = demoPassword, expected = 302) {
         assert.ok(result.location.startsWith('/'), `Local destination for ${email}`);
         const destination = await request(result.location);
         if (result.location === '/admin.html') {
-            assert.equal(destination.location, '/workspaces.html?community=live#/admin/overview');
+            assert.equal(destination.location, '/workspaces/admin/overview');
             assert.equal((await request(destination.location)).status, 200, 'Live admin workspace');
         } else {
             assert.equal(destination.status, 200, `Destination for ${email}`);

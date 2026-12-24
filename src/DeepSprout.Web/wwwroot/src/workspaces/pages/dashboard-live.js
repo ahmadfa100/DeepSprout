@@ -110,7 +110,7 @@ function schedule(rows, now, link, {showInitiative = false} = {}) {
 
 function activity(rows, link) {
   if (!rows.length) return `<div class="db-panel db-empty"><p>No recorded activity yet.</p></div>`;
-  const icons = {attendance:'check', report:'file', excuse:'mail', initiative:'layers', team:'userplus'};
+  const icons = {attendance:'check', report:'file', excuse:'mail', initiative:'layers', team:'userplus', submission:'upload', review:'edit'};
   return `<ul class="db-panel db-activity">${rows.map(row => `<li><span class="db-icon is-soft" aria-hidden="true">${u.icon(icons[row.kind] || 'check')}</span>
     <div><h3>${link(row) ? `<a href="${u.href(link(row))}">${esc(row.title)}</a>` : esc(row.title)}</h3>
     <p>${esc([row.detail, shortDate(row.atUtc)].filter(Boolean).join(' · '))}</p></div></li>`).join('')}</ul>`;
@@ -215,10 +215,9 @@ export function selectWeek(target, data) {
   document.querySelectorAll('.db-week').forEach(button => button.setAttribute('aria-pressed', String(button === target)));
   const detail = document.querySelector('[data-week-detail]');
   if (detail) detail.innerHTML = weekDetail(row, weekLink, weekActive);
-  const [path, search = ''] = location.hash.split('?');
-  const query = new URLSearchParams(search);
+  const query = new URLSearchParams(location.search);
   query.set('week', week);
-  history.replaceState(history.state, '', `${location.pathname}${location.search}${path}?${query}`);
+  history.replaceState(history.state, '', `${location.pathname}?${query}`);
 }
 
 /** Path for the same dashboard with one query value changed (tab, range, filter). */
@@ -549,7 +548,7 @@ function coachOverview(o, go) {
   return kpis([
     {label:'Students', value:esc(o.students.length), note:`In ${plural(o.groups.length, 'group')}`},
     {label:'To review', value:esc(a.reviews.count), note:a.reviews.count ? 'Submissions waiting for you' : 'Review queue is clear', tone:a.reviews.count ? 'pending' : ''},
-    {label:'Open assignments', value:esc(open.length), note:open[0]?.dueAtUtc ? `Next ${dueText(open[0].dueAtUtc, o.nowUtc).toLowerCase()}` : 'Nothing due ahead'},
+    {label:'Open assignments', value:esc(open.length), note:open[0]?.dueAtUtc ? `Next: ${dueText(open[0].dueAtUtc, o.nowUtc)}` : 'Nothing due ahead'},
     {label:'Overdue work', value:esc(a.overdue.count), note:a.overdue.count ? plural(a.overdue.students, 'student') : 'Everyone is on time', tone:a.overdue.count ? 'absent' : ''}
   ]) + sectionHead('Needs your attention', {count:items.length}) +
     attention(items, 'No submissions, receipts, overdue work or report drafts are waiting for you.') +
@@ -595,7 +594,7 @@ function coachProgress(o, go) {
     {label:'Students', value:esc(o.students.length), note:`In ${plural(o.groups.length, 'group')}`},
     {label:'Approved work', value:assigned ? fraction(approved, assigned) : '0', note:assigned ? `${pct(approved, assigned)}% of assigned tasks` : 'Nothing assigned yet'},
     {label:'Needs revision', value:esc(sum(o.students, 'needsRevision')), note:'Returned to students'},
-    {label:'Overdue work', value:esc(sum(o.students, 'overdue')), note:'Past due, not submitted', tone:sum(o.students, 'overdue') ? 'absent' : ''}
+    {label:'Overdue work', value:esc(sum(o.students, 'overdue')), note:'Past due and still open', tone:sum(o.students, 'overdue') ? 'absent' : ''}
   ]) +
     sectionHead('Assignment progress', {lead:'Every published assignment for your current students, by due date.', link:textLink('Open assignments', go('assignments'))}) +
     (o.assignments.length ? taskList(o.assignments, o.nowUtc, true) : `<div class="db-panel db-empty"><p>No published assignments yet.</p></div>`) +
@@ -606,12 +605,12 @@ function coachProgress(o, go) {
 
 /** Coach "My groups" list and group detail, built from the same Coach summary. */
 export function renderCoachGroups(data, picker) {
-  const go = coachPath(data.id), o = data.coachGroups, row = data.scope.initiative;
+  const go = coachPath(data.id), o = data.coachGroups;
   const head = header({title:data.group ? data.group.name : 'My groups', scope:picker, now:o?.nowUtc || new Date().toISOString()});
   if (data.group) {
     const students = o ? o.students.filter(item => item.groupId === data.group.id) : null;
-    return page(head + `<p class="db-sub">${esc(row.title)} · <span class="db-chip is-${data.group.status === 'Open' ? 'live' : 'neutral'}">${esc(data.group.status)}</span></p>` +
-      ([data.group.purpose, data.group.description].some(Boolean) ? `<section class="db-panel"><p>${[data.group.purpose, data.group.description].filter(Boolean).map(esc).join('</p><p>')}</p></section>` : '') +
+    return page(head + `<p class="db-sub"><span class="db-chip is-${data.group.status === 'Open' ? 'live' : 'neutral'}">${esc(data.group.status)}</span>Group in this initiative</p>` +
+      ([data.group.purpose, data.group.description].some(Boolean) ? `<section class="db-panel db-empty"><p>${[data.group.purpose, data.group.description].filter(Boolean).map(esc).join('</p><p>')}</p></section>` : '') +
       sectionHead('Student roster', {lead:plural(data.group.students.length, 'current student'), link:textLink('Back to my groups', go('groups'))}) +
       (students ? studentTable(students, go, data.group.name) : `<ul class="db-panel db-people">${data.group.students.map(item => `<li><span class="db-icon is-soft" aria-hidden="true">${u.icon('people')}</span><div><h3>${esc(item.name)}</h3></div></li>`).join('')}</ul>`));
   }

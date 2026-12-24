@@ -884,7 +884,7 @@ test('Staff invitation email activates new Coach and Supervisor accounts in mobi
           await page.getByRole('alert').getByText(/confirm it with the same value/).waitFor();
           await fillPassword(code,password);
           await button.click();
-          await page.waitForURL(new RegExp(role === 'Coach' ? '#/mentor/dashboard' : '#/supervisor/dashboard'));
+          await page.waitForURL(new RegExp(role === 'Coach' ? '/workspaces/mentor/dashboard' : '/workspaces/supervisor/dashboard'));
           const current = await (await context.request.get(base+'/account/session')).json();
           assert.equal(current.email.toLowerCase(),recipient);
           assert.equal(current.emailConfirmed,true);
@@ -952,9 +952,9 @@ test('Staff invitation email activates new Coach and Supervisor accounts in mobi
         await page.getByLabel('Participation mode').selectOption('Online');
         for (const check of await page.getByRole('checkbox').all()) await check.check();
         await page.getByRole('button',{name:'Submit application'}).click();
-        await page.waitForURL(/#\/student\/dashboard/);
+        await page.waitForURL(/\/workspaces\/student\/dashboard/);
         const student = session(base);
-        assert.equal(await student.signIn('mail-limited-student',false,{ Email: studentEmail }),'/workspaces?partner=live#/student/dashboard');
+        assert.equal(await student.signIn('mail-limited-student',false,{ Email: studentEmail }),'/workspaces/student/dashboard');
         const pending = await saved(await student.request(studentView(f.initiative)));
         assert.equal(pending.selected.status,'Pending');
         assert.equal(pending.individualEnabled,false);
@@ -1070,7 +1070,7 @@ test('Institution and Admin workspace screens save and reload live SQL applicati
     assert.equal(await guest.locator('canvas, .world-network, .auth-network, footer.auth-footer').count(),0);
     await capture(guest,'partner-account-mobile');
     await confirmInstitutionFixture('institution-browser');
-    await page.goto(origin+'/workspaces?partner=live#/auth/application/organization');
+    await page.goto(origin+'/workspaces/auth/application/organization');
     const form=page.locator('[data-form=live-institution]');
     const {fields}=institutionClaim('Browser Learning School','S-300');
     for (const [name,value] of Object.entries(fields)) {
@@ -1094,7 +1094,7 @@ test('Institution and Admin workspace screens save and reload live SQL applicati
     await capture(page,'application-pending-mobile');
     await page.reload();
     await page.getByRole('heading',{name:'Browser Learning School'}).waitFor();
-    await review.goto(origin+'/workspaces?community=live#/admin/organizations');
+    await review.goto(origin+'/workspaces/admin/organizations');
     const queueLink=review.getByRole('link',{name:'Browser Learning School'});
     await queueLink.waitFor();
     await capture(review,'admin-institution-queue-desktop');
@@ -1108,7 +1108,7 @@ test('Institution and Admin workspace screens save and reload live SQL applicati
     assert.equal(await review.getByRole('button',{name:'Reject Application',exact:true}).count(),1);
     assert.equal(await review.getByRole('button',{name:'Ask for more information'}).count(),1);
     // Keep coverage for the established API and historical MoreInfo workflow.
-    const legacyCase = new URL(review.url()).hash.split('/').at(-1);
+    const legacyCase = new URL(review.url()).pathname.split('/').at(-1);
     const legacyPath = institutionApi+'/verification/'+legacyCase;
     const legacy = await (await review.request.get(origin+legacyPath)).json();
     const {requestToken} = await (await review.request.get(origin+'/account/session')).json();
@@ -1132,7 +1132,7 @@ test('Institution and Admin workspace screens save and reload live SQL applicati
     await dialog.locator('[name=declare]').check();
     await dialog.getByRole('button',{name:'Submit application'}).click();
     await page.getByText('Pending verification',{exact:true}).waitFor();
-    const caseId=new URL(page.url()).hash.split('/').at(-1);
+    const caseId=new URL(page.url()).pathname.split('/').at(-1);
     await sql(`UPDATE files.SecureFile SET Status='Available' WHERE Id=(SELECT EvidenceFileId FROM org.VerificationCase WHERE PublicId='${caseId}')`);
     await review.reload();
     const download=review.getByRole('link',{name:'Download Document'});
@@ -1454,7 +1454,7 @@ test('Outdoor attendance and Camp completion persist in Institution, Supervisor 
   }
   try {
     const rep = await tab('rep',1200), supervisor = await tab('supervisor',1100), member = await tab('member',390);
-    const workspace = origin+'/workspaces?partner=live#/';
+    const workspace = origin+'/workspaces/';
     await rep.goto(workspace+'organization/activities/'+id+'?tab=staff&institution='+f.north);
     await rep.getByRole('button',{name:'Invite Activity Supervisor'}).click();
     const inviteDialog = rep.getByRole('dialog');
@@ -1718,7 +1718,7 @@ test('Outdoor Activities reuse the seven-stage builder and sync live booking and
     const rep = await page('rep',1240), reader = await page('reader',390), waiter = await page('waiter',1100);
     const title = 'Browser Outdoor Trail';
     const institution = 'institution='+f.north;
-    const workspace = origin+'/workspaces?partner=live#/';
+    const workspace = origin+'/workspaces/';
     await rep.goto(workspace+'organization/activities?'+institution);
     await rep.getByRole('link',{name:'Create Outdoor Activity',exact:true}).first().click();
     const form = rep.locator('[data-form=builder]');
@@ -1901,7 +1901,7 @@ test('Initiative builder resumes in SQL and separate regular Explore browser sho
     await registerBrowser(member,'Initiative Browser Member','initiative-browser-member@example.test');
     const {north}=await seedInitiativeOwners('initiative-browser');
     const scope='institution='+north;
-    const workspace='/workspaces?partner=live#/';
+    const workspace='/workspaces/';
     const owner=await rep.newPage(), discover=await member.newPage();
     owner.setDefaultTimeout(12000);
     discover.setDefaultTimeout(12000);
@@ -1917,7 +1917,7 @@ test('Initiative builder resumes in SQL and separate regular Explore browser sho
     };
     for (const name of ['title','objective','summary','start','end']) await form.locator('[name='+name+']').fill(fields[name]);
     await advance('Audience, mode & capacity');
-    const id=new URL(owner.url()).hash.match(/initiatives\/([0-9a-f-]{36})\/edit/)[1];
+    const id=new URL(owner.url()).pathname.match(/initiatives\/([0-9a-f-]{36})\/edit/)[1];
     await owner.reload();
     await form.getByRole('heading',{name:'Audience, mode & capacity'}).waitFor();
     await discover.goto(origin+explorePage);
@@ -2207,7 +2207,7 @@ test('Regular Explore and Institution Applications agree after refresh and separ
     await application.getByText('Pending review',{exact:true}).waitFor();
     const appId = await application.getAttribute('data-admission');
 
-    await owner.goto(origin+'/workspaces?partner=live#/organization/dashboard?institution='+north);
+    await owner.goto(origin+'/workspaces/organization/dashboard?institution='+north);
     await owner.getByRole('link',{name:'Applications',exact:true}).first().click();
     const row = owner.getByRole('row').filter({hasText:'Admission Browser Individual'});
     await row.getByRole('button',{name:'Details'}).click();
@@ -2408,7 +2408,7 @@ test('Institution Team and invited Coach and Supervisor workspaces use the same 
   const {north} = await seedInitiativeOwners(prefix);
   const initiative = await admissionDraft(rep,await communityToken(rep),north,'Shared staff workspace');
   const browser = await chromium.launch({headless:true});
-  const live = '/workspaces?partner=live#/';
+  const live = '/workspaces/';
   try {
     const contexts = await Promise.all([rep,coach,supervisor].map(async account=>{
       const context = await browser.newContext({reducedMotion:'reduce'});
@@ -2605,14 +2605,14 @@ test('A limited admitted Student upgrades the existing Person and resumes ordina
   await sql(`DELETE FROM personal.IndividualProfile WHERE PersonId=${person};
     UPDATE iam.Person SET IndividualEnabledAtUtc=NULL WHERE Id=${person};`);
   const fresh = session();
-  assert.equal(await fresh.signIn(prefix+'-student',false),'/workspaces?partner=live#/student/dashboard');
+  assert.equal(await fresh.signIn(prefix+'-student',false),'/workspaces/student/dashboard');
   const before = await saved(await fresh.request(studentView(initiative)));
   assert.equal(before.individualEnabled,false);
   assert.equal(before.group.id,group);
   assert.equal((await fresh.request('/api/onboarding')).status,403);
   assert.equal((await fresh.request('/api/community/posts')).status,403);
   const dashboard = await fresh.request('/member/dashboard');
-  assert.equal(dashboard.headers.get('location'),'/workspaces?partner=live#/student/dashboard');
+  assert.equal(dashboard.headers.get('location'),'/workspaces/student/dashboard');
   const url = studentApi+'/'+initiative+'/upgrade';
   assert.equal((await command(student,token,url,{acceptTerms:false})).status,400);
   assert.equal((await command(stranger,strangerToken,url,{acceptTerms:true})).status,404);
@@ -2655,7 +2655,7 @@ test('Institution Groups, Coach roster and Student My Group stay in sync across 
     const owner = await browserPage(rep,{width:1200,height:850});
     const learner = await browserPage(student,{width:390,height:844});
     const teacher = await browserPage(coach,{width:1200,height:850});
-    const live = origin+'/workspaces?partner=live#/';
+    const live = origin+'/workspaces/';
     await owner.goto(live+'organization/team?institution='+north+'&initiative='+initiative);
     await owner.getByRole('link',{name:'Groups & allocation'}).click();
     await owner.getByRole('button',{name:'Create group',exact:true}).click();
@@ -2882,7 +2882,7 @@ test('Initiative assignments use the same submission and physical receipt in Stu
   await saved(await groupPut(f.coach,f.coachToken,coachWork(f.initiative)+'/'+id,draftWork(f.groupId,{
     title,studentApplicationIds:[f.admission.id],submission:{methods:['Written','Physical'],deliveryInstructions:'Bring the model.',
       deliveryLocation:'Science room',deliveryRecipient:'Your assigned Coach'}})));
-  const workspace='/workspaces?partner=live#/';
+  const workspace='/workspaces/';
   const browser=await chromium.launch({headless:true});
   try {
     const page = async (actor,width) => {
@@ -2966,7 +2966,7 @@ test('Coach Assignments and Reviews, Student Tasks and Individual Assigned share
   const f = await workFixture('work-browser');
   await finishSetup(f.student);
   const browser = await chromium.launch({headless:true});
-  const workspace = origin+'/workspaces?partner=live#/';
+  const workspace = origin+'/workspaces/';
   const scope = '?initiative='+f.initiative;
   try {
     async function pageFor(account,viewport) {
@@ -3184,7 +3184,7 @@ test('Platform Admin entry, revocation and suspension use SQL authority and keep
   assert.equal((await guest.request(base+'suspend',{method:'POST'})).status,401);
   assert.equal((await member.request('/admin')).status,403);
   assert.equal((await member.request('/workspaces?community=live&admin=true')).status,403);
-  assert.equal((await admin.request('/admin')).headers.get('location'),'/workspaces?community=live#/admin/overview');
+  assert.equal((await admin.request('/admin')).headers.get('location'),'/workspaces/admin/overview');
   assert.equal((await admin.request('/workspaces?community=live')).status,200);
   assert.equal(await session().signIn('lifecycle-admin',false),'/admin');
   const token = await communityToken(admin);
@@ -3480,7 +3480,7 @@ test('Member bell and authorized workspace inboxes share SQL notifications in se
   await admin.signIn(prefix+'-admin');
   await sqlAdmin(prefix+'-admin');
   const browser = await chromium.launch({headless:true});
-  const root = origin+'/workspaces?partner=live#/';
+  const root = origin+'/workspaces/';
   const nav = {waitUntil:'domcontentloaded'};
   const scope = '?initiative='+f.initiative;
   async function tab(account,width=1160) {
@@ -3530,7 +3530,7 @@ test('Member bell and authorized workspace inboxes share SQL notifications in se
     const rep = await tab(f.rep), platform = await tab(admin);
     await rep.goto(root+'organization/notifications?institution='+f.north,nav);
     await rep.getByText('No in-app updates yet.').waitFor();
-    await platform.goto(origin+'/workspaces?community=live#/admin/notifications',nav);
+    await platform.goto(origin+'/workspaces/admin/notifications',nav);
     await platform.getByText('No in-app updates yet.').waitFor();
   } finally { await browser.close(); }
 });
@@ -3703,7 +3703,7 @@ test('Platform Admin Reports preserve scoped browser filters and download a secu
     SELECT CONVERT(int,SCOPE_IDENTITY())`));
   const institution = await sql(`SELECT LOWER(CONVERT(varchar(36),PublicId)) FROM org.Organization WHERE Id=${org}`);
   const browser = await chromium.launch({headless:true});
-  const workspace = origin+'/workspaces?community=live#/admin/';
+  const workspace = origin+'/workspaces/admin/';
   const nav = {waitUntil:'domcontentloaded'};
   async function tab(account,width) {
     const context = await browser.newContext({viewport:{width,height:820},reducedMotion:'reduce'});
@@ -3854,7 +3854,7 @@ test('Platform Admin content history and the practice catalog open after a new b
   await sql(`INSERT governance.ContentRelease(TargetCode,VersionNo,Status,PayloadJson)
     VALUES('${target}',1,'Draft',JSON_MODIFY(N'{}','$.text','phase6b-browser-draft'))`);
   const browser = await chromium.launch({headless:true});
-  const url = origin+'/workspaces?community=live#/admin/';
+  const url = origin+'/workspaces/admin/';
   const nav = {waitUntil:'domcontentloaded'};
   try {
     const context = await browser.newContext({viewport:{width:1200,height:820},reducedMotion:'reduce'});
@@ -3922,7 +3922,7 @@ test('Platform Admin governance connects Overview, Accounts, publications and au
     page.setDefaultTimeout(15000);
     return page;
   }
-  const url = path => origin+'/workspaces?community=live#/admin/'+path;
+  const url = path => origin+'/workspaces/admin/'+path;
   const nav = {waitUntil:'domcontentloaded'};
   try {
     const admin = await tab(f.accounts.admin), rep = await tab(f.accounts.rep), member = await tab(f.accounts.member,390);
@@ -3972,7 +3972,7 @@ test('Platform Admin governance connects Overview, Accounts, publications and au
     await admin.getByRole('heading',{name:title,exact:true}).waitFor();
     await admin.getByText(prefix+' North',{exact:true}).waitFor();
     await decide('Suspend publication','Browser publication review.');
-    await rep.goto(origin+'/workspaces?partner=live#/organization/activities/'+activity+'?institution='+f.north,nav);
+    await rep.goto(origin+'/workspaces/organization/activities/'+activity+'?institution='+f.north,nav);
     await rep.getByText('Suspended',{exact:true}).first().waitFor();
     await member.reload(nav);
     await member.locator('[data-live-booking="'+booking.id+'"]').getByText(/Activity publication suspended/).waitFor();
@@ -4196,7 +4196,7 @@ test('Community Member and Admin pages share SQL content and moderation, with qu
     await reader.locator('#empty-text').getByText('No posts match').waitFor();
     assert.equal(await reader.getByText('Browser community workflow').count(),0);
 
-    await admin.goto(origin+'/workspaces?community=live#/admin/moderation');
+    await admin.goto(origin+'/workspaces/admin/moderation');
     await admin.getByRole('link',{name:'Waiting for approval'}).click();
     const adminPost = admin.locator('.ad-report').filter({hasText:'Browser community workflow'});
     await adminPost.getByText('Community Browser').waitFor();
@@ -4258,7 +4258,7 @@ test('Community Member and Admin pages share SQL content and moderation, with qu
     assert.equal(candidateResponse.status(),201);
     const candidate = await candidateResponse.json();
     assert.ok(candidate.id);
-    await admin.goto(origin+'/workspaces?community=live#/admin/moderation?tab=posts');
+    await admin.goto(origin+'/workspaces/admin/moderation?tab=posts');
     const rejectCard = admin.locator('.ad-report').filter({hasText:'Browser rejection candidate'});
     await rejectCard.getByRole('button',{name:'Reject',exact:true}).click();
     const rule = dialog.locator('select[name=rejectionRule]');
@@ -6709,7 +6709,7 @@ test('Live Initiative Group Garden opens from each workspace and renders shared 
   await sql(`DELETE FROM personal.IndividualProfile WHERE PersonId=${peerPerson};
     UPDATE iam.Person SET IndividualEnabledAtUtc=NULL WHERE Id=${peerPerson};`);
   assert.equal((await f.peer.request('/api/personal-garden')).status,403);
-  const workspace = origin+'/workspaces?partner=live#/';
+  const workspace = origin+'/workspaces/';
   const scope = '?initiative='+f.initiative;
   const browser = await chromium.launch({headless:true});
   try {
@@ -6852,7 +6852,7 @@ test('Browser publishes Hybrid and Face-to-Face sessions from saved Initiative d
         ...(mode === 'Hybrid' ? {onlineCapacity:20,meeting:'https://zoom.us/j/12345678901'} : {})
       }]};
       await saved(await command(rep,csrf,ownerApi+'/'+id+'/draft?institution='+north,{draft,stage:5},'PUT'));
-      await page.goto(origin+'/workspaces?partner=live#/organization/initiatives/'+id+'/edit?institution='+north);
+      await page.goto(origin+'/workspaces/organization/initiatives/'+id+'/edit?institution='+north);
       try {
         await page.getByRole('heading',{name:'Publication summary'}).waitFor({timeout:12000});
       } catch {
@@ -7070,7 +7070,7 @@ test('Initiative Sessions publish and registrations sync across Institution, Exp
   const f = await workFixture('sessions-browser');
   await finishSetup(f.student);
   const browser = await chromium.launch({headless:true});
-  const workspace = origin+'/workspaces?partner=live#/';
+  const workspace = origin+'/workspaces/';
   const title = 'Browser session workshop';
   try {
     const pageErrors = [];
@@ -7347,7 +7347,7 @@ test('Initiative attendance and excuses synchronize across authenticated Student
   await setAttendanceWindow(f,open.id);
   await setAttendanceWindow(f,past.id,-90);
   const browser = await chromium.launch({headless:true});
-  const workspace = origin+'/workspaces?partner=live#/';
+  const workspace = origin+'/workspaces/';
   const scope = '?initiative='+f.initiative;
   const repScope = scope+'&institution='+f.north;
   const issues = [];

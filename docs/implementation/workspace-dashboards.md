@@ -9,13 +9,14 @@ Live dashboards for the Supervisor workspace (Overview, Attendance trends, Group
 | Read API `api/workspace-dashboard` | `Controllers/WorkspaceDashboardController.cs` (Supervisor), `.Institution.cs` (Representative), `.Attendance.cs` (weekly attendance) |
 | Dashboards | `wwwroot/src/workspaces/pages/dashboard-live.js`, `dashboards.css` (registered in `workspace-styles.css`) |
 | Wiring | `pages/staff-live.js` (Supervisor), `pages/initiative-live.js` (Institution), `pages/institution-live.js` (direct links keep their query) |
-| Test | `tests/workspace-dashboards.test.mjs` |
+| Coach (added later the same day) | `Controllers/WorkspaceDashboardController.Coach.cs`; Coach dashboard, My groups and group roster in `dashboard-live.js`; Coach menu (`COACH_MENU`) in `staff-live.js` |
+| Test | `tests/workspace-dashboards.test.mjs`, `tests/coach-dashboard.test.mjs` |
 
 The old promotional Institution landing (`rep-dashboard.js`) now serves only the local demo.
 
 ## Access
 
-Every endpoint repeats the rule of the page it links to: Supervisor dashboard = active Initiative Supervisor appointment (`InitiativeStaffAccess.Active`, as `api/initiative-staff/scope`); Supervisor attendance = `AttendanceQrService.Supervisors` (as the Attendance page); Representative = `InstitutionAccess.VerifiedInstitutions`. An Initiative filter outside the Institution returns 404, like a missing record.
+Every endpoint repeats the rule of the page it links to: Supervisor dashboard = active Initiative Supervisor appointment (`InitiativeStaffAccess.Active`, as `api/initiative-staff/scope`); Supervisor attendance = `AttendanceQrService.Supervisors` (as the Attendance page); Representative = `InstitutionAccess.VerifiedInstitutions`; Coach = active Coach appointment, limited to the Coach's own groups (`InitiativeStaffAccess.CoachGroups`, as `api/initiative-work/coach`). An Initiative filter outside the Institution returns 404, like a missing record.
 
 ## Metric definitions
 
@@ -40,3 +41,17 @@ Every endpoint repeats the rule of the page it links to: Supervisor dashboard = 
 - "View history" links are omitted (there is no page listing these events); each activity item links to its own page. The activity list is built from record timestamps (reports, excuse decisions, recorded attendance, publications, appointments), not the full audit log.
 - Group names link to group management: Supervisors have no per-group page.
 - Trends exclude the current, unfinished week.
+
+## Coach workspace
+
+Dashboard tabs: Overview (to review, physical work to receive, overdue work, report drafts; upcoming deadlines; schedule; recent activity) and Student progress (assignment progress bars and a per-student table for each group). My groups lists each group with student, review and overdue counts; a group page shows its roster with each student's work.
+
+| Coach metric | Source |
+|---|---|
+| Students | Current students (`InitiativeGroupRecords.CurrentStudents`) placed in the Coach's own groups |
+| To review | Submitted, not awaiting physical receipt, on a published assignment (same as the Review queue and Coach reports `PendingReview`) |
+| Overdue work | Published, past due, still Assigned, In progress or Needs revision (Coach reports `IsOverdue`) |
+| Open assignments | Published assignments with no due date or a due date still ahead |
+| Report drafts | The Coach's own Draft Coach reports for these groups |
+
+The Coach sidebar is fixed (`COACH_MENU`): Dashboard · Teaching (My groups, Assignments, Reviews, Schedule) · Insight (Reports, Group Garden) · Account (Staff appointments, Notifications). Previously the section labels were filtered out, Schedule and Group Garden were appended at the end, and Staff appointments was missing. Schedule rows never show "Needs supervisor" to a Coach. Coaches get no attendance trends: they have no attendance access.

@@ -39,7 +39,7 @@ const DEMO_DOCUMENTS = {
 const documentRow = (a, filename) => {
   const sample = DEMO_DOCUMENTS[a.id]?.includes(filename);
   const label = sample
-    ? `<a href="assets/demo/application-documents/${a.id}/${filename}" download="${e(filename)}" aria-label="Download sample PDF ${e(filename)}">${e(filename)}</a>`
+    ? `<a href="/assets/demo/application-documents/${a.id}/${filename}" download="${e(filename)}" aria-label="Download sample PDF ${e(filename)}">${e(filename)}</a>`
     : `<span>${e(filename)}</span>`;
   return `<li>${u.icon('form')}${label}<small>${sample ? 'SAMPLE PDF' : 'NAME ONLY'}</small></li>`;
 };

@@ -167,19 +167,13 @@ import { communityRequest } from '../../../js/data/community-api.js';
       actions.append(status);
     }
     body.append(title, message);
-    const art = document.createElement('img');
-    art.className = 'post-image';
-    art.src = '/assets/community/post-win.png';
-    art.alt = '';
-    art.width = 173;
-    art.height = 112;
     const more = document.createElement('button'); more.className = 'post-more'; more.type = 'button'; more.textContent = '•••'; more.setAttribute('aria-label', 'More options for post');
     const comments = document.createElement('div'); comments.className = 'post-comments'; comments.hidden = true;
     const text = document.createElement('p'); text.textContent = 'Be the first to add encouragement.';
     const composer = commentComposer.content.cloneNode(true);
     composer.querySelector('input').maxLength = 2000;
     comments.append(text, composer);
-    card.append(avatar, author, more, body, art, actions, comments);
+    card.append(avatar, author, more, body, actions, comments);
     return card;
   };
   const addPost = post => {

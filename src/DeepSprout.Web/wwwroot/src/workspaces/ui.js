@@ -43,7 +43,29 @@ const KPI_ICONS = [
   [/student|people|participant|accepted|enrol|member/, 'people']
 ];
 export const kpiIcon=(label='',name='')=>`<span class="dt-kpi-icon" aria-hidden="true">${icon(name||(KPI_ICONS.find(([re])=>re.test(String(label).toLowerCase()))||[0,'sparkle'])[1])}</span>`;
-export const href=path=>`#/${path.replace(/^\//,'')}`;
+/**
+ * Workspace pages have real addresses: /workspaces/<area>/<page>[/<id>][?query].
+ * The fictional local demo (no server records) keeps ?demo=1 on every link it builds.
+ */
+export const BASE='/workspaces/';
+/** Stored covers are site-relative (assets/...); on a nested workspace address they need a leading slash. */
+export const asset=path=>/^assets\//.test(path||'')?'/'+path:path;
+let localDemo=false;
+export const setLocalDemo=on=>{localDemo=on;};
+export const isLocalDemo=()=>localDemo;
+export const href=path=>{
+ const [page,search='']=String(path).replace(/^#?\/+/,'').replace(/^workspaces\//,'').split('?'),query=new URLSearchParams(search);
+ if(localDemo)query.set('demo','1');
+ return BASE+page+(query.size?'?'+query:'');
+};
+/** Opens a workspace page without reloading; the router renders it. Returns false when it is already open. */
+export function go(path,{replace=false}={}){
+ const next=new URL(href(path),location.href);
+ if(next.pathname+next.search===location.pathname+location.search)return false;
+ history[replace?'replaceState':'pushState'](null,'',next.pathname+next.search);
+ dispatchEvent(new Event('workspace-navigate'));
+ return true;
+}
 export const link=(label,path,style='button quiet')=>`<a class="${style}" href="${href(path)}">${esc(label)}${style.includes('button')?icon('arrow'):''}</a>`;
 export const button=(label,action,data={},style='button primary')=>`<button type="button" class="${style}" data-action="${esc(action)}" ${Object.entries(data).map(([k,v])=>`data-${k}="${esc(v)}"`).join(' ')}>${esc(label)}</button>`;
 export const badge=status=>`<span class="badge ${['Approved','Published','Active','Confirmed','Completed','Accepted','Present','Enrolled'].includes(status)?'positive':['Rejected','Revoked','Cancelled','Suspended','Needs Revision','Expired','Offer Expired'].includes(status)?'warning':'neutral'}">${esc(status)}</span>`;
@@ -54,7 +76,7 @@ export const hueOf=v=>[...String(v||'')].reduce((h,c)=>(h*31+c.charCodeAt(0))%36
 export const avatar=name=>`<span class="avatar" style="--h:${hueOf(name)}" aria-hidden="true">${initials(name)}</span>`;
 export function header(eyebrow,title,description='',actions=''){return `<header class="page-heading"><div><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1>${description?`<p>${esc(description)}</p>`:''}</div><div class="actions">${actions}</div></header>`;}
 export const section=(title,body,extra='')=>`<section class="panel"><div class="section-heading"><h2>${esc(title)}</h2>${extra}</div>${body}</section>`;
-export const empty=(title,description,action='',art=true)=>`<section class="empty-state">${art?'<img src="assets/onboarding/bimo-calm.png" alt="Azm quietly keeping you company" width="120" height="150">':icon('leaf')}<h2>${esc(title)}</h2><p>${esc(description)}</p>${action}</section>`;
+export const empty=(title,description,action='',art=true)=>`<section class="empty-state">${art?'<img src="/assets/onboarding/bimo-calm.png" alt="Azm quietly keeping you company" width="120" height="150">':icon('leaf')}<h2>${esc(title)}</h2><p>${esc(description)}</p>${action}</section>`;
 export const missing=(what='page')=>empty(`We couldn't find this ${what}.`,'It may have been removed, archived or be outside your current workspace.',link('Choose a workspace','auth/workspaces'),false);
 export const note=text=>`<p class="note">${icon('shield')}<span>${esc(text)}</span></p>`;
 let fieldSequence=0;

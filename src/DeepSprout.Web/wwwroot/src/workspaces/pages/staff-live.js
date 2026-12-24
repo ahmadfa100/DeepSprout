@@ -249,12 +249,12 @@ export async function action(action,target,ctx) {
 export function submit(form,ctx) {
   if (form.dataset.form === 'staff-link') {
     const url = new URL(form.elements.link.value);
-    if (url.origin !== location.origin || !['/workspaces', '/workspaces.html'].includes(url.pathname) ||
-        !url.hash.startsWith('#/auth/staff-invitation/'))
+    // Links sent before the clean addresses carry the page after # (/workspaces#/auth/staff-invitation/...).
+    const legacy = ['/workspaces', '/workspaces.html'].includes(url.pathname) && url.hash.startsWith('#/');
+    const path = legacy ? url.hash.slice(2).split('?')[0] : url.pathname.replace(/^\/workspaces\//, '');
+    if (url.origin !== location.origin || !path.startsWith('auth/staff-invitation/'))
       throw new Error('Paste the full DeepSprout staff invitation link.');
-    const link = new URL('/workspaces?partner=live&staffInvite=1',location.origin);
-    link.hash = url.hash;
-    location.assign(link);
+    location.assign('/workspaces/' + path);
     return;
   }
   if (form.dataset.form === 'live-report-period' && ctx.staffData.reporting) return reports.period(form,ctx);

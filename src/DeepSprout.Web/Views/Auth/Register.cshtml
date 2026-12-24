@@ -38,7 +38,7 @@
             <a class="path-card" id="register-partner-link" href="/register?partner=true&amp;returnUrl=@returnUrl"><span class="path-copy"><strong>Join as Partner</strong><span>Apply to represent an Institution and organize initiatives and Outdoor Activities.</span></span></a>
           </div>
         </div>
-        <p class="entry-note"><a href="/workspaces?partner=live&amp;staffInvite=1#/auth/staff-link">Already invited as a Coach or Supervisor? Accept your invitation.</a></p>
+        <p class="entry-note"><a href="/workspaces/auth/staff-link">Already invited as a Coach or Supervisor? Accept your invitation.</a></p>
       </div>
       <div class="register-form-content" hidden="@(!openForm)">
         <a class="entry-back" id="change-path" href="@(Model.Partner ? $"/register?returnUrl={returnUrl}#choose" : "#choose")"><svg class="entry-back-arrow" viewBox="0 0 34 34" aria-hidden="true" focusable="false"><path d="M6 17h22m-8-8 8 8-8 8"/></svg>Change your path</a>

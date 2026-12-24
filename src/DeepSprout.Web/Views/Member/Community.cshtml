@@ -4,7 +4,7 @@
   <link rel="icon" type="image/png" href="/assets/brand/logo.png">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#faf7f4">
+  <meta name="theme-color" content="#fdfaf7">
   <meta name="description" content="Share progress, find encouragement, and grow together in the DeepSprout community.">
   <title>Community — DeepSprout</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,15 +12,16 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/src/styles/style.css">
   <link rel="stylesheet" href="/src/layouts/member-layout/member-layout.css">
-  <link rel="stylesheet" href="/src/pages/member/community/community.css">
+  <link rel="stylesheet" href="/src/styles/individual-ui.css">
+  <link rel="stylesheet" href="/src/pages/member/community/community.css?v=20261222-2">
   <script src="/src/js/data/personal-access.js" defer></script>
   <script src="/src/js/utils/storage.js" defer></script>
   <script src="/src/js/data/account.js" defer></script>
   <script src="/src/layouts/member-layout/member-layout.js" defer></script>
   <script src="/src/pages/member/community/challenge-board.js" defer></script>
-  <script src="/src/pages/member/community/community.js" type="module"></script>
+  <script src="/src/pages/member/community/community.js?v=20261222-2" type="module"></script>
 </head>
-<body data-page="community" data-root="/" data-community-mode="@(User.Identity?.IsAuthenticated == true ? "server" : "demo")">
+<body class="ds-cycle" data-page="community" data-root="/" data-community-mode="@(User.Identity?.IsAuthenticated == true ? "server" : "demo")">
   <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="icon-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H3V10Zm6 10v-7h6v7"/></symbol>
     <symbol id="icon-leaf" viewBox="0 0 24 24"><path d="M4 20C4 10 9 4 21 3c0 12-5 17-17 17Zm0 0c3-5 8-9 14-12"/></symbol>
@@ -44,26 +45,26 @@
 
   <div data-site-header></div>
 
-  <main class="community-shell">
+  <main class="community-shell ds-cycle-shell">
     <header class="community-heading">
       <h1>Community</h1>
       <div class="category-filters" role="group" aria-label="Filter posts by category">
-        <button type="button" class="filter-chip active" data-filter="all" aria-pressed="true"><span class="chip-symbol green" aria-hidden="true">●</span>All Posts</button>
-        <button type="button" class="filter-chip" data-filter="progress" aria-pressed="false"><span class="chip-symbol green" aria-hidden="true">↗</span>Progress</button>
-        <button type="button" class="filter-chip" data-filter="tips" aria-pressed="false"><span class="chip-symbol amber" aria-hidden="true">!</span>Tips &amp; Resources</button>
-        <button type="button" class="filter-chip" data-filter="questions" aria-pressed="false"><span class="chip-symbol blue" aria-hidden="true">?</span>Questions</button>
-        <button type="button" class="filter-chip" data-filter="challenges" aria-pressed="false"><span class="chip-symbol gold" aria-hidden="true">★</span>Challenges</button>
-        <button type="button" class="filter-chip" data-filter="wins" aria-pressed="false"><span class="chip-symbol gold" aria-hidden="true">★</span>Wins</button>
+        <button type="button" class="filter-chip active" data-filter="all" aria-pressed="true">All posts</button>
+        <button type="button" class="filter-chip" data-filter="progress" aria-pressed="false">Progress</button>
+        <button type="button" class="filter-chip" data-filter="tips" aria-pressed="false">Tips &amp; Resources</button>
+        <button type="button" class="filter-chip" data-filter="questions" aria-pressed="false">Questions</button>
+        <button type="button" class="filter-chip" data-filter="challenges" aria-pressed="false">Challenges</button>
+        <button type="button" class="filter-chip" data-filter="wins" aria-pressed="false">Wins</button>
         <button type="button" class="filter-chip" data-filter="mine" aria-pressed="false" hidden>My posts</button>
       </div>
     </header>
-    <div class="toolbar-actions" role="search" aria-label="Search community posts">
-      <label class="search-box">
+    <div class="toolbar-actions">
+      <div class="community-search" role="search" aria-label="Search community posts"><label class="search-box">
         <svg aria-hidden="true"><use href="#icon-search"/></svg>
         <span class="sr-only">Search posts, topics, or users</span>
         <input id="post-search" name="search" type="search" placeholder="Search posts…" autocomplete="off">
-      </label>
-      <button class="new-post-button" id="new-post" type="button"><svg aria-hidden="true"><use href="#icon-plus"/></svg>New post</button>
+      </label></div>
+      <button class="ds-cycle-button new-post-button" id="new-post" type="button"><svg aria-hidden="true"><use href="#icon-plus"/></svg>New post</button>
     </div>
 
     <div class="content-grid">
@@ -73,25 +74,25 @@
           <img class="post-avatar" width="52" height="52" src="/assets/community/avatar-sara.png" alt=""><div class="post-author"><strong>Sara.M</strong><span class="post-badge progress">✓ &nbsp; Progress</span><time>2 hours ago</time></div>
           <div class="post-body"><h2>Completed my first week of the Roadmap!</h2><p>I managed to finish all my suggested sessions this week. Reading feels easier already and I’m spending less time on short videos. Excited to keep going!</p></div>
           <div class="post-actions"><button class="like-button" type="button" aria-label="Like Sara's post" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-heart"/></svg><span>24</span></button><button class="comment-button" type="button" aria-expanded="false" aria-label="Show comments on Sara's post"><svg aria-hidden="true"><use href="#icon-comment"/></svg><span>7</span></button><button class="save-button" type="button" aria-label="Save Sara's post" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-bookmark"/></svg></button></div>
-          <img class="post-image" width="173" height="112" src="/assets/community/post-recovery.png" alt="Open journal on a sunlit desk"><button class="post-more" type="button" aria-label="More options for Sara's post">•••</button><div class="post-comments" hidden><strong>Conversation</strong><p>Wonderful work, Sara! One week at a time.</p></div>
+          <img class="post-image" width="480" height="320" src="/assets/community/weekly-progress.jpg" alt=""><button class="post-more" type="button" aria-label="More options for Sara's post">•••</button><div class="post-comments" hidden><strong>Conversation</strong><p>Wonderful work, Sara! One week at a time.</p></div>
         </article>
         <article class="post-card" data-id="omar-reading" data-category="tips" data-topics="reading studyhabits" data-search="Omar_97 simple method helps me start reading ten minute timer distractions page goal tips resources">
           <img class="post-avatar" width="52" height="52" src="/assets/community/avatar-omar.png" alt=""><div class="post-author"><strong>Omar_97</strong><span class="post-badge tips">! &nbsp; Tips &amp; Resources</span><time>5 hours ago</time></div>
           <div class="post-body"><h2>A simple method that helps me start reading</h2><p>I wanted to share a small tip that has been working for me. I set a 10-minute timer, remove distractions, and choose a specific page goal. It’s simple but surprisingly effective!</p></div>
           <div class="post-actions"><button class="like-button" type="button" aria-label="Like Omar's post" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-heart"/></svg><span>18</span></button><button class="comment-button" type="button" aria-expanded="false" aria-label="Show comments on Omar's post"><svg aria-hidden="true"><use href="#icon-comment"/></svg><span>4</span></button><button class="save-button" type="button" aria-label="Save Omar's post" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-bookmark"/></svg></button></div>
-          <img class="post-image" width="173" height="112" src="/assets/community/post-reading.png" alt="Notebook reading Small Steps Big Progress"><button class="post-more" type="button" aria-label="More options for Omar's post">•••</button><div class="post-comments" hidden><strong>Conversation</strong><p>That 10-minute start makes such a difference.</p></div>
+          <button class="post-more" type="button" aria-label="More options for Omar's post">•••</button><div class="post-comments" hidden><strong>Conversation</strong><p>That 10-minute start makes such a difference.</p></div>
         </article>
         <article class="post-card" data-id="lina-win" data-category="wins" data-topics="myjourney deepwork" data-search="Lina 30 days consistent practice focus garden mood improved win">
           <img class="post-avatar" width="52" height="52" src="/assets/community/avatar-lina.png" alt=""><div class="post-author"><strong>Lina</strong><span class="post-badge wins">★ &nbsp; Wins</span><time>1 day ago</time></div>
-          <div class="post-body"><h2>30 days of consistent practice <span class="tiny-diamond" aria-hidden="true"></span></h2><p>Today marks 30 days of using DeepSprout. My focus sessions, garden and mood have all improved. Grateful for this community!</p></div>
+          <div class="post-body"><h2>30 days of consistent practice</h2><p>Today marks 30 days of using DeepSprout. My focus sessions, garden and mood have all improved. Grateful for this community!</p></div>
           <div class="post-actions"><button class="like-button" type="button" aria-label="Like Lina's post" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-heart"/></svg><span>56</span></button><button class="comment-button" type="button" aria-expanded="false" aria-label="Show comments on Lina's post"><svg aria-hidden="true"><use href="#icon-comment"/></svg><span>12</span></button><button class="save-button" type="button" aria-label="Save Lina's post" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-bookmark"/></svg></button></div>
-          <img class="post-image" width="173" height="112" src="/assets/community/post-win.png" alt="Happy sprout at sunset"><button class="post-more" type="button" aria-label="More options for Lina's post">•••</button><div class="post-comments" hidden><strong>Conversation</strong><p>Thirty days! That’s such a lovely milestone.</p></div>
+          <button class="post-more" type="button" aria-label="More options for Lina's post">•••</button><div class="post-comments" hidden><strong>Conversation</strong><p>Thirty days! That’s such a lovely milestone.</p></div>
         </article>
         <article class="post-card" data-id="yousef-question" data-category="questions" data-topics="offlineactivities myjourney" data-search="Yousef recommendations offline activities screen weekends question">
           <img class="post-avatar" width="52" height="52" src="/assets/community/avatar-yousef.png" alt=""><div class="post-author"><strong>Yousef</strong><span class="post-badge questions">? &nbsp; Questions</span><time>1 day ago</time></div>
           <div class="post-body"><h2>Any recommendations for offline activities?</h2><p>I want to spend more time away from the screen on weekends. What are some activities that helped you the most?</p></div>
           <div class="post-actions"><button class="like-button" type="button" aria-label="Like Yousef's post" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-heart"/></svg><span>12</span></button><button class="comment-button" type="button" aria-expanded="false" aria-label="Show comments on Yousef's post"><svg aria-hidden="true"><use href="#icon-comment"/></svg><span>15</span></button><button class="save-button" type="button" aria-label="Save Yousef's post" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-bookmark"/></svg></button></div>
-          <img class="post-image" width="173" height="112" src="/assets/community/post-offline.png" alt="Backpack and book on a mountain trail"><button class="post-more" type="button" aria-label="More options for Yousef's post">•••</button><div class="post-comments" hidden><strong>Conversation</strong><p>Weekend hikes and a good paperback are my favorites.</p></div>
+          <button class="post-more" type="button" aria-label="More options for Yousef's post">•••</button><div class="post-comments" hidden><strong>Conversation</strong><p>Weekend hikes and a good paperback are my favorites.</p></div>
         </article>
         </template>
         <div class="empty-state" id="empty-state" hidden><p id="empty-text" role="status">No posts match your search yet. Try another category.</p><button type="button" class="challenge-cta is-primary" id="empty-create" hidden><svg aria-hidden="true"><use href="#icon-plus"/></svg>Create a challenge</button></div>
@@ -99,17 +100,13 @@
       </section>
 
       <aside class="sidebar" aria-label="Challenges">
-        <section class="challenge-card" aria-labelledby="create-challenge-title">
-          <div class="challenge-card-heading">
-            <span class="challenge-card-icon" aria-hidden="true"><svg aria-hidden="true"><use href="#icon-target"/></svg></span>
+        <section class="challenge-card ds-cycle-card" aria-labelledby="create-challenge-title">
+          <img class="challenge-art" src="/assets/community/friendly-quiz.jpg" alt="" width="720" height="400">
+          <div class="challenge-card-copy">
             <h2 id="create-challenge-title">Friendly competition</h2>
+            <p>Schedule a five-question quiz for two.</p>
+            <button type="button" class="ds-cycle-button" id="create-challenge">Create room <svg aria-hidden="true"><use href="#icon-arrow"/></svg></button>
           </div>
-          <p>Name your room, choose when it begins, and let one other person join.</p>
-          <div class="challenge-art" aria-hidden="true">
-            <img src="/assets/azm/azm-focus.png" alt="" width="217" height="300">
-            <img src="/assets/azm/azm-greeting.png" alt="" width="168" height="300">
-          </div>
-          <button type="button" class="challenge-cta is-primary" id="create-challenge">Create room <svg aria-hidden="true"><use href="#icon-arrow"/></svg></button>
         </section>
       </aside>
     </div>
@@ -127,8 +124,8 @@
     </form>
   </template>
 
-  <dialog id="compose-dialog" aria-labelledby="compose-title"><form id="compose-form"><button class="dialog-close" type="button" data-close aria-label="Close">×</button><p class="dialog-eyebrow">GROW TOGETHER</p><h2 id="compose-title">Share with the community</h2><label>Category<select name="category" required><option value="progress">Progress</option><option value="tips">Tips &amp; Resources</option><option value="questions">Questions</option><option value="wins">Wins</option></select></label><label>Title<input name="title" maxlength="100" required placeholder="What would you like to share?"></label><label>Your post<textarea name="message" maxlength="600" rows="5" required placeholder="Every small step is worth sharing..."></textarea></label><div class="dialog-actions"><button type="button" class="cancel-button" data-close>Cancel</button><button type="submit" class="publish-button">Share post</button></div><p class="dialog-note">Your post is saved on this device and appears after Admin approval.</p></form></dialog>
-  <dialog id="challenge-dialog" aria-labelledby="challenge-title"><form id="challenge-form"><button class="dialog-close" type="button" data-close aria-label="Close">×</button><p class="dialog-eyebrow">TWO PEOPLE · ONE ROUND</p><h2 id="challenge-title">Create a challenge</h2><p class="challenge-intro">Set a time. Once another member joins, both of you will see the same five questions.</p><label>Challenge name<input name="title" maxlength="80" required placeholder="Give your room a name" autocomplete="off"></label><div class="challenge-form-row"><label>Start date<input name="date" type="date" required></label><label>Start time<input name="time" type="time" required></label></div><div class="challenge-capacity"><svg aria-hidden="true"><use href="#icon-people"/></svg><span><strong>Room for two</strong><small>You + one person from the Challenges filter</small></span><b>2 seats max</b></div><p class="challenge-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="cancel-button" data-close>Cancel</button><button type="submit" class="publish-button">Create room <svg aria-hidden="true"><use href="#icon-arrow"/></svg></button></div><p class="dialog-note">This browser demo shares rooms and updates only within the same browser origin.</p></form></dialog>
+  <dialog id="compose-dialog" aria-labelledby="compose-title"><form id="compose-form"><button class="dialog-close" type="button" data-close aria-label="Close">×</button><h2 id="compose-title">Share with the community</h2><label>Category<select name="category" required><option value="progress">Progress</option><option value="tips">Tips &amp; Resources</option><option value="questions">Questions</option><option value="wins">Wins</option></select></label><label>Title<input name="title" maxlength="100" required placeholder="What would you like to share?"></label><label>Your post<textarea name="message" maxlength="600" rows="5" required placeholder="Write your post…"></textarea></label><div class="dialog-actions"><button type="button" class="cancel-button" data-close>Cancel</button><button type="submit" class="publish-button">Share post</button></div><p class="dialog-note">Your post is saved on this device and appears after Admin approval.</p></form></dialog>
+  <dialog id="challenge-dialog" aria-labelledby="challenge-title"><form id="challenge-form"><button class="dialog-close" type="button" data-close aria-label="Close">×</button><h2 id="challenge-title">Create a challenge</h2><p class="challenge-intro">Set a time. Once another member joins, both of you will see the same five questions.</p><label>Challenge name<input name="title" maxlength="80" required placeholder="Give your room a name" autocomplete="off"></label><div class="challenge-form-row"><label>Start date<input name="date" type="date" required></label><label>Start time<input name="time" type="time" required></label></div><div class="challenge-capacity"><svg aria-hidden="true"><use href="#icon-people"/></svg><span><strong>Room for two</strong><small>The second player joins from Challenges.</small></span></div><p class="challenge-error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="cancel-button" data-close>Cancel</button><button type="submit" class="publish-button">Create room <svg aria-hidden="true"><use href="#icon-arrow"/></svg></button></div><p class="dialog-note">This browser demo shares rooms and updates only within the same browser origin.</p></form></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

@@ -14,7 +14,7 @@ public sealed class PagesController(PageCatalog pages, DeepSproutV5DbContext db,
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public Task<IActionResult> ShowProtected(string? page, CancellationToken ct) =>
         User.HasClaim(PersonalRecords.IndividualClaim, "true") ? Show(page, ct) :
-            Task.FromResult<IActionResult>(LocalRedirect("/workspaces?partner=live#/student/dashboard"));
+            Task.FromResult<IActionResult>(LocalRedirect("/workspaces/student/dashboard"));
 
     public async Task<IActionResult> Show(string? page, CancellationToken ct)
     {
@@ -45,16 +45,28 @@ public sealed class PagesController(PageCatalog pages, DeepSproutV5DbContext db,
         var adminPage = page == "admin";
         var workspacesPage = page == "workspaces";
         if (adminPage || workspacesPage) Response.Headers.CacheControl = "no-store";
-        if (workspacesPage && Request.Query["partner"] == "live" && Request.Query["staffInvite"] != "1" &&
-            User.Identity?.IsAuthenticated != true) return Challenge();
+        // Workspace pages are /workspaces/{area}/{page}. A signed-in account works on its real records there;
+        // ?demo=1 opens the fictional local demo. Guests may open only the partner entry, invitations and the demo.
+        var workspacePath = RouteData.Values["path"] as string ?? "";
+        var workspaceArea = workspacePath.Split('/')[0].ToLowerInvariant();
+        var demoWorkspace = Request.Query["demo"] == "1";
+        var guestWorkspacePage = workspaceArea is "" or "join" or "participant" ||
+            workspaceArea == "auth" && !workspacePath.StartsWith("auth/staff-access", StringComparison.OrdinalIgnoreCase) &&
+            !workspacePath.StartsWith("auth/application-status", StringComparison.OrdinalIgnoreCase);
+        if (workspacesPage && User.Identity?.IsAuthenticated != true &&
+            (!demoWorkspace && !guestWorkspacePage ||
+             // Links from before the clean addresses: /workspaces?partner=live#/...
+             workspacePath == "" && Request.Query["partner"] == "live" && Request.Query["staffInvite"] != "1"))
+            return Challenge();
         if (adminPage)
         {
             if (User.Identity?.IsAuthenticated != true) return Challenge();
             if (await PersonalRecords.PlatformAdminId(db, User, ct) is null) return Forbid();
             if (!environment.IsDevelopment() || Request.Query["demo"] != "1" && Request.Query["legacy"] != "1")
-                return LocalRedirect("/workspaces?community=live#/admin/overview");
+                return LocalRedirect("/workspaces/admin/overview");
         }
-        var liveAdminWorkspace = workspacesPage && Request.Query["community"] == "live";
+        var liveAdminWorkspace = workspacesPage && (workspaceArea == "admin" ||
+            workspacePath == "" && Request.Query["community"] == "live");
         if (liveAdminWorkspace)
         {
             if (User.Identity?.IsAuthenticated != true) return Challenge();
@@ -65,7 +77,7 @@ public sealed class PagesController(PageCatalog pages, DeepSproutV5DbContext db,
         {
             ViewData["CommunityAdmin"] = await PersonalRecords.PlatformAdmins(db).Where(person => person.Id == personId)
                 .Select(person => person.DisplayName).SingleOrDefaultAsync(ct);
-            if (Request.Query["partner"] == "live")
+            if (!demoWorkspace)
                 ViewData["RepresentativeName"] = await db.Set<Person>().Where(person => person.Id == personId)
                     .Select(person => person.DisplayName).SingleOrDefaultAsync(ct);
         }

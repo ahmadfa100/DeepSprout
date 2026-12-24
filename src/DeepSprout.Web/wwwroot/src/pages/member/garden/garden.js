@@ -267,7 +267,7 @@ async function loadGroupGardens() {
     const entries = [...new Map(memberships.filter(row => row.canAccess).map(row => [row.initiativeId, row])).values()];
     if (!entries.length) return;
     host.innerHTML = '<strong>Group Gardens</strong> ' + entries.map(row =>
-      '<a href="/workspaces?partner=live#/student/garden?initiative=' + encodeURIComponent(row.initiativeId) +
+      '<a href="/workspaces/student/garden?initiative=' + encodeURIComponent(row.initiativeId) +
       '">' + esc(row.title) + '</a>').join(' · ');
     host.hidden = false;
   } catch {
@@ -285,7 +285,7 @@ function loadDemoGroupGardens() {
   if (!entries.length) return;
   const host = byId('garden-initiative-links');
   host.innerHTML = '<strong>Demo Group Gardens</strong> ' + entries.map(row =>
-    '<a href="/workspaces#/student/garden?initiative=' + encodeURIComponent(row.initiative.id) +
+    '<a href="/workspaces/student/garden?demo=1&initiative=' + encodeURIComponent(row.initiative.id) +
     '">' + esc(row.initiative.title) + '</a>').join(' · ');
   host.hidden = false;
 }

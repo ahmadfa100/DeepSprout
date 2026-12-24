@@ -12,7 +12,7 @@ import * as ds from '../../ds.js';
 import {builderChoice} from '../../builders/controls.js';
 import {sessionLocal,sessionMode} from '../../session-api.js';
 
-const cover = i => i.cover?.image ? `<img class="iw-cover" src="${esc(i.cover.image)}" alt="${esc(i.cover.alt || '')}">` : `<div class="iw-cover is-blank" aria-hidden="true">${u.icon('nodes')}</div>`;
+const cover = i => i.cover?.image ? `<img class="iw-cover" src="${esc(u.asset(i.cover.image))}" alt="${esc(i.cover.alt || '')}">` : `<div class="iw-cover is-blank" aria-hidden="true">${u.icon('nodes')}</div>`;
 // One status pill (the state that matters now) plus a quiet line of detail — not three competing pills.
 const statusLine = (s, i) => { const sum = summary(s, i); if (i.status !== 'Published') return pill(i.status); return `${pill(sum.phase === 'Running' ? 'Running' : sum.phase, sum.phase)}<span class="iw-status-note">Published · ${esc(i.applicationWindow || 'applications '+sum.registration.toLowerCase())}</span>`; };
 

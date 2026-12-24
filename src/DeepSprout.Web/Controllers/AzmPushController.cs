@@ -156,7 +156,7 @@ public sealed class AzmPushController(DeepSproutV5DbContext db, AzmPush push, Ti
     {
         if (await PersonalRecords.PersonId(db, User, ct) is not long person) return LocalRedirect("/");
         var individual = User.HasClaim(PersonalRecords.IndividualClaim, "true");
-        var home = individual ? "/" : "/workspaces?partner=live#/";
+        var home = individual ? "/" : "/workspaces/";
         if (id is null) return LocalRedirect(home);
         var row = await db.Set<Notification>().AsNoTracking().SingleOrDefaultAsync(item => item.PublicId == id &&
             item.RecipientPersonId == person && (item.Status == "Ready" || item.Status == "Read"), ct);

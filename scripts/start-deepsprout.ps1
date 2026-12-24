@@ -174,6 +174,11 @@ if (-not $NoAudio) {
         Warn 'An audio service is already running with a different key. Close its window (or end its python.exe) and run this script again.'
     } elseif ($code -eq 200) {
         Ok 'audio service already running'
+    } elseif ($code -ne 0) {
+        # Something answered on 8765 that is not the Azm audio service (for example a preview web server).
+        $holder = Get-NetTCPConnection -State Listen -LocalPort 8765 -ErrorAction SilentlyContinue | Select-Object -First 1
+        $name = if ($holder) { (Get-Process -Id $holder.OwningProcess -ErrorAction SilentlyContinue).ProcessName } else { 'unknown' }
+        Warn ("Port 8765 (Azm voice) is used by another program: process {0} ({1}). Voice stays off until it is closed, for example: Stop-Process -Id {0}" -f $holder.OwningProcess, $name)
     } elseif (-not (Get-Command python -ErrorAction SilentlyContinue)) {
         Warn 'Python is not on PATH, so voice stays off. Install Python 3.12 with faster-whisper, piper-tts, av and numpy.'
     } else {

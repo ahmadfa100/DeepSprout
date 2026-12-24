@@ -47,7 +47,8 @@
 <html lang="en">
 <head>
   @await Html.PartialAsync("~/Views/Billing/_BillingHead.cshtml", "Premium")
-  <link rel="stylesheet" href="/src/pages/billing/premium.css">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@@9..144,600;9..144,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/pages/billing/premium.css?v=3">
   <meta name="description" content="Compare the DeepSprout plans available to you.">
 </head>
 <body class="ds-cycle premium-page" data-page="pricing" data-root="/" data-premium-azm="@(Model.SignedIn && Model.Individual && !Model.IsOrganizations ? "true" : null)">
@@ -56,7 +57,7 @@
   <div data-site-header></div>
 
   <main id="premium-content" class="premium-shell" tabindex="-1" data-pricing data-interval="@interval">
-    <header class="premium-header">
+    <div class="premium-title-row">
       <h1>Premium</h1>
       @if (!Model.EnforcementEnabled && showPlans)
       {
@@ -72,7 +73,7 @@
           <a href="@PriceUrl("organizations", interval)" data-audience-link aria-current="@(Model.IsOrganizations ? "page" : null)">Institution</a>
         </nav>
       }
-    </header>
+    </div>
 
     @if (Model.Notice is not null)
     {
@@ -139,7 +140,7 @@
 
           <div class="premium-azm" aria-hidden="true">
             <div class="premium-azm-art">
-              <img src="/assets/azm/azm-focus.png" width="217" height="300" alt="">
+              <img src="/assets/pricing/azm-premium.webp" width="1254" height="1254" alt="">
               <svg class="premium-sparkle premium-sparkle-left"><use href="#i-star"/></svg>
               <svg class="premium-sparkle premium-sparkle-top"><use href="#i-star"/></svg>
               <svg class="premium-sparkle premium-sparkle-right"><use href="#i-star"/></svg>
@@ -187,7 +188,7 @@
             </div>
           </article>
         </div>
-        <p class="premium-sandbox">Sandbox only <span aria-hidden="true">·</span> No real charges</p>
+        <p class="premium-sandbox"><svg aria-hidden="true"><use href="#i-info"/></svg> Sandbox checkout. No real charges.</p>
       </section>
 
       <div class="premium-details">

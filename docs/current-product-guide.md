@@ -55,14 +55,14 @@ The links above point to the Razor view sources. [The MVC route manifest](../src
 
 ## Partner and administration pages
 
-Partner pages use hash routes below [`/workspaces.html`](../src/DeepSprout.Web/Views/Workspaces/Index.cshtml). The [navigation source](../src/DeepSprout.Web/wwwroot/src/workspaces/navigation.js) is the current menu authority. Detail pages, builders and tabs appear inside those route families.
+Partner pages have real addresses, `/workspaces/{area}/{page}[/{id}][?query]`, all served by one MVC endpoint and the [workspace view](../src/DeepSprout.Web/Views/Workspaces/Index.cshtml), whose router ([`app.js`](../src/DeepSprout.Web/wwwroot/src/workspaces/app.js)) draws the page without reloading. A signed-in account always works on its real records; `?demo=1` opens the fictional local demo, and a guest may open only `auth/*` entry pages, invitations, `join/*` and the demo. Old links (`/workspaces?partner=live#/student/dashboard`) open the same page at its clean address. The [navigation source](../src/DeepSprout.Web/wwwroot/src/workspaces/navigation.js) is the current menu authority. Detail pages, builders and tabs appear inside those route families.
 
 | Workspace | Current pages and main actions |
 | --- | --- |
 | [Coach](../src/DeepSprout.Web/Views/Workspaces/Index.cshtml) | The live workspace shows assigned Initiatives, groups and rosters. Coaches publish and manage their assignments, review permitted submissions and prepare group reports from recorded work. Independent Programs remain in the browser demo. |
 | [Invited Student](../src/DeepSprout.Web/Views/Workspaces/Index.cshtml) | Live My Group and My Tasks show the person's current placement and previous work. Students can start tasks, submit written attempts and view their feedback. Eligible Students with a confirmed email can enable Individual access on the same account. |
 | [Institution](../src/DeepSprout.Web/Views/Workspaces/Index.cshtml) | The live workspace provides the dashboard, Initiative builder, Applications, Team & Groups, Sessions & Workshops, Attendance & Excuses, Reports and profile. Forms and competitions remain in the demo. |
-| ~~Outdoor Provider~~ | Retired on 6 November 2026. `#/provider/*` shows a retirement page. Outdoor activities, bookings, waiting lists, cohorts and completion moved to the Institution workspace ([redesign log](implementation/partner-workspaces-v41-redesign.md)). |
+| ~~Outdoor Provider~~ | Retired on 6 November 2026. `/workspaces/provider/*` shows a retirement page. Outdoor activities, bookings, waiting lists, cohorts and completion moved to the Institution workspace ([redesign log](implementation/partner-workspaces-v41-redesign.md)). |
 | [Supervisor](../src/DeepSprout.Web/Views/Workspaces/Index.cshtml) | Live Groups and Insights use the exact assigned Initiative. Supervisors can see assignment and review records, review submitted Coach reports and send summaries to the Institution. Live Initiative attendance and excuses require exact Session duty. Outdoor Activities use their own accepted Supervisor appointments and session duty. |
 | [Partner Participant](../src/DeepSprout.Web/Views/Workspaces/Index.cshtml) | Opportunity discovery, registrations, Initiatives and account, with nested experience/booking/session/form/competition pages. Regular Individual Explore reads the same-origin partner projection. This operational view is additional and does not replace the regular member route. |
 | [Platform Admin](../src/DeepSprout.Web/Views/Workspaces/Index.cshtml) | The live `/admin.html` entry and workspace require current SQL Admin authority. Overview, Accounts, Institution Review, the Institution directory, Initiatives, Outdoor Activities, Community and Audit read V5 SQL. Admin can suspend and restore eligible accounts and publications, request more Institution information, reject applications and moderate Community. Account and publication commands keep attributed history. |
@@ -76,49 +76,49 @@ These are the current route families, including useful detail pages beyond the v
 
 | Workspace | Route | Page responsibility |
 | --- | --- | --- |
-| Access | `#/auth/register`, `#/auth/login`, `#/auth/verify`, `#/auth/application-status`, `#/auth/workspaces` | Local account/application entry, simulated verification and available workspace selection. |
-| Access | `#/auth/application`, `#/auth/institution-invitation`, `#/auth/staff-invitation`, `#/auth/appointment`, `#/join/...` | Partner application and scoped invitation/appointment acceptance. |
-| Coach | `#/mentor/dashboard` | Next work and scope summary for independent or Institution Coach context. |
-| Coach | `#/mentor/programs`, `/new`, `/:id`, `/:id/edit` | Independent Program list, builder, versioned detail and draft editing. |
-| Coach | `#/mentor/groups`, `/:id` | Owned or assigned groups, membership and invitations. |
-| Coach | `#/mentor/students`, `/:id` | Scoped roster and individual task history. |
-| Coach | `#/mentor/assignments` | Create, reschedule or cancel work without overwriting earlier submissions. |
-| Coach | `#/mentor/reviews`, `/:id` | Decide submitted attempts, request revision and preserve feedback/history. |
-| Coach | `#/mentor/group-garden` | Shared Group Garden for the active Initiative appointment. |
-| Coach | `#/mentor/reports`, `#/mentor/notifications`, `#/mentor/profile` | Source-based reports/CSV, SQL inbox and account settings. |
-| Student | `#/student/dashboard`, `#/student/group` | Overview, Initiative/Program context and sessions. |
-| Student | `#/student/tasks`, `/:id`, `#/student/protected-work/:id` | Assigned tasks/forms, submission and a local timer on a legacy assignment route. |
-| Student | `#/student/progress`, `#/student/garden` | Attendance/task history and the permitted Group Garden. |
-| Student | `#/student/sessions`, `/:id` | Live Initiative Session schedule, registration, cancellation and own registration history. |
-| Student | `#/student/notifications`, `#/student/account` | SQL inbox, identity and same-person Individual upgrade. |
-| Institution | `#/organization/dashboard` | Initiative status, staffing and next operational actions. |
-| Institution | `#/organization/initiatives`, `/new`, `/:id`, `/:id/edit` | Initiative list, six-stage draft builder, publication and detail/lifecycle. |
-| Institution | `#/organization/participants` | Applications, admission, waitlist and member status. |
-| Institution | `#/organization/team` | Staff invitations, Coach/Supervisor assignments and groups. |
-| Institution | `#/organization/sessions` | Live Initiative Session drafts, publication, changes, cancellation and registration roster. |
-| Institution | `#/organization/attendance` | Attendance context and Representative excuse decisions. |
-| Institution | `#/organization/reports`, `/:id` | Received Supervisor summaries, issue filters, attached Coach originals, full document and exports. |
-| Institution | `#/organization/forms`, `/new`, `/:id`, `/:id/edit`, `/:id/responses` | Identified versioned forms, publication and scoped responses. |
-| Institution | `#/organization/competitions`, `/:id` | Creative entry rules, judging and published outcomes. |
-| Institution | `#/organization/group-garden` | Shared Group Garden linked from the owning Institution's Initiative overview. |
-| Institution | `#/organization/settings` | Institution profile and settings. |
-| Provider (retired) | `#/provider/*` | Retirement notice only; the same functions live under the Institution workspace. |
-| Supervisor | `#/supervisor/dashboard` | Select an Initiative or Institution Outdoor Activity appointment as the current context. |
-| Supervisor | `#/supervisor/coaches`, `#/supervisor/applications`, `#/supervisor/students` | Initiative team, admission and group duties within an active grant. |
-| Supervisor | `#/supervisor/schedule`, `#/supervisor/attendance`, `#/supervisor/excuses` | Live Initiative schedule, duty-scoped attendance verification and correction, and excuse recommendations. |
-| Supervisor | `#/supervisor/reports` | Initiative operational Insights, Coach report review and submitted summary; an Outdoor Activity closing report in its appointed context. |
-| Supervisor | `#/supervisor/group-garden` | Shared Group Garden for the active Initiative appointment. |
-| Supervisor | `#/supervisor/experiences`, `#/supervisor/cohorts`, `#/supervisor/evaluations` | Only assigned Institution Outdoor Activities, cohort membership and completion evaluation. |
-| Participant | `#/participant/discover`, `#/participant/registrations`, `#/participant/initiatives`, `#/participant/account` | Opportunity discovery, own status/history and identity. |
-| Participant | `#/participant/experiences`, `#/participant/bookings`, `#/participant/sessions`, `#/participant/forms`, `#/participant/competitions` | Nested booking, session, response and entry paths under the original resource. |
-| Platform Admin | `#/admin/overview`, `#/admin/organizations`, `#/admin/institutions`, `#/admin/users` | SQL counts, Institution Review, Institution directory and account access. |
-| Platform Admin | `#/admin/initiatives`, `#/admin/activities` | SQL publication history, suspension and restoration. Outdoor Activities include restricted incident counts. |
-| Platform Admin | `#/admin/moderation`, `#/admin/audit?scope=governance`, `#/admin/audit` | Live Community moderation, governance audit and Community decision history. |
-| Platform Admin | `#/admin/cms`, `#/admin/activity-catalog` | Read-only Content Studio and Activity Catalog. Inspect SQL releases, publisher and audit history, shipped practices and their pinned SQL versions. |
-| Platform Admin | `#/admin/reports` | SQL reports for accounts, Institutions, Initiatives, Sessions, Outdoor Activities, Community and submitted operational reports. Filters select the report's UTC dates, status and applicable resource scope. CSV downloads contain the selected aggregate totals and are audited. |
-| Platform Admin | `#/admin/programs`, `#/admin/system-journey`, `#/admin/policies`, `#/admin/entitlements`, `#/admin/system` | Legacy or pending paths outside the live navigation. |
+| Access | `/workspaces/auth/register`, `/workspaces/auth/login`, `/workspaces/auth/verify`, `/workspaces/auth/application-status`, `/workspaces/auth/workspaces` | Local account/application entry, simulated verification and available workspace selection. |
+| Access | `/workspaces/auth/application`, `/workspaces/auth/institution-invitation`, `/workspaces/auth/staff-invitation`, `/workspaces/auth/appointment`, `/workspaces/join/...` | Partner application and scoped invitation/appointment acceptance. |
+| Coach | `/workspaces/mentor/dashboard` | Next work and scope summary for independent or Institution Coach context. |
+| Coach | `/workspaces/mentor/programs`, `/new`, `/:id`, `/:id/edit` | Independent Program list, builder, versioned detail and draft editing. |
+| Coach | `/workspaces/mentor/groups`, `/:id` | Owned or assigned groups, membership and invitations. |
+| Coach | `/workspaces/mentor/students`, `/:id` | Scoped roster and individual task history. |
+| Coach | `/workspaces/mentor/assignments` | Create, reschedule or cancel work without overwriting earlier submissions. |
+| Coach | `/workspaces/mentor/reviews`, `/:id` | Decide submitted attempts, request revision and preserve feedback/history. |
+| Coach | `/workspaces/mentor/group-garden` | Shared Group Garden for the active Initiative appointment. |
+| Coach | `/workspaces/mentor/reports`, `/workspaces/mentor/notifications`, `/workspaces/mentor/profile` | Source-based reports/CSV, SQL inbox and account settings. |
+| Student | `/workspaces/student/dashboard`, `/workspaces/student/group` | Overview, Initiative/Program context and sessions. |
+| Student | `/workspaces/student/tasks`, `/:id`, `/workspaces/student/protected-work/:id` | Assigned tasks/forms, submission and a local timer on a legacy assignment route. |
+| Student | `/workspaces/student/progress`, `/workspaces/student/garden` | Attendance/task history and the permitted Group Garden. |
+| Student | `/workspaces/student/sessions`, `/:id` | Live Initiative Session schedule, registration, cancellation and own registration history. |
+| Student | `/workspaces/student/notifications`, `/workspaces/student/account` | SQL inbox, identity and same-person Individual upgrade. |
+| Institution | `/workspaces/organization/dashboard` | Initiative status, staffing and next operational actions. |
+| Institution | `/workspaces/organization/initiatives`, `/new`, `/:id`, `/:id/edit` | Initiative list, six-stage draft builder, publication and detail/lifecycle. |
+| Institution | `/workspaces/organization/participants` | Applications, admission, waitlist and member status. |
+| Institution | `/workspaces/organization/team` | Staff invitations, Coach/Supervisor assignments and groups. |
+| Institution | `/workspaces/organization/sessions` | Live Initiative Session drafts, publication, changes, cancellation and registration roster. |
+| Institution | `/workspaces/organization/attendance` | Attendance context and Representative excuse decisions. |
+| Institution | `/workspaces/organization/reports`, `/:id` | Received Supervisor summaries, issue filters, attached Coach originals, full document and exports. |
+| Institution | `/workspaces/organization/forms`, `/new`, `/:id`, `/:id/edit`, `/:id/responses` | Identified versioned forms, publication and scoped responses. |
+| Institution | `/workspaces/organization/competitions`, `/:id` | Creative entry rules, judging and published outcomes. |
+| Institution | `/workspaces/organization/group-garden` | Shared Group Garden linked from the owning Institution's Initiative overview. |
+| Institution | `/workspaces/organization/settings` | Institution profile and settings. |
+| Provider (retired) | `/workspaces/provider/*` | Retirement notice only; the same functions live under the Institution workspace. |
+| Supervisor | `/workspaces/supervisor/dashboard` | Select an Initiative or Institution Outdoor Activity appointment as the current context. |
+| Supervisor | `/workspaces/supervisor/coaches`, `/workspaces/supervisor/applications`, `/workspaces/supervisor/students` | Initiative team, admission and group duties within an active grant. |
+| Supervisor | `/workspaces/supervisor/schedule`, `/workspaces/supervisor/attendance`, `/workspaces/supervisor/excuses` | Live Initiative schedule, duty-scoped attendance verification and correction, and excuse recommendations. |
+| Supervisor | `/workspaces/supervisor/reports` | Initiative operational Insights, Coach report review and submitted summary; an Outdoor Activity closing report in its appointed context. |
+| Supervisor | `/workspaces/supervisor/group-garden` | Shared Group Garden for the active Initiative appointment. |
+| Supervisor | `/workspaces/supervisor/experiences`, `/workspaces/supervisor/cohorts`, `/workspaces/supervisor/evaluations` | Only assigned Institution Outdoor Activities, cohort membership and completion evaluation. |
+| Participant | `/workspaces/participant/discover`, `/workspaces/participant/registrations`, `/workspaces/participant/initiatives`, `/workspaces/participant/account` | Opportunity discovery, own status/history and identity. |
+| Participant | `/workspaces/participant/experiences`, `/workspaces/participant/bookings`, `/workspaces/participant/sessions`, `/workspaces/participant/forms`, `/workspaces/participant/competitions` | Nested booking, session, response and entry paths under the original resource. |
+| Platform Admin | `/workspaces/admin/overview`, `/workspaces/admin/organizations`, `/workspaces/admin/institutions`, `/workspaces/admin/users` | SQL counts, Institution Review, Institution directory and account access. |
+| Platform Admin | `/workspaces/admin/initiatives`, `/workspaces/admin/activities` | SQL publication history, suspension and restoration. Outdoor Activities include restricted incident counts. |
+| Platform Admin | `/workspaces/admin/moderation`, `/workspaces/admin/audit?scope=governance`, `/workspaces/admin/audit` | Live Community moderation, governance audit and Community decision history. |
+| Platform Admin | `/workspaces/admin/cms`, `/workspaces/admin/activity-catalog` | Read-only Content Studio and Activity Catalog. Inspect SQL releases, publisher and audit history, shipped practices and their pinned SQL versions. |
+| Platform Admin | `/workspaces/admin/reports` | SQL reports for accounts, Institutions, Initiatives, Sessions, Outdoor Activities, Community and submitted operational reports. Filters select the report's UTC dates, status and applicable resource scope. CSV downloads contain the selected aggregate totals and are audited. |
+| Platform Admin | `/workspaces/admin/programs`, `/workspaces/admin/system-journey`, `/workspaces/admin/policies`, `/workspaces/admin/entitlements`, `/workspaces/admin/system` | Legacy or pending paths outside the live navigation. |
 
-The separate `/admin.html?legacy=1` demo uses `#/dashboard`, `#/users`, `#/activities`, `#/plans`, `#/shield`, `#/content`, `#/subscriptions` and `#/settings`. `#/groups`, `#/garden` and `#/audit` remain routable but are not in its simplified sidebar. Its `#/reports` and `#/community` routes open the live Platform Admin workspace. Subscriptions & Revenue shows simulated plans, charges and totals stored in the browser.
+The separate `/admin.html?legacy=1` demo uses `/workspaces/dashboard`, `/workspaces/users`, `/workspaces/activities`, `/workspaces/plans`, `/workspaces/shield`, `/workspaces/content`, `/workspaces/subscriptions` and `/workspaces/settings`. `/workspaces/groups`, `/workspaces/garden` and `/workspaces/audit` remain routable but are not in its simplified sidebar. Its `/workspaces/reports` and `/workspaces/community` routes open the live Platform Admin workspace. Subscriptions & Revenue shows simulated plans, charges and totals stored in the browser.
 
 The public Landing keeps its existing copy and assets. Its four browser overrides, the old partner opportunity editor and legacy activity guides are demo capabilities. Live Content Studio shows release metadata while exact publication destinations and recipient rules await owner approval.
 

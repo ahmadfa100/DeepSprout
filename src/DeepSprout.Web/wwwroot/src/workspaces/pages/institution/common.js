@@ -40,7 +40,7 @@ export function attention(items) {
   return `<ul class="iw-attention">${items.map(item => `<li class="is-${item.tone || 'attention'}"><span class="iw-dot" aria-hidden="true"></span><div><strong>${esc(item.title)}</strong>${item.text ? `<p>${esc(item.text)}</p>` : ''}</div>${item.href ? u.link(item.action || 'Open', item.href, 'button quiet small') : ''}</li>`).join('')}</ul>`;
 }
 export function emptyState(title, text, action = '', art = '') {
-  const visual = art ? emptyIllustration(art) : '<img src="assets/onboarding/bimo-calm.png" alt="" width="96" height="120">';
+  const visual = art ? emptyIllustration(art) : '<img src="/assets/onboarding/bimo-calm.png" alt="" width="96" height="120">';
   return `<div class="iw-empty iw-reveal">${visual}<h2>${esc(title)}</h2><p>${esc(text)}</p>${action}</div>`;
 }
 /** Accessible horizontal bars; widths animate in once (CSS), values are the source counts. */

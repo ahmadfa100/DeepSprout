@@ -157,7 +157,7 @@ internal sealed class WorkflowNotificationWorker(IServiceScopeFactory scopes, Ve
                  InitiativeSessions.MeetingLink(session.ProtectedLinkRef) is null)) return null;
             var link = person.IndividualEnabledAtUtc != null
                 ? $"/member/explore?session={session.PublicId}#my-registrations"
-                : $"/workspaces?partner=live#/student/sessions/{session.PublicId}?initiative={record.Initiative.PublicId}";
+                : $"/workspaces/student/sessions/{session.PublicId}?initiative={record.Initiative.PublicId}";
             var place = registration.Mode == "InPerson" ? $" · Face-to-Face · {session.Venue}" : " · Online";
             var guidance = registration.Mode == "Online" && work.Template is "SessionConfirmed" or "SessionRescheduled"
                 ? $"\nMeeting link release {Format(release, session.TimeZoneId)}" : "";
@@ -180,7 +180,7 @@ internal sealed class WorkflowNotificationWorker(IServiceScopeFactory scopes, Ve
                     .AnyAsync(member => member.PersonId == work.Person && member.GroupId == row.item.Team.Id, ct))) return null;
             return new(row.Name, row.Title, row.item.Task.Title,
                 row.item.Task.DueAtUtc is DateTime due ? $"Due {Format(due, row.TimeZoneId)}" : "",
-                $"/workspaces?partner=live#/student/tasks/{row.item.Task.PublicId}?initiative={row.item.Initiative.PublicId}");
+                $"/workspaces/student/tasks/{row.item.Task.PublicId}?initiative={row.item.Initiative.PublicId}");
         }
         if (work.Resource != OutdoorActivityBookings.BookingKind) return null;
         var outdoor = await (from booking in db.Set<ExperienceBooking>().AsNoTracking()

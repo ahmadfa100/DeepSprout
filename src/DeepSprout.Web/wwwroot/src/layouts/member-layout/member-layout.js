@@ -392,7 +392,7 @@
       actions.prepend(link);
       link.addEventListener('click', openPortal(repo, link));
     }
-    link.href = `${root}workspaces#/student/dashboard`;
+    link.href = `${root}workspaces/student/dashboard`;
     link.dataset.title = entry.initiative.title;
     link.dataset.org = entry.initiative.organizer || entry.group?.name || '';
     link.setAttribute('aria-label', `Open my initiative dashboard: ${entry.initiative.title}`);

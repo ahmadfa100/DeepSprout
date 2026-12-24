@@ -146,6 +146,8 @@ builder.Services.AddHttpClient<AzmAudioClient>(client => client.Timeout = TimeSp
 builder.Services.AddScoped<AzmTools>();
 builder.Services.AddScoped<AzmAgent>();
 if (azm.Enabled && azm.RemindersEnabled) builder.Services.AddHostedService<AzmReminderWorker>();
+// Azm notices by email (SMTP), queued next to each notice in ops.OutboxMessage; see Services/AzmEmail.cs.
+if (azm.Enabled && azm.RemindersEnabled) builder.Services.AddHostedService<AzmEmailWorker>();
 // Web Push: the push service URL is the only outside address, allow-listed in AzmPush; no redirects or cookies.
 builder.Services.AddHttpClient<AzmPush>(client => client.Timeout = TimeSpan.FromSeconds(15))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
@@ -317,6 +319,7 @@ app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api") &&
     !context.Request.Path.StartsWithSegments("/account/verify-email") &&
     !context.Request.Path.StartsWithSegments("/account/confirm-email") &&
     !context.Request.Path.Equals("/admin", StringComparison.OrdinalIgnoreCase) &&
+    !context.Request.Path.StartsWithSegments("/workspaces/admin", StringComparison.OrdinalIgnoreCase) &&
     !(context.Request.Path.Equals("/workspaces", StringComparison.OrdinalIgnoreCase) &&
         context.Request.Query["community"] == "live"),
     branch => branch.UseStatusCodePagesWithReExecute("/not-found"));
@@ -324,7 +327,7 @@ if (app.Environment.IsDevelopment())
 {
     app.Use(async (context, next) =>
     {
-        if (context.Request.Path.Equals("/workspaces", StringComparison.OrdinalIgnoreCase))
+        if (context.Request.Path.StartsWithSegments("/workspaces", StringComparison.OrdinalIgnoreCase))
         {
             // Clear only the HTTP cache for this local demo origin. An older
             // unversioned module graph may otherwise survive a rebuilt view.
@@ -333,9 +336,14 @@ if (app.Environment.IsDevelopment())
         }
         await next();
     });
-}
+}   
+
+// Rive animation files (the approved Azm rig, assets/hero-v2/bimo.riv) are not a type ASP.NET knows by default.
+var staticTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+staticTypes.Mappings[".riv"] = "application/octet-stream";
 app.UseStaticFiles(new StaticFileOptions
 {
+    ContentTypeProvider = staticTypes,
     OnPrepareResponse = context =>
     {
         if (app.Environment.IsDevelopment())
@@ -385,6 +393,9 @@ app.UseEndpoints(endpoints =>
     endpoints.MapControllerRoute("account-session", "account/session", new { controller = "Account", action = "Session" });
     endpoints.MapControllerRoute("account-profile", "account/profile", new { controller = "Account", action = "Profile" });
     endpoints.MapControllerRoute("pricing", "pricing", new { controller = "Billing", action = "Pricing" });
+    // Partner workspace pages: /workspaces/{area}/{page}/... all open the one workspace view, whose router draws the page.
+    endpoints.MapControllerRoute("workspace-page", "workspaces/{**path}",
+        new { controller = "Pages", action = "Show", page = "workspaces" });
 
     foreach (var route in pages.Routes)
     {

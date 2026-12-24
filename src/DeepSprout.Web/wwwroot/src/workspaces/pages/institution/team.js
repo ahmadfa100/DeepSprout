@@ -9,7 +9,7 @@ import {renderGroups} from './participants.js';
 import {staffFor} from '../../../shared/selectors.js';
 import {MAX_SUPERVISORS} from '../../initiative-rules.js';
 
-export const inviteLink = token => { const url = new URL('/workspaces', location.href); url.hash = `/auth/staff-invitation/${token}`; return url.href; };
+export const inviteLink = token => new URL(u.href('auth/staff-invitation/' + encodeURIComponent(token)), location.href).href;
 
 export function renderTeam(ctx, initiatives) {
   const {s, route:r} = ctx;

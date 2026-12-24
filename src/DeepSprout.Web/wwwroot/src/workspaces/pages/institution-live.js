@@ -94,7 +94,7 @@ export async function load(route) {
           // Keep the rest of the link (dashboard tab, filters) so direct links open the same view.
           const query = new URLSearchParams(route.query);
           query.set('institution',mine[0].id);
-          location.replace('#/organization/'+(route.page || 'dashboard')+'?'+query);
+          u.go('organization/'+(route.page || 'dashboard')+'?'+query,{replace:true});
           return {error:'Opening your Institution…'};
         }
         return {error:'Choose an Institution from Application status.'};
@@ -129,13 +129,13 @@ function renderReview(data,route) {
   if (!data.entry) {
     const decided = route.query.get('tab') === 'decided';
     const tabLink = (label,value,active) => `<a class="button ${active?'primary':'quiet'}"
-      href="#/${adminPath}?tab=${value}" ${active?'aria-current="page"':''}>${label}</a>`;
+      href="${u.href(`${adminPath}?tab=${value}`)}" ${active?'aria-current="page"':''}>${label}</a>`;
     const page = pageNumber(route), link = adminPath+'?tab='+(decided?'decided':'waiting')+'&page=';
     return `<div class="phase8-admin-queue">
       ${u.header('','Institution requests','Review verification documents and decide which applicants may represent an Institution.')}
       <nav class="actions phase8-review-tabs" aria-label="Verification queue">${tabLink('Awaiting review','waiting',!decided)}${tabLink('Decided','decided',decided)}</nav>
       ${data.items.length ? `<ul class="phase8-request-list">${data.items.map(row=>`<li class="panel ad-request">
-        <div><h2><a href="#/${adminPath}/${row.id}">${e(row.name)}</a></h2>
+        <div><h2><a href="${u.href(`${adminPath}/${row.id}`)}">${e(row.name)}</a></h2>
         <p>${e([row.details.institutionType,row.details.sector,row.details.city].filter(Boolean).join(' · '))}</p></div>
         <div><strong>${e(row.applicant?.name)}</strong><p>${e(row.details.position)}</p></div>
         ${u.badge(row.status === 'Submitted' ? 'Pending verification' : row.status)}
@@ -181,7 +181,7 @@ export function render(ctx) {
     return u.header('INSTITUTION PROFILE',org.name,'',
       u.link('Initiatives',initiatives.workspacePath(org.id,'organization/initiatives'),'button primary')+
       (org.status === 'Verified' ? '<a class="button quiet" href="/pricing?for=organizations">Premium</a>' : '')+
-      '<a class="button quiet" href="/workspaces?partner=live#/auth/application-status">Application status</a>')
+      '<a class="button quiet" href="/workspaces/auth/application-status">Application status</a>')
       +u.section('Institution details',`<dl class="preview-facts"><div><dt>Status</dt><dd>${e(org.status)}</dd></div>
         <div><dt>Country</dt><dd>${e(org.countryCode)}</dd></div><div><dt>City</dt><dd>${e(org.headquartersCity || '')}</dd></div>
         <div><dt>Official email</dt><dd>${e(org.officialContactEmail || '')}</dd></div></dl>`);

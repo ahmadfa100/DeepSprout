@@ -93,7 +93,7 @@ export function initiativeCommand(s, action, p, actor) {
     history(record, actor, null, 'Pending', 'Application submitted');
     s.admissions.push(record);
     const full = seatsUsed(s, initiative.id) >= seatCap(initiative);
-    noticeAll(s, staffAndRep(s, initiative), `New application ${record.code} for ${initiative.title}${full ? ' · seats are currently full' : ''}.`, `/workspaces#/organization/participants?initiative=${initiative.id}`);
+    noticeAll(s, staffAndRep(s, initiative), `New application ${record.code} for ${initiative.title}${full ? ' · seats are currently full' : ''}.`, `/workspaces/organization/participants?initiative=${initiative.id}`);
     notify(s, actor, `Application ${record.code} received for ${initiative.title}. It is pending review.`, memberLink);
     return record.id;
   }
@@ -148,7 +148,7 @@ export function initiativeCommand(s, action, p, actor) {
     const wasSeated = SEATED.includes(a.status) || a.status === 'Offered';
     history(a, actor, a.status, 'Withdrawn', p.reason || 'Withdrawn by the student'); a.status = 'Withdrawn';
     removeFromGroups(s, initiative.id, actor, actor, 'Withdrew'); a.groupId = null;
-    noticeAll(s, staffAndRep(s, initiative), `${personOf(s, actor).name} withdrew from ${initiative.title} (${a.code}).`, `/workspaces#/organization/participants?initiative=${initiative.id}`);
+    noticeAll(s, staffAndRep(s, initiative), `${personOf(s, actor).name} withdrew from ${initiative.title} (${a.code}).`, `/workspaces/organization/participants?initiative=${initiative.id}`);
     if (wasSeated) offerNextSeat(s, initiative);
     return;
   }
@@ -159,7 +159,7 @@ export function initiativeCommand(s, action, p, actor) {
     requireThat(!a.offer.expires || Date.parse(a.offer.expires) > nowMs(s), 'This offer has expired. The seat was released.');
     if (action.endsWith('accept')) { requireOperational(initiative, s); a.offer.status = 'Accepted'; history(a, actor, 'Offered', 'Accepted', 'Accepted the offered seat'); a.status = 'Accepted'; }
     else { a.offer.status = 'Declined'; history(a, actor, 'Offered', 'Declined', 'Declined the offered seat'); a.status = 'Declined'; offerNextSeat(s, initiative); }
-    noticeAll(s, staffAndRep(s, initiative), `${personOf(s, actor).name} ${action.endsWith('accept') ? 'accepted' : 'declined'} an offered seat in ${initiative.title}.`, `/workspaces#/organization/participants?initiative=${initiative.id}`);
+    noticeAll(s, staffAndRep(s, initiative), `${personOf(s, actor).name} ${action.endsWith('accept') ? 'accepted' : 'declined'} an offered seat in ${initiative.title}.`, `/workspaces/organization/participants?initiative=${initiative.id}`);
     return;
   }
   if (action === 'initiative.offer.release') {
@@ -180,7 +180,7 @@ export function initiativeCommand(s, action, p, actor) {
     requireThat(['Pending','Queued'].includes(a.status), 'Only an undecided application can be flagged.');
     const note = textRequired(p.note, 'What needs the Representative’s attention');
     (a.flags ||= []).push({id:id('flag'), actorId:actor, note, at:now(), resolved:false});
-    noticeAll(s, representativesOf(s, initiative), `${personOf(s, actor).name} flagged application ${a.code} for your attention: ${note}`, `/workspaces#/organization/participants?initiative=${initiative.id}&status=flagged`);
+    noticeAll(s, representativesOf(s, initiative), `${personOf(s, actor).name} flagged application ${a.code} for your attention: ${note}`, `/workspaces/organization/participants?initiative=${initiative.id}&status=flagged`);
     return;
   }
   if (action === 'initiative.application.flag.resolve') {
@@ -216,7 +216,7 @@ export function initiativeCommand(s, action, p, actor) {
     requireThat(!existing || !activeGrantsFor(s, initiative.id, p.role).some(g => g.personId === existing.id), 'This person already holds that role in this initiative.');
     const invite = {id:id('sinv'), token:id('staff'), initiativeId:initiative.id, institutionId:initiative.ownerId, role:p.role, email, name:String(p.name || '').trim(), message:String(p.message || '').trim(), status:'Pending', created:now(), expires:new Date(nowMs(s) + 7 * 24 * HOUR).toISOString(), sends:1, invitedBy:actor, history:[{at:now(), actorId:actor, change:'Invitation created · simulated delivery'}]};
     s.staffInvites.push(invite);
-    if (existing) notify(s, existing.id, `${initiative.title}: you were invited as ${p.role === 'coach' ? 'a Coach' : 'a Supervisor'}. Open the invitation to accept.`, `/workspaces#/auth/staff-invitation/${invite.token}`, 'invite');
+    if (existing) notify(s, existing.id, `${initiative.title}: you were invited as ${p.role === 'coach' ? 'a Coach' : 'a Supervisor'}. Open the invitation to accept.`, `/workspaces/auth/staff-invitation/${invite.token}`, 'invite');
     return invite.token;
   }
   if (action === 'initiative.staff.resend' || action === 'initiative.staff.cancel') {
@@ -241,7 +241,7 @@ export function initiativeCommand(s, action, p, actor) {
     requireThat(Date.parse(invite.expires) > nowMs(s), 'This invitation has expired. Ask the Representative to resend it.');
     requireThat(me.email.toLowerCase() === invite.email, `This invitation was sent to ${invite.email}. Sign in with that email — a different account cannot accept it.`);
     requireThat(me.verified, 'Verify your email before accepting a staff invitation.');
-    if (action === 'initiative.staff.decline') { invite.status = 'Declined'; invite.history.push({at:now(), actorId:actor, change:'Declined'}); noticeAll(s, representativesOf(s, initiative), `${me.name} declined the ${invite.role} invitation for ${initiative.title}.`, `/workspaces#/organization/team?initiative=${initiative.id}`); return; }
+    if (action === 'initiative.staff.decline') { invite.status = 'Declined'; invite.history.push({at:now(), actorId:actor, change:'Declined'}); noticeAll(s, representativesOf(s, initiative), `${me.name} declined the ${invite.role} invitation for ${initiative.title}.`, `/workspaces/organization/team?initiative=${initiative.id}`); return; }
     requireOperational(initiative, s);
     if (invite.role === 'supervisor') requireThat(activeGrantsFor(s, initiative.id, 'supervisor').length < MAX_SUPERVISORS, `${initiative.title} already has ${MAX_SUPERVISORS} active Supervisors. The invitation stays pending until a place is free.`);
     requireThat(!activeGrantsFor(s, initiative.id, invite.role).some(g => g.personId === actor), 'You already hold this role in this initiative.');
@@ -250,7 +250,7 @@ export function initiativeCommand(s, action, p, actor) {
     invite.status = 'Accepted'; invite.acceptedBy = actor; invite.history.push({at:now(), actorId:actor, change:'Accepted'});
     const workspace = invite.role === 'coach' ? 'mentor' : 'supervisor';
     if (!me.workspaces.includes(workspace)) me.workspaces.push(workspace);
-    noticeAll(s, representativesOf(s, initiative), `${me.name} accepted the ${invite.role} invitation for ${initiative.title}.`, `/workspaces#/organization/team?initiative=${initiative.id}`);
+    noticeAll(s, representativesOf(s, initiative), `${me.name} accepted the ${invite.role} invitation for ${initiative.title}.`, `/workspaces/organization/team?initiative=${initiative.id}`);
     return grant.id;
   }
   if (action === 'initiative.staff.revoke') {
@@ -272,7 +272,7 @@ export function initiativeCommand(s, action, p, actor) {
     requireThat(isActiveSupervisor(s, initiative.id, actor), 'Only an active Supervisor can request staff.');
     const note = textRequired(p.note, 'Request details');
     (s.staffRequests ||= []).push({id:id('staffreq'), initiativeId:initiative.id, role:p.role || 'coach', note, actorId:actor, status:'Open', created:now()});
-    noticeAll(s, representativesOf(s, initiative), `${personOf(s, actor).name} requested additional ${p.role || 'coach'} staffing for ${initiative.title}: ${note}`, `/workspaces#/organization/team?initiative=${initiative.id}`);
+    noticeAll(s, representativesOf(s, initiative), `${personOf(s, actor).name} requested additional ${p.role || 'coach'} staffing for ${initiative.title}: ${note}`, `/workspaces/organization/team?initiative=${initiative.id}`);
     return;
   }
 
@@ -309,7 +309,7 @@ export function initiativeCommand(s, action, p, actor) {
     const open = (g.coachHistory ||= []).find(h => !h.to); if (open) open.to = now();
     const previous = g.coachId; g.coachId = p.coachId || null;
     if (g.coachId) g.coachHistory.push({coachId:g.coachId, from:now(), to:null, actorId:actor, handoverFrom:previous || null});
-    if (g.coachId) notify(s, g.coachId, `You now coach ${g.name} in ${initiative.title}.`, `/workspaces#/mentor/groups/${g.id}`);
+    if (g.coachId) notify(s, g.coachId, `You now coach ${g.name} in ${initiative.title}.`, `/workspaces/mentor/groups/${g.id}`);
     if (previous) notify(s, previous, `${g.name} was handed over to another Coach. Your earlier reviews stay attributed to you.`, '');
     return;
   }
@@ -375,7 +375,7 @@ export function initiativeCommand(s, action, p, actor) {
     const ids = [...new Set(p.supervisorIds || [])];
     requireThat(ids.every(pid => isActiveSupervisor(s, initiative.id, pid)), 'Only active Supervisors of this initiative can be assigned.');
     ss.supervisorIds = ids; ss.history.push({at:now(), actorId:actor, change:`Supervisor duty: ${ids.map(pid => personOf(s, pid).name).join(', ') || 'none — Needs Supervisor'}`});
-    for (const pid of ids) notify(s, pid, `You are the responsible Supervisor for ${ss.title} (${ss.date} ${ss.time}).`, `/workspaces#/supervisor/attendance/${ss.id}`);
+    for (const pid of ids) notify(s, pid, `You are the responsible Supervisor for ${ss.title} (${ss.date} ${ss.time}).`, `/workspaces/supervisor/attendance/${ss.id}`);
     return;
   }
   if (['member.session.register','participant.session.register'].includes(action)) {
@@ -465,7 +465,7 @@ export function initiativeCommand(s, action, p, actor) {
     const excuse = {id:id('excuse'), attendanceId:record.id, sessionId:record.sessionId, initiativeId:record.initiativeId, personId:actor, reason, attachment, status:'Submitted', recommendation:null, decision:null, created:now(), history:[{at:now(), actorId:actor, change:'Submitted'}]};
     s.excuses.push(excuse);
     const initiative = initiativeOf(s, record.initiativeId), ss = find(s.sessions, record.sessionId);
-    noticeAll(s, [...new Set([...(ss.supervisorIds || []), ...activeGrantsFor(s, initiative.id, 'supervisor').map(g => g.personId)])], `${personOf(s, actor).name} explained an absence from ${ss.title}.`, `/workspaces#/supervisor/excuses?initiative=${initiative.id}`);
+    noticeAll(s, [...new Set([...(ss.supervisorIds || []), ...activeGrantsFor(s, initiative.id, 'supervisor').map(g => g.personId)])], `${personOf(s, actor).name} explained an absence from ${ss.title}.`, `/workspaces/supervisor/excuses?initiative=${initiative.id}`);
     return excuse.id;
   }
   if (action === 'initiative.excuse.recommend') {
@@ -478,7 +478,7 @@ export function initiativeCommand(s, action, p, actor) {
     excuse.status = p.decision === 'More information' ? 'Info Requested' : 'Recommended';
     excuse.history.push({at:now(), actorId:actor, change:`Supervisor recommendation: ${p.decision}`});
     if (p.decision === 'More information') notify(s, excuse.personId, `Your Supervisor asked for more information about your excuse: ${note}`, memberLink, 'excuse');
-    else noticeAll(s, representativesOf(s, initiative), `An excuse is ready for your final decision (${initiative.title}).`, `/workspaces#/organization/attendance?initiative=${initiative.id}`);
+    else noticeAll(s, representativesOf(s, initiative), `An excuse is ready for your final decision (${initiative.title}).`, `/workspaces/organization/attendance?initiative=${initiative.id}`);
     return;
   }
   if (action === 'member.excuse.respond') {
@@ -510,7 +510,7 @@ export function initiativeCommand(s, action, p, actor) {
     if (p.submit) textRequired(report.observations, 'Observations');
     const old = p.id ? find(s.coachReports, p.id) : null;
     if (old) { requireThat(old.authorId === actor && old.status === 'Draft', 'A submitted report is read-only.'); Object.assign(old, report, {created:old.created}); } else s.coachReports.push(report);
-    if (p.submit) noticeAll(s, activeGrantsFor(s, g.initiativeId, 'supervisor').map(x => x.personId), `${personOf(s, actor).name} submitted a Coach report for ${g.name}.`, `/workspaces#/supervisor/reports?initiative=${g.initiativeId}`);
+    if (p.submit) noticeAll(s, activeGrantsFor(s, g.initiativeId, 'supervisor').map(x => x.personId), `${personOf(s, actor).name} submitted a Coach report for ${g.name}.`, `/workspaces/supervisor/reports?initiative=${g.initiativeId}`);
     return report.id;
   }
   if (action === 'initiative.supervisor.summary') {
@@ -528,7 +528,7 @@ export function initiativeCommand(s, action, p, actor) {
     const summary = {id:id('sup-summary'), initiativeId:initiative.id, authorId:actor, period:{from:p.from, to:p.to}, metrics:initiativeMetrics(s, initiative, p.from, p.to), coachReportIds, summary:textRequired(p.summary, 'Summary'), issues:String(p.issues || '').trim(), recommendations:String(p.recommendations || '').trim(), attachment:p.attachment ? {id:p.attachment.id, name:String(p.attachment.name).slice(0, 120), type:String(p.attachment.type || ''), size:Number(p.attachment.size)} : null, status:'Submitted', submitted:now()};
     s.supervisorSummaries.push(summary);
     for (const r of s.coachReports.filter(x => coachReportIds.includes(x.id))) r.review = {...(r.review || {}), sentIn:summary.id, sentAt:now()};
-    noticeAll(s, representativesOf(s, initiative), `${personOf(s, actor).name} submitted a Supervisor summary for ${initiative.title}.`, `/workspaces#/organization/reports?initiative=${initiative.id}`);
+    noticeAll(s, representativesOf(s, initiative), `${personOf(s, actor).name} submitted a Supervisor summary for ${initiative.title}.`, `/workspaces/organization/reports?initiative=${initiative.id}`);
     return summary.id;
   }
 
@@ -553,7 +553,7 @@ export function initiativeCommand(s, action, p, actor) {
     const coaches = activeGrantsFor(s, initiative.id, 'coach').map(g => g.personId);
     const students = s.groups.filter(g => g.parentType === 'initiative' && g.initiativeId === initiative.id).flatMap(g => g.memberIds);
     const invited = p.audience === 'coach' ? [p.coachId] : p.audience === 'coaches' ? coaches : [...coaches, ...students];
-    noticeAll(s, invited, `${personOf(s, actor).name} scheduled “${meeting.title}” on ${meeting.date} at ${meeting.time}.${link ? ` Join: ${meetingDetail(meeting.meetingSetup, link)} · ${link}` : meeting.place ? ` Room: ${meeting.place}` : ''}`, `/workspaces#/mentor/dashboard`);
+    noticeAll(s, invited, `${personOf(s, actor).name} scheduled “${meeting.title}” on ${meeting.date} at ${meeting.time}.${link ? ` Join: ${meetingDetail(meeting.meetingSetup, link)} · ${link}` : meeting.place ? ` Room: ${meeting.place}` : ''}`, `/workspaces/mentor/dashboard`);
     return meeting.id;
   }
   if (action === 'initiative.supervisor.meeting.cancel') {

@@ -141,7 +141,7 @@ public sealed partial class InitiativeStaffController
             Response.Cookies.Delete("DeepSproutEnrollment", ResumeCookie(id));
             var destination = outdoor ? $"supervisor/experiences?activity={target}" :
                 $"{(invite.Role == "Coach" ? "mentor" : "supervisor")}/dashboard?initiative={target}";
-            return LocalRedirect("/workspaces?partner=live#/" + destination);
+            return LocalRedirect("/workspaces/" + destination);
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 or 1205 })
         {

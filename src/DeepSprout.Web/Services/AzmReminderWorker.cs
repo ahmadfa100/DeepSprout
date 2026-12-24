@@ -17,7 +17,7 @@ namespace DeepSprout.Web.Services;
 // and ops.Notification has a unique index on (recipient, event, template). So a retry, a second server or a
 // restart can never deliver the same reminder twice.
 internal sealed class AzmReminderWorker(IServiceScopeFactory scopes, AzmSettings settings, TimeProvider clock,
-    ILogger<AzmReminderWorker> logger) : BackgroundService
+    ILogger<AzmReminderWorker> logger, VerificationEmail email) : BackgroundService
 {
     internal const string Resource = "personal.IndividualProfile";
     internal const string ReminderTemplate = "Azm.Reminder";
@@ -71,7 +71,7 @@ internal sealed class AzmReminderWorker(IServiceScopeFactory scopes, AzmSettings
                 // Opportunity alerts are checked continuously: the person hears about a match soon after it is published.
                 if (automation.Kind == "new-opportunity")
                 {
-                    sent += await Opportunities(db, row.Id, row.PersonId, automation, now, ct);
+                    sent += await Opportunities(db, row.Id, row.PersonId, automation, now, ct, Emails(notify));
                     continue;
                 }
                 if (Occurrence(automation, localNow, zone) is not { } due || due < automation.CreatedAtUtc) continue;
@@ -83,12 +83,13 @@ internal sealed class AzmReminderWorker(IServiceScopeFactory scopes, AzmSettings
                     ? await WeeklySummary(db, row.PersonId, DateOnly.FromDateTime(localNow), ct)
                     : automation.Text;
                 if (await Add(db, row.PersonId, row.Id, eventId, template,
-                        new { title = automation.Kind == "weekly-summary" ? "Your weekly summary" : "Reminder from Azm", text, automationId = automation.Id }, now, ct))
+                        new { title = automation.Kind == "weekly-summary" ? "Your weekly summary" : "Reminder from Azm", text, automationId = automation.Id }, now, ct,
+                        Emails(notify)))
                     sent++;
             }
         }
 
-        sent += await ReviewNotices(db, now, ct);
+        sent += await ReviewNotices(db, now, ct, notify => Emails(notify));
         if (sent > 0) logger.LogInformation("Azm delivered {Count} notification(s)", sent);
         return sent;
     }
@@ -123,8 +124,11 @@ internal sealed class AzmReminderWorker(IServiceScopeFactory scopes, AzmSettings
         db.Set<Notification>().AnyAsync(row => row.RecipientPersonId == personId && row.EventPublicId == eventId &&
             row.TemplateCode == template, ct);
 
+    // Email goes out only when SMTP is set up and the person kept "Also email me" on (the default).
+    private bool Emails(AzmNotifySettings notify) => notify.Email && email.IsConfigured;
+
     private static async Task<bool> Add(DeepSproutV5DbContext db, long personId, long profileId, Guid eventId, string template,
-        object parameters, DateTime now, CancellationToken ct)
+        object parameters, DateTime now, CancellationToken ct, bool emailToo = false)
     {
         if (await Exists(db, personId, eventId, template, ct)) return false;
         var json = JsonSerializer.Serialize(parameters);
@@ -133,6 +137,8 @@ internal sealed class AzmReminderWorker(IServiceScopeFactory scopes, AzmSettings
             RecipientPersonId = personId, EventPublicId = eventId, TemplateCode = template, ResourceKind = Resource,
             ResourceId = profileId, Status = "Ready", CreatedAtUtc = now, ParamsJson = json.Length > 2000 ? json[..2000] : json
         });
+        // Saved together with the notification: a crash cannot leave one without the other.
+        if (emailToo) AzmEmail.Queue(db, personId, eventId, template, now);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -163,7 +169,7 @@ internal sealed class AzmReminderWorker(IServiceScopeFactory scopes, AzmSettings
     }
 
     private static async Task<int> Opportunities(DeepSproutV5DbContext db, long profileId, long personId,
-        AzmAutomation automation, DateTime now, CancellationToken ct)
+        AzmAutomation automation, DateTime now, CancellationToken ct, bool emailToo)
     {
         // Initiatives and Outdoor Activities that were published after the automation was created, are still
         // open in the future, belong to a verified Institution and mention a word of the topic.
@@ -198,7 +204,7 @@ internal sealed class AzmReminderWorker(IServiceScopeFactory scopes, AzmSettings
         {
             var eventId = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"azm-opportunity|{personId}|{automation.Id}|{match.Kind}|{match.Id}"))[..16]);
             if (await Add(db, personId, profileId, eventId, OpportunityTemplate,
-                    new { title = $"New {automation.Topic} opportunity", text = match.Title, link = match.Link }, now, ct))
+                    new { title = $"New {automation.Topic} opportunity", text = match.Title, link = match.Link }, now, ct, emailToo))
                 sent++;
         }
         return sent;
@@ -214,7 +220,8 @@ internal sealed class AzmReminderWorker(IServiceScopeFactory scopes, AzmSettings
         words.Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
 
     // "Your Weekly Review is open" once per review action, for people who did not turn proactive messages off.
-    private static async Task<int> ReviewNotices(DeepSproutV5DbContext db, DateTime now, CancellationToken ct)
+    private static async Task<int> ReviewNotices(DeepSproutV5DbContext db, DateTime now, CancellationToken ct,
+        Func<AzmNotifySettings, bool> emailToo)
     {
         // Plan actions are dated in the plan time zone.
         var today = RecoveryPlanRules.Today(now, RecoveryPlanRules.TimeZone);
@@ -234,7 +241,8 @@ internal sealed class AzmReminderWorker(IServiceScopeFactory scopes, AzmSettings
             var week = row.StartLocalDate is { } start ? Math.Clamp((today.DayNumber - start.DayNumber) / 7 + 1, 1, 4) : 1;
             var eventId = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"azm-review|{row.Id}"))[..16]);
             if (await Add(db, row.PersonId, row.ProfileId, eventId, ReviewTemplate,
-                    new { title = "Your Weekly Review is open", text = $"Week {week} is ready to look back on. It takes a few minutes.", link = "/member/weekly-review" }, now, ct))
+                    new { title = "Your Weekly Review is open", text = $"Week {week} is ready to look back on. It takes a few minutes.", link = "/member/weekly-review" }, now, ct,
+                    emailToo(notify)))
                 sent++;
         }
         return sent;

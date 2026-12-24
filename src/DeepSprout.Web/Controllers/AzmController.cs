@@ -18,7 +18,7 @@ namespace DeepSprout.Web.Controllers;
 [Route("api/azm")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AzmController(DeepSproutV5DbContext db, AzmSettings settings, AzmAgent agent, AzmTools tools, OllamaClient ollama,
-    AzmAudioClient audio, IAntiforgery antiforgery, TimeProvider clock, Entitlements entitlements) : ControllerBase
+    AzmAudioClient audio, IAntiforgery antiforgery, TimeProvider clock, Entitlements entitlements, VerificationEmail email) : ControllerBase
 {
     private static readonly string[] KnownPages =
         ["home", "recovery", "weekly-review", "training", "shield", "garden", "insights", "explore", "community", "profile",
@@ -38,11 +38,40 @@ public sealed class AzmController(DeepSproutV5DbContext db, AzmSettings settings
         var ready = model.Running && model.ChatModelInstalled;
         // A short public reference lets the browser keep each person's conversation separate in a shared tab.
         var personId = await PersonalRecords.PersonId(db, User, ct);
-        var person = await db.Set<Person>().Where(row => row.Id == personId).Select(row => row.PublicId).SingleOrDefaultAsync(ct);
+        var person = await db.Set<Person>().Where(row => row.Id == personId).Select(row => new { row.PublicId, row.DisplayName }).SingleOrDefaultAsync(ct);
         var chosen = individual && personId is long id && await Profile(id, ct) is { } profile ? AzmPreferences.Voice(profile) : null;
+        var emailReady = email.IsConfigured && personId is long owner &&
+            await db.Users.AnyAsync(user => user.PersonId == owner && user.EmailConfirmed && user.Email != null, ct);
         return new AzmStatus(true, true, individual, ready, ready ? settings.ChatModel : null, voice.Ready,
             chosen is not null && voice.Voices?.Contains(chosen) == true ? chosen : voice.Voice, token,
-            ready ? null : model.Error ?? $"The model {settings.ChatModel} is not installed in Ollama.", person.ToString("N")[..12], voice.Voices);
+            ready ? null : model.Error ?? $"The model {settings.ChatModel} is not installed in Ollama.",
+            person?.PublicId.ToString("N")[..12], voice.Voices, FirstName(person?.DisplayName), voice.Problem, emailReady);
+    }
+
+    // "Samer Khasawneh" -> "Samer". Only the first word is used, for a short welcome.
+    internal static string? FirstName(string? displayName) =>
+        displayName?.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() is { Length: > 0 and <= 40 } first
+            ? first : null;
+
+    // Sends one test email now, so the person can see that Azm's email notices reach them (SMTP).
+    [HttpPost("email/test")]
+    [EnableRateLimiting("azm")]
+    public async Task<IActionResult> TestEmail(CancellationToken ct)
+    {
+        if (await PersonalRecords.PersonId(db, User, ct) is not long personId) return Unauthorized();
+        if (!email.IsConfigured) return StatusCode(503, "Email is not set up on this server yet (SMTP settings are missing).");
+        var address = await db.Users.AsNoTracking().Where(user => user.PersonId == personId && user.EmailConfirmed)
+            .Select(user => user.Email).SingleOrDefaultAsync(ct);
+        if (string.IsNullOrWhiteSpace(address)) return BadRequest("Verify your email address first. Azm only emails a verified address.");
+        var name = FirstName(await db.Set<Person>().Where(row => row.Id == personId).Select(row => row.DisplayName).SingleOrDefaultAsync(ct));
+        var message = AzmEmail.Compose(name, "Email notices are working", "This is a test from Azm. Your reminders and alerts will arrive here too.",
+            email.WorkflowLink("/member/home"));
+        var outcome = await email.Deliver(address, message.Subject, message.Text, ct, html: message.Html);
+        return outcome == VerificationEmail.Outcome.Sent
+            ? Ok(new { sent = true, to = AzmEmail.Mask(address) })
+            : StatusCode(502, outcome == VerificationEmail.Outcome.Permanent
+                ? "The email server refused this address."
+                : "The email server did not accept the message. Check the SMTP settings and try again.");
     }
 
     [HttpPost("chat")]

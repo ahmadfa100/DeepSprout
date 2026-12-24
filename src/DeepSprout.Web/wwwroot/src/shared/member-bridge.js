@@ -79,7 +79,7 @@ const api = {
   workspaceLinks() {
     const s = read(), p = boundPerson(s);
     if (!p || s.session.personId !== p.id) return [];
-    return workspaces(s).filter(w => w !== 'participant').map(w => ({id:w, label:labels[w], href:`/workspaces#/${w}/${defaults[w]}`}));
+    return workspaces(s).filter(w => w !== 'participant').map(w => ({id:w, label:labels[w], href:`/workspaces/${w}/${defaults[w]}?demo=1`}));
   },
   notifications() {
     const s = read(), p = boundPerson(s);

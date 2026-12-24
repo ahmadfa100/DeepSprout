@@ -36,7 +36,7 @@
       notice.replaceChildren();
       const title = document.createElement('h1'); title.textContent = message;
       const link = document.createElement('a');
-      link.href = new URL('/workspaces#/student', document.querySelector('script[src*="personal-access.js"]').src).href;
+      link.href = new URL('/workspaces/student', document.querySelector('script[src*="personal-access.js"]').src).href;
       link.textContent = 'Return to your workspace to upgrade or continue your Coach work';
       notice.append(title, link);
       if (/Reload/.test(message)) { const reload=document.createElement('button');reload.textContent='Reload this page';reload.onclick=()=>location.reload();notice.append(reload); }

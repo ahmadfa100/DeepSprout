@@ -563,7 +563,7 @@ test('Platform Admin sees SQL-backed Sandbox metrics', async () => {
   assert.ok(data.payments.every(row => !('stripeInvoiceId' in row) && !('stripeCustomerId' in row)), 'no Stripe identifiers or payment details exposed');
   const context = await browserFor(admin.account);
   const page = await context.newPage();
-  await page.goto(origin + '/workspaces?community=live#/admin/billing');
+  await page.goto(origin + '/workspaces/admin/billing');
   await page.getByText('Gross Sandbox collected').waitFor({ timeout: 30_000 });
   await shot(page, 'admin-billing-desktop');
   await page.setViewportSize({ width: 390, height: 844 });

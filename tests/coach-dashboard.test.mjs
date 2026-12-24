@@ -181,19 +181,19 @@ async function signIn(email, viewport = { width: 1440, height: 900 }) {
 const menu = page => page.$$eval('.sidebar nav a', links => links.map(link => (link.getAttribute('aria-current') ? '*' : '') + link.textContent.trim()));
 const settle = page => page.waitForFunction(() => document.querySelector('#main :is(h1, [role=alert])') &&
   !document.querySelector('#main [role=status]')?.textContent?.startsWith('Loading')).then(() => page.waitForTimeout(500));
-const open = async (page, hash) => { await page.goto(origin + '/workspaces?partner=live' + hash); await settle(page); };
+const open = async (page, path) => { await page.goto(origin + '/workspaces/' + path); await settle(page); };
 const COACH_MENU = [['dashboard', 'Dashboard'], ['groups', 'My groups'], ['assignments', 'Assignments'], ['reviews', 'Reviews'], ['schedule', 'Schedule'],
   ['reports', 'Reports'], ['group-garden', 'Group Garden'], ['', 'Staff appointments'], ['', 'Notifications']];
 
 test('Coach sidebar is grouped and identical on every Coach page', async () => {
   const { page, errors, context } = await signIn(people.omar);
   for (const [key, label] of COACH_MENU.filter(([key]) => key)) {
-    await open(page, `#/mentor/${key}?initiative=${ids.fullstack}`);
+    await open(page, `mentor/${key}?initiative=${ids.fullstack}`);
     assert.deepEqual(await menu(page), COACH_MENU.map(([, item]) => (item === label ? '*' : '') + item), key + ' menu');
     assert.deepEqual(await page.$$eval('.sidebar nav .nav-group, .sidebar nav p, .sidebar nav h2', rows => rows.map(row => row.textContent.trim()).filter(Boolean)),
       ['Teaching', 'Insight', 'Account'], key + ' section labels');
     // Menu links keep the selected Initiative.
-    assert.ok(await page.$eval('.sidebar nav a[href*="mentor/reviews"]', link => link.getAttribute('href').includes(ids.fullstack)), key + ' keeps the Initiative');
+    assert.ok(await page.$eval('.sidebar nav a[href*="mentor/reviews"]', (link, id) => link.getAttribute('href').includes(id), ids.fullstack), key + ' keeps the Initiative');
   }
   assert.deepEqual(errors, []);
   await context.close();
@@ -202,11 +202,11 @@ test('Coach sidebar is grouped and identical on every Coach page', async () => {
 test('Coach dashboard, progress and groups pages: content, URL state, failure, phone width and screenshots', async () => {
   const { page, errors, context } = await signIn(people.omar);
   const shots = [
-    ['#/mentor/dashboard?initiative=' + ids.fullstack, '10-coach-overview', /Needs your attention[\s\S]*Upcoming deadlines[\s\S]*Schedule[\s\S]*Recent activity/],
-    ['#/mentor/dashboard?initiative=' + ids.fullstack + '&tab=progress', '11-coach-progress', /Assignment progress[\s\S]*Last submission/],
-    ['#/mentor/groups?initiative=' + ids.fullstack, '12-coach-groups', /My groups[\s\S]*Winter 2026 Cohort/]];
-  for (const [hash, name, content] of shots) {
-    await open(page, hash);
+    ['mentor/dashboard?initiative=' + ids.fullstack, '10-coach-overview', /Needs your attention[\s\S]*Upcoming deadlines[\s\S]*Schedule[\s\S]*Recent activity/],
+    ['mentor/dashboard?initiative=' + ids.fullstack + '&tab=progress', '11-coach-progress', /Assignment progress[\s\S]*Last submission/],
+    ['mentor/groups?initiative=' + ids.fullstack, '12-coach-groups', /My groups[\s\S]*Winter 2026 Cohort/]];
+  for (const [route, name, content] of shots) {
+    await open(page, route);
     assert.match(await page.textContent('#main'), content, name);
     await page.screenshot({ path: join(artifacts, name + '.png'), fullPage: true });
   }
@@ -217,7 +217,7 @@ test('Coach dashboard, progress and groups pages: content, URL state, failure, p
   await page.screenshot({ path: join(artifacts, '13-coach-group.png'), fullPage: true });
 
   // Tabs are links: the Student progress tab survives a reload and Back returns to the overview.
-  await open(page, '#/mentor/dashboard?initiative=' + ids.fullstack);
+  await open(page, 'mentor/dashboard?initiative=' + ids.fullstack);
   await page.click('.db-tabs a:has-text("Student progress")'); await settle(page);
   assert.match(page.url(), /tab=progress/);
   await page.reload(); await settle(page);
@@ -227,7 +227,7 @@ test('Coach dashboard, progress and groups pages: content, URL state, failure, p
 
   // A failed request stays inside the shell with the sidebar; Try again reloads it.
   await page.route('**/api/workspace-dashboard/**', route => route.fulfill({ status: 500, body: 'test failure' }));
-  await open(page, '#/mentor/dashboard?initiative=' + ids.fullstack);
+  await page.reload(); await settle(page);
   assert.match(await page.textContent('#main [role=alert]'), /could not be loaded/);
   assert.equal(await page.locator('.db-kpis').count(), 0, 'no numbers are shown on failure');
   assert.ok((await menu(page)).includes('*Dashboard'));
@@ -238,11 +238,12 @@ test('Coach dashboard, progress and groups pages: content, URL state, failure, p
   await context.close();
 
   const phone = await signIn(people.omar, { width: 390, height: 844 });
-  for (const hash of ['#/mentor/dashboard', '#/mentor/dashboard?tab=progress', '#/mentor/groups']) {
-    await open(phone.page, hash + (hash.includes('?') ? '&' : '?') + 'initiative=' + ids.fullstack);
+  for (const route of ['mentor/dashboard', 'mentor/dashboard?tab=progress', 'mentor/groups']) {
+    await open(phone.page, route + (route.includes('?') ? '&' : '?') + 'initiative=' + ids.fullstack);
     const overflow = await phone.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    assert.ok(overflow <= 1, `no horizontal scroll at 390px (${hash}): ${overflow}px`);
+    assert.ok(overflow <= 1, `no horizontal scroll at 390px (${route}): ${overflow}px`);
+    const name = route.includes('progress') ? 'progress' : route.includes('groups') ? 'groups' : 'overview';
+    await phone.page.screenshot({ path: join(artifacts, '14-coach-phone-' + name + '.png'), fullPage: true });
   }
-  await phone.page.screenshot({ path: join(artifacts, '14-coach-progress-phone.png'), fullPage: true });
   await phone.context.close();
 });

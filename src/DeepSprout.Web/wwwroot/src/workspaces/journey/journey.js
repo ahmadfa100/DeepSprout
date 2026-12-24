@@ -4,7 +4,7 @@
  * every event is a simulated explanation drawn from journey-data.js. Controls
  * bind their own listeners (no data-action), so the workspace app never
  * re-renders mid-animation. The current step lives in localUI and the URL
- * query (replaceState, no hashchange).
+ * query (replaceState, so the workspace does not re-render).
  */
 import { esc } from '../ui.js';
 import { labels as workspaceLabels, navigation } from '../navigation.js';
@@ -161,8 +161,8 @@ export function mount(ctx) {
     const step = list[index];
     state.stepId = step.id;
     if (!state.visited.includes(step.id)) state.visited.push(step.id);
-    const url = `#/admin/system-journey?mode=${state.mode}&step=${encodeURIComponent(step.id)}`;
-    if (location.hash !== url) history.replaceState(history.state, '', url);
+    const url = `/workspaces/admin/system-journey?mode=${state.mode}&step=${encodeURIComponent(step.id)}`;
+    if (location.pathname + location.search !== url) history.replaceState(history.state, '', url);
   }
 
   function go(nextIndex, { animate = true, announce = true } = {}) {
@@ -203,8 +203,8 @@ export function mount(ctx) {
     const [area, page] = path.split('/');
     const label = `${workspaceLabels[area] || area} workspace · ${(navigation[area] || []).find(item => item[0] === page)?.[2] || page}`;
     // Only Admin destinations are links: this viewer is authorized there and nowhere else.
-    if (area === 'admin') return `<li><a class="jn-where-label" href="#/${esc(path)}">${esc(label)}</a><code>#/${esc(path)}</code></li>`;
-    return `<li><span class="jn-where-label">${esc(label)}</span><code>#/${esc(path)}</code></li>`;
+    if (area === 'admin') return `<li><a class="jn-where-label" href="/workspaces/${esc(path)}">${esc(label)}</a><code>/workspaces/${esc(path)}</code></li>`;
+    return `<li><span class="jn-where-label">${esc(label)}</span><code>/workspaces/${esc(path)}</code></li>`;
   }
 
   function openDetails() {

@@ -61,7 +61,7 @@ public sealed partial class AzmTools
         return new(facts, new AzmCard("assignments", new
         {
             items = new[] { new { title = row.Title, due = facts.due, overdue = facts.overdue, required = row.IsRequired, status = row.Status } },
-            href = "/workspaces?partner=live#/student/tasks"
+            href = "/workspaces/student/tasks"
         }));
     }
 
@@ -135,7 +135,7 @@ public sealed partial class AzmTools
         var card = new
         {
             title, instructions = body, objectives = List("objectives"), deliverables = List("deliverables"), maxGrade, criteria,
-            href = "/workspaces?partner=live#/mentor/assignments"
+            href = "/workspaces/mentor/assignments"
         };
         return new(new
         {
@@ -168,7 +168,7 @@ public sealed partial class AzmTools
             sessionsMissingRecords = items,
             note = items.Length == 0 ? "Every past session that requires attendance has a record for each confirmed registration." :
                 "Counts only. Registration is not attendance; records are entered by the Supervisor in the Attendance Center."
-        }, new AzmCard("missing-records", new { items, href = "/workspaces?partner=live#/supervisor/attendance" }));
+        }, new AzmCard("missing-records", new { items, href = "/workspaces/supervisor/attendance" }));
     }
 
     // ---- Coach and Supervisor: factual report draft -> saved only as a Draft report on confirmation --------
@@ -225,7 +225,7 @@ public sealed partial class AzmTools
             role, initiativeId = initiative.Id, initiative = initiative.Title, from, to, groups,
             observations = Clip(JsonText(draft, "observations"), 1500) ?? "", issues = Clip(JsonText(draft, "issues"), 1000) ?? "",
             recommendations = Clip(JsonText(draft, "recommendations"), 1000) ?? "",
-            href = $"/workspaces?partner=live#/{(role == "Coach" ? "mentor" : "supervisor")}/reports"
+            href = $"/workspaces/{(role == "Coach" ? "mentor" : "supervisor")}/reports"
         }));
     }
 

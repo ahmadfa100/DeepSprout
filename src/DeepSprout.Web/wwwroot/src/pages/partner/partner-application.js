@@ -241,7 +241,7 @@ function openForm(detail) {
 function statusView(summary, institutions) {
   const [label, tone, message] = STATUS[summary.status] || [summary.status, 'is-pending', ''];
   const workspace = summary.status === 'Approved' && institutions[0]
-    ? `<a class="partner-primary" href="/workspaces?partner=live#/organization/dashboard?institution=${esc(institutions[0].id)}">Open Representative workspace</a>` : '';
+    ? `<a class="partner-primary" href="/workspaces/organization/dashboard?institution=${esc(institutions[0].id)}">Open Representative workspace</a>` : '';
   const action = summary.status === 'MoreInfo' ? '<button type="button" class="partner-primary" data-update>Update application</button>'
     : summary.status === 'Rejected' ? '<button type="button" class="partner-secondary" data-new>Start a new application</button>' : '';
   views.status.innerHTML = `<div class="partner-status">

@@ -29,7 +29,7 @@ export function banner(tone, title, text = '', actions = '') {
 }
 export function empty(title, text, action = '', {art = true} = {}) {
   const visual = typeof art === 'string' ? emptyIllustration(art, {lazy: false}) :
-    art ? '<img src="assets/onboarding/bimo-calm.png" alt="" width="88" height="110">' :
+    art ? '<img src="/assets/onboarding/bimo-calm.png" alt="" width="88" height="110">' :
     `<span class="ds-empty-mark" aria-hidden="true">${icon('leaf')}</span>`;
   return `<div class="ds-empty iw-reveal">${visual}<h2>${esc(title)}</h2><p>${esc(text)}</p>${action ? `<div class="actions">${action}</div>` : ''}</div>`;
 }

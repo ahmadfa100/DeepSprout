@@ -49,7 +49,8 @@ AzmContentController (Admin) ──► governance.ContentRelease Draft rows (pra
 | `Controllers/AzmController.cs` | `/api/azm/status, context, chat, transcribe, speak, voice, automations, settings, memory` |
 | `Controllers/AzmPushController.cs` | `/api/azm/push/key, devices, check, subscriptions, unsubscribe, test, open` |
 | `Controllers/AzmContentController.cs` | `/api/azm/practice-drafts` (create, read, edit, review, audio) — Platform Admin |
-| `wwwroot/src/shared/azm/` | The Living Trail UI |
+| `wwwroot/src/shared/azm/` | The Living Trail UI (`azm.js`, `azm.css`; `azm-stage.js` = call visuals, loaded on demand) |
+| `Services/AzmEmail.cs` | Azm notices by email: outbox queueing, composition, `AzmEmailWorker` (SMTP via `VerificationEmail`) |
 | `wwwroot/azm-push-sw.js` | Push service worker |
 | `tools/azm-audio/azm_audio.py` | Faster Whisper + Piper over loopback HTTP (installed-voice allow-list) |
 | `tools/azm-bench/` | Benchmarks and acceptance suites (see section 10) |
@@ -383,6 +384,67 @@ Foundations Spring 2026?" and "who are our coaches?" with "I can only see Rania'
 - Evidence: `acceptance-actions.mjs staff` adds the owner's two questions, a word limit and a Supervisor no-names check.
   Run on the disposable `DeepSprout_AzmCheck_20261222` (restored from the 22 December dashboard backup). Also fixed stale
   test URLs (`/login`, `/member/activities`).
+
+## 9b. Calls, welcome, "Azm wants to talk", email notices and the new look (22 December 2026)
+
+Owner request: the voice button was disabled, there was no way to call Azm, the interface needed a creative redesign with
+clear information, Azm should welcome the person and say when it wants to talk, and Azm notices should use SMTP.
+
+- **Why the microphone was disabled.** Port 8765 (the audio service) was held by an unrelated Node preview server
+  (`%TEMP%\deepsprout-community-preview.cjs`, started from another tool's session). `/health` answered 404, so
+  `audioReady` was false and the button went grey with no reason. Now `AzmAudioHealth.Problem` says why in plain words
+  (`not running`, `another program is using the voice port`, `different key`), `/api/azm/status` returns it as
+  `audioProblem`, the microphone and Call buttons stay pressable and explain the cause with **Check again**, and
+  `start-deepsprout.ps1` names the process holding 8765.
+- **Call mode** (`azm.js` "call", `azm-stage.js`). Full-screen, hands-free: Azm greets by name (and with the unread notice
+  it wanted to talk about), listens, ends the turn after ~1.1 s of silence (voice-activity detection on the live level with
+  a noise floor that follows the room), transcribes locally, answers through the same `/api/azm/chat` (same tools, guards
+  and allowance), speaks, and listens again. Speaking while Azm talks interrupts it; tapping Azm does too. Mute, Chat
+  (the call shrinks to a pill beside the conversation so action cards can be confirmed) and End. Every turn is written
+  into the conversation; nothing changes without a press. Voice-minute limits end the call with the reason.
+- **Living Azm on the call.** `azm-stage.js` (loaded only when a call starts) plays the **approved Rive rig**
+  (`assets/hero-v2/bimo.riv`) with its approved awake/deep-focus motion (`motion-clips.json`); the voice level only leans
+  it (sprout sway, head tilt, breathing), "thinking" uses the approved deep-focus pose, and a canvas "bloom" behind Azm
+  follows the voice. The still portrait stays if Rive cannot load. **Fix:** `.riv` was not a served static type, so
+  `bimo.riv` returned 404 everywhere (also on the hero pages); `Program.cs` now maps `.riv`.
+- **Panel redesign.** Header presence with a turning aura and an unread dot; canopy header (drifting dawn light, rising
+  seeds, Azm in its aura, a Call button); status chips **AI · Voice · Notices** that explain themselves; a welcome by name
+  with four quick actions per workspace; message entrance motion; settings in tabs (Reminders, Notifications, Voice,
+  Memory, Chat) with switches. Ivory/sage identity and original art kept; reduced motion and forced colours handled.
+- **Welcome and "Azm wants to talk".** Once a day per person a toast greets by name with the one thing that matters now
+  (an unread Azm notice, the Weekly Review or today's practice). A new Azm notice shows a toast (Talk now / Open / Later),
+  or a browser notification when the tab is in the background without push. Both run on member pages and workspaces.
+- **Email notices (SMTP).** No new table: `AzmReminderWorker` queues an `ops.OutboxMessage` (Channel `Email`,
+  EventType `Azm.Email`) in the same `SaveChanges` as each Azm `ops.Notification`, when SMTP is configured and the person
+  kept **Email me too** on (`PreferencesJson.azm.notify.email`, default on). `AzmEmailWorker` sends it through the existing
+  `VerificationEmail` sender (row locking like `WorkflowNotificationWorker`, retries 2 → 60 min, 6 attempts, give-up after
+  the notice's lifetime), links `Notification.EmailOutboxMessageId`, and links back through `/api/azm/push/open/{id}`
+  (re-authorized on open). Quiet hours and the daily limit apply because they gate the notice itself.
+  `POST /api/azm/email/test` sends a test now and returns a masked address.
+- **Verified** (disposable `DeepSprout_AzmCheck_20261222`, local SMTP sink, audio service on 8766, never the real
+  mailbox): status fields, test email, reminder → bell + email with link, email off — **16/16**. In Chrome: welcome toast,
+  panel, chips, tiles, call with real speech from the owner (two spoken turns answered aloud), Rive rig live after the
+  `.riv` fix, shrink to pill. Not re-run: the older acceptance suites; phone-width call layout was checked in CSS only.
+
+### 9c. Clarity pass and the drawn Azm (22 December 2026, later)
+
+Owner feedback: the information was hard to read; asked for a new Azm image, better animation and more care for style.
+Owner decisions: a **new vector Azm** (recorded in `DESIGN.md`), and keep the **floating card** layout.
+
+- **Drawn Azm** (`azm.js` "Azm, drawn"; `.azm-av` in `azm.css`): a head-and-shoulders SVG of the approved character used in
+  the header presence, panel, toasts, call stage and call pill. Moods via `data-mood`: idle (breathing, blinking, sprout
+  sway, eyes follow the pointer), listening (head tilt, bigger eyes, green ear lights), thinking (eyes search, a light scans
+  the visor), speaking (mouth and visor glow follow the real playback level `--azm-talk`), happy (smiling eyes, hop),
+  sad (droop, frown) and guiding (a sparkle by the sprout). Reduced motion freezes it. The call no longer loads the Rive rig;
+  `azm-stage.js` only draws the bloom. Original PNG/Rive art is unchanged.
+- **Reading structure**: steady panel height; ivory canvas with white cards; real headings instead of uppercase labels;
+  15 px answers; solid pine bubbles for the person's words; status pills with distinct tones; quick actions as one list;
+  settings tabs over grouped cards; status chips replaced by one amber line shown only when the AI or voice is off.
+- **Bugs fixed**: answers were scrolled one header-height too far (the first line was hidden) because `.azm-log` was not the
+  offset parent; suggestions were squashed by the flex layout; an expired request token after a server restart now refreshes
+  once instead of showing "Please sign in again".
+- Checked in Chrome (desktop and a 390 px frame): welcome, answers with cards, settings tabs, call, moods. Impeccable detector:
+  one advisory (spring easing), kept on purpose for Azm's own body only.
 
 ## 10. Benchmarks kept from the first implementation
 

@@ -7,12 +7,15 @@
     if(!access.denied())personId=access.subject();
   });
   const pending=new Map();
-  let account,info=null,snapshot=null,connected=false,installed=false,busy=false,pendingConnection=null,activeConnection=null,invalidated=false;
+  let account,info=null,snapshot=null,connected=false,installed=false,refreshPromise=null,pendingConnection=null,activeConnection=null,invalidated=false;
   // Each extension copy tags its replies, so two enabled copies answering one hello are noticed.
   let helloId=null,helloBridges=new Set(),duplicate=false;
-  const desktopChrome=/Chrome|Chromium|Edg\//.test(navigator.userAgent)&&!/Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
+  const desktopChrome=/\b(?:Chrome|HeadlessChrome|Chromium|Edg)\/(\d+)/.exec(navigator.userAgent);
+  const supportedBrowser=Number(desktopChrome?.[1])>=120&&!/Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
+  // Same local origins as the packaged extension's bridge and worker.
+  const supportedOrigin=['https://localhost:7443','http://127.0.0.1:8897','http://localhost:8897'].includes(location.origin);
   // 'Checking' until the first reply or timeout: a missing reply is never reported as a definite absence.
-  let state=desktopChrome?'Checking':'Unsupported Browser',error='',verificationStatus='';
+  let state=!supportedBrowser?'Unsupported Browser':!supportedOrigin?'Unsupported Origin':'Checking',error='',verificationStatus='';
   const emit=()=>window.dispatchEvent(new CustomEvent('deepsprout:shield',{detail:view()}));
   const view=()=>({state,error,installed,connected,duplicate,info,snapshot:connected?snapshot:null,personId,verificationStatus});
   window.addEventListener('message',e=>{
@@ -46,8 +49,12 @@
     state=snapshot.error?'Rule or Permission Failure':snapshot.protection?.status==='Active'?'Protection Active':snapshot.reminder?.enabled?'Reminder Active':snapshot.protection?.status==='Expired'?'Protection Expired':'Connected';
     emit();return view();
   }
-  async function refresh() {
-    if(busy)return view();busy=true;
+  function refresh() {
+    if(!supportedBrowser||!supportedOrigin)return Promise.resolve(view());
+    refreshPromise ||= checkConnection().finally(()=>{refreshPromise=null;});
+    return refreshPromise;
+  }
+  async function checkConnection() {
     try {
       await identityReady;
       if(!personId)return view();
@@ -58,7 +65,7 @@
       catch(e){
         // No reply on a fresh page means not detected; a refusal, or a lost reply after one worked, is an interruption.
         connected=false;snapshot=null;
-        if(state!=='Unsupported Browser')state=installed||!e.timeout?'Disconnected':'Not Detected';
+        state=installed||!e.timeout?'Disconnected':'Not Detected';
         error=state==='Not Detected'?'':e.message;emit();return view();
       }
       installed=true;info=r.info;
@@ -67,7 +74,6 @@
       if(!connection){connected=false;snapshot=null;state='Installed but Not Connected';error='';emit();return view();}
       return await accept(await request('status',{token:connection.token}),pendingConnection);
     }catch(e){if(state!=='Sync Pending'){connected=false;snapshot=null;state=/Not connected/i.test(e.message)?'Pairing Needed':'Disconnected';error=e.message;emit();}return view();}
-    finally{busy=false;}
   }
   async function pair(code,verificationConsent=false) {
     await identityReady;

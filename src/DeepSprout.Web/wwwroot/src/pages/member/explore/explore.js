@@ -1465,7 +1465,7 @@
           ${flash.has(a.id) ? `<p class="ex-flash" role="status">${icon('i-check')}${esc(flash.get(a.id))}</p>` : ''}
           <div class="ex-sheet-actions">
             <button type="button" class="ex-card-link" data-open="${esc(a.initiativeId)}">View Initiative</button>
-            ${a.status === 'Accepted' && a.operational ? `<a class="ex-card-link" href="/workspaces?partner=live#/student/dashboard?initiative=${esc(a.initiativeId)}">Open Student workspace</a>` : ''}
+            ${a.status === 'Accepted' && a.operational ? `<a class="ex-card-link" href="/workspaces/student/dashboard?initiative=${esc(a.initiativeId)}">Open Student workspace</a>` : ''}
             ${a.status === 'Offered' ? `<button type="button" class="ex-button ex-small" data-sql-offer="accept" data-application="${esc(a.id)}">Accept seat</button><button type="button" class="ex-button is-quiet ex-small" data-sql-offer="decline" data-application="${esc(a.id)}">Decline offer</button>` : ''}
             ${['Pending','Queued','Offered'].includes(a.status) ? `<a class="ex-button is-quiet ex-small" href="/account/initiative-terms/${esc(a.id)}">Review participation terms</a>` : ''}
             ${a.canWithdraw ? `<button type="button" class="ex-button is-danger ex-small" data-sql-withdraw="${esc(a.id)}">Withdraw application</button>` : ''}

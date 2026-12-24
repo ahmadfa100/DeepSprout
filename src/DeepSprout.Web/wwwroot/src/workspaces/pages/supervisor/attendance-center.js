@@ -169,7 +169,7 @@ function takeSection(ctx, ref, m, o) {
 }
 
 const qrSvg = text => { try { const q = window.qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({cellSize:8, margin:0, scalable:true}); } catch { return ''; } };
-const checkinUrl = (ref, code) => `${location.origin}${location.pathname}#/${selfCheckinPath(ref, code)}`;
+const checkinUrl = (ref, code) => location.origin + u.href(selfCheckinPath(ref, code));
 const prettyCode = code => code ? `${code.slice(0, 3)} ${code.slice(3)}` : '';
 
 function arrivals(ctx, ref, m, limit = 6) {
@@ -352,7 +352,7 @@ function renderScreen(ctx, ref, o) {
     : `<div class="ac-screen-wait">${u.icon(w.state === 'closed' || !m.live ? 'check' : 'clock')}</div><p class="ac-screen-scan">${!m.live || w.state === 'closed' ? 'Check-in has closed' : !ready ? 'Start the check-in screen' : 'Check-in opens soon'}</p><p class="ac-screen-code">${w.state === 'early' && m.live ? `Opens at <b>${esc(clock(w.opens, ref.tz))}</b> · in ${esc(inTime(w.opens - t))}` : !ready && m.live && w.state === 'open' ? u.button('Start check-in', 'ac-screen', {session:ss.id}, 'button primary') : `${here.length} of ${inPerson.length} checked in`}</p>`;
   const sim = demoEnabled && open ? (() => { const left2 = inPerson.filter(e => !e.record); return left2.length ? `<details class="ac-screen-demo"><summary>Development demo</summary><label><span>Simulate a student scanning</span><select name="ac-sim">${left2.map(e => `<option value="${esc(e.personId)}">${esc(nameOf(s, e.personId))}</option>`).join('')}</select></label>${u.button('Scan as this student', 'ac-sim-scan', {session:ss.id}, 'button quiet small')}<small>Or open the student link in another browser: ${esc(checkinUrl(ref, code))}</small></details>` : ''; })() : '';
   return `<div class="ac-screen" data-screen="${esc(ss.id)}" role="region" aria-label="Check-in screen">
-    <header class="ac-screen-top"><span class="ac-screen-brand"><img src="assets/brand/floral-mark.png" alt="">${esc(org?.name || 'DeepSprout')}</span><span class="ac-screen-tools">${u.button('Full screen', 'ac-fullscreen', {}, 'button quiet small')}<a class="button quiet small" href="${u.href(`${o.base}/${ss.id}`)}">${u.icon('close')}Close</a></span></header>
+    <header class="ac-screen-top"><span class="ac-screen-brand"><img src="/assets/brand/floral-mark.png" alt="">${esc(org?.name || 'DeepSprout')}</span><span class="ac-screen-tools">${u.button('Full screen', 'ac-fullscreen', {}, 'button quiet small')}<a class="button quiet small" href="${u.href(`${o.base}/${ss.id}`)}">${u.icon('close')}Close</a></span></header>
     <div class="ac-screen-body">
       <section class="ac-screen-left">${left}</section>
       <section class="ac-screen-right"><p class="eyebrow">${esc(ref.parent.title)}</p><h1>${esc(ss.title)}</h1><p class="ac-screen-when">${esc(whenOf(ss))} · ${esc(placeOf(ref))}</p>
@@ -558,6 +558,6 @@ export function mountCenter(ctx) {
   clearInterval(ticker); ticker = null; lastSlot = null; lastState = null;
   if (document.querySelector('[data-venue-qr]')) { tick(ctx); ticker = setInterval(() => tick(ctx), 250); }
   const focus = ctx.route.query.get('focus');
-  if (focus && !ctx.localUI.acFocused?.[location.hash]) { (ctx.localUI.acFocused ||= {})[location.hash] = true; requestAnimationFrame(() => document.getElementById(focus)?.scrollIntoView({block:'start'})); }
-  if (!keyBound) { keyBound = true; document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('[data-screen]') && !document.querySelector('dialog[open]') && !document.fullscreenElement) { const close = document.querySelector('.ac-screen-tools a'); if (close) location.hash = close.getAttribute('href'); } }); }
+  if (focus && !ctx.localUI.acFocused?.[location.pathname + location.search]) { (ctx.localUI.acFocused ||= {})[location.pathname + location.search] = true; requestAnimationFrame(() => document.getElementById(focus)?.scrollIntoView({block:'start'})); }
+  if (!keyBound) { keyBound = true; document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('[data-screen]') && !document.querySelector('dialog[open]') && !document.fullscreenElement) { const close = document.querySelector('.ac-screen-tools a'); if (close) close.click(); } }); }
 }

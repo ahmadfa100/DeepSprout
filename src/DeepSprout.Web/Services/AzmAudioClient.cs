@@ -5,7 +5,8 @@ using System.Text.Json;
 namespace DeepSprout.Web.Services;
 
 public sealed record AzmTranscript(string Text, double AudioSeconds, double ProcessingSeconds);
-public sealed record AzmAudioHealth(bool Ready, string? Whisper, string? Voice, string[]? Voices = null);
+// Problem: why voice is off, in words the person can act on (null when ready).
+public sealed record AzmAudioHealth(bool Ready, string? Whisper, string? Voice, string[]? Voices = null, string? Problem = null);
 
 // Talks to the small local Python audio service (tools/azm-audio/azm_audio.py): Faster Whisper for
 // speech-to-text and Piper for text-to-speech. Audio is passed through in memory and never saved.
@@ -21,12 +22,21 @@ public sealed class AzmAudioClient(HttpClient http, AzmSettings settings, ILogge
         {
             using var request = Request(HttpMethod.Get, "/health");
             using var response = await http.SendAsync(request, timeout.Token);
-            if (!response.IsSuccessStatusCode) return new AzmAudioHealth(false, null, null);
-            return await response.Content.ReadFromJsonAsync<AzmAudioHealth>(Web, timeout.Token) ?? new AzmAudioHealth(false, null, null);
+            // 403 = an Azm audio service with another key; any other answer = a different program holds the port.
+            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                return new AzmAudioHealth(false, null, null, Problem: "The voice service is running with a different key. Restart it with scripts\\start-deepsprout.ps1.");
+            if (!response.IsSuccessStatusCode)
+                return new AzmAudioHealth(false, null, null, Problem: $"Another program is using the voice port ({Port}), so the voice service cannot start. Close that program, then run scripts\\start-deepsprout.ps1.");
+            var health = await response.Content.ReadFromJsonAsync<AzmAudioHealth>(Web, timeout.Token);
+            return health ?? new AzmAudioHealth(false, null, null, Problem: "The voice service gave an answer Azm could not read.");
         }
-        catch (Exception error) when (error is HttpRequestException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
+        catch (JsonException)
         {
-            return new AzmAudioHealth(false, null, null);
+            return new AzmAudioHealth(false, null, null, Problem: $"Another program is using the voice port ({Port}), so the voice service cannot start. Close that program, then run scripts\\start-deepsprout.ps1.");
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return new AzmAudioHealth(false, null, null, Problem: "The voice service is not running on this computer. Start it with scripts\\start-deepsprout.ps1.");
         }
     }
 
@@ -78,6 +88,8 @@ public sealed class AzmAudioClient(HttpClient http, AzmSettings settings, ILogge
             return null;
         }
     }
+
+    private int Port => Uri.TryCreate(settings.AudioUrl, UriKind.Absolute, out var uri) ? uri.Port : 8765;
 
     private HttpRequestMessage Request(HttpMethod method, string path)
     {

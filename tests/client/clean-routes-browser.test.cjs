@@ -31,8 +31,7 @@ async function signIn(page, email, secret, path = '/login') {
 }
 
 async function workspaceReady(page, path) {
-  const hash = new URL(path, origin).hash;
-  const route = hash.split('?')[0].slice(2);
+  const route = new URL(path, origin).pathname.replace(/^\/workspaces\/?/, '');
   await page.locator('main[data-route]').first().waitFor();
   if (route) {
     await page.waitForFunction(expected => document.querySelector('main[data-route]')?.dataset.route === expected, route);
@@ -96,15 +95,15 @@ async function auditWorkspace(page, role, entry) {
   for (const url of new Set(menu)) {
     if (url !== new URL(entry, origin).href) await inspectPage(page, role, url, { workspace: true });
     for (const link of await page.locator('main a[href], main details a[href]').evaluateAll(
-      nodes => nodes.map(link => ({ path: link.pathname, hash: link.hash, search: link.search })))) {
-      if (link.path !== '/workspaces' || !link.hash.startsWith('#/')) continue;
-      const [path, query] = link.hash.split('?');
-      if (!path.startsWith(new URL(entry, origin).hash.split('/').slice(0, 2).join('/') + '/')) continue;
+      nodes => nodes.map(link => ({ path: link.pathname, search: link.search })))) {
+      if (!link.path.startsWith('/workspaces/')) continue;
+      const path = link.path.slice('/workspaces'.length);
+      if (!path.startsWith('/' + new URL(entry, origin).pathname.split('/')[2] + '/')) continue;
       const parts = path.split('/').filter(Boolean);
-      const params = new URLSearchParams(query);
+      const params = new URLSearchParams(link.search);
       if (parts.length < 3 && !params.has('tab')) continue;
       const shape = path.replace(/[a-f\d]{8}-[a-f\d-]{27}/gi, ':id') + (params.has('tab') ? '?tab=' + params.get('tab') : '');
-      if (!details.has(shape)) details.set(shape, link.path + link.search + link.hash);
+      if (!details.has(shape)) details.set(shape, link.path + link.search);
     }
   }
   for (const url of details.values()) await inspectPage(page, role, url, { workspace: true });
@@ -137,7 +136,7 @@ async function check(label, run) {
     await inspectPage(visitor.page, 'Guest', '/join?token=fresh-start', { workspace: true });
     await inspectPage(visitor.page, 'Guest', '/workspaces#/auth/register', { workspace: true });
     await check('Guest access to protected Individual pages and live admin is challenged', async () => {
-      for (const path of ['/member/activities?session=depth#training-types', '/garden', '/admin', '/workspaces?community=live#/admin/overview']) {
+      for (const path of ['/member/activities?session=depth#training-types', '/garden', '/admin', '/workspaces/admin/overview']) {
         await visitor.page.goto(origin + path);
         assert.equal(new URL(visitor.page.url()).pathname, '/login');
       }
@@ -176,13 +175,14 @@ async function check(label, run) {
     await signIn(green.page, 'samer.khasawneh@greenhorizons.test', password);
     const repDash = new URL(rep.page.url()).href;
     const greenDash = new URL(green.page.url()).href;
-    const repId = new URLSearchParams(new URL(repDash).hash.split('?')[1]).get('institution');
-    const greenId = new URLSearchParams(new URL(greenDash).hash.split('?')[1]).get('institution');
+    const repId = new URL(repDash).searchParams.get('institution');
+    const greenId = new URL(greenDash).searchParams.get('institution');
     assert.ok(repId && greenId && repId !== greenId);
 
     await check('Legacy Attendance bookmark keeps institution through sign-in, refresh, Back and Forward', async () => {
-      const target = '/workspaces?partner=live#/organization/attendance?institution=' + repId;
-      const old = target.replace('/workspaces?', '/workspaces.html?');
+      const target = '/workspaces/organization/attendance?institution=' + repId;
+      // A bookmark from before the clean addresses: the page after #, with the old live flag.
+      const old = '/workspaces.html?partner=live#/organization/attendance?institution=' + repId;
       const signedOut = await account(browser);
       try {
         await signIn(signedOut.page, 'rania.tamimi@nebras-academy.test', password, old);
@@ -201,7 +201,7 @@ async function check(label, run) {
     });
 
     await check('Attendance Initiative uses workspace styling, visible focus and keyboard selection', async () => {
-      const target = '/workspaces?partner=live#/organization/attendance?institution=' + repId;
+      const target = '/workspaces/organization/attendance?institution=' + repId;
       await rep.page.goto(origin + target);
       const picker = rep.page.getByRole('button', { name: 'Initiative', exact: true });
       const select = rep.page.locator('main select[name="live-attendance-initiative"]');
@@ -223,7 +223,7 @@ async function check(label, run) {
         return picker && picker.value !== value;
       }, original);
       assert.notEqual(await select.inputValue(), original);
-      assert.equal(new URLSearchParams(new URL(rep.page.url()).hash.split('?')[1]).get('institution'), repId);
+      assert.equal(new URL(rep.page.url()).searchParams.get('institution'), repId);
 
       await rep.page.setViewportSize({ width: 390, height: 844 });
       await select.evaluate(el => {
@@ -252,7 +252,7 @@ async function check(label, run) {
     await auditWorkspace(rep.page, 'Nebras Representative', repDash);
     await auditWorkspace(green.page, 'Green Horizons Representative', greenDash);
     await inspectPage(rep.page, 'Representative', '/partner/application');
-    await inspectPage(rep.page, 'Representative', '/workspaces?partner=live#/auth/application-status', { workspace: true });
+    await inspectPage(rep.page, 'Representative', '/workspaces/auth/application-status', { workspace: true });
     await rep.context.close();
     await green.context.close();
 
@@ -269,13 +269,13 @@ async function check(label, run) {
         const session = await account(browser);
         try {
           await signIn(session.page, email, role === 'Platform Admin' ? process.env.ROUTE_ADMIN_PASSWORD : password);
-          const mode = role === 'Platform Admin' ? 'community=live' : 'partner=live';
-          await auditWorkspace(session.page, role, '/workspaces?' + mode + '#/' + entry);
+
+          await auditWorkspace(session.page, role, '/workspaces/' + entry);
           await inspectPage(session.page, role, '/account/profile');
           if (role === 'Platform Admin') await inspectPage(session.page, role, '/admin');
           if (role === 'Limited Invited Student') {
             await session.page.goto(origin + '/member/activities');
-            await workspaceReady(session.page, '/workspaces?partner=live#/student/dashboard');
+            await workspaceReady(session.page, '/workspaces/student/dashboard');
           }
           if (role === 'Invited Student') {
             for (const { path } of manifest.filter(row => row.path.startsWith('member/') || row.path === 'garden')) {

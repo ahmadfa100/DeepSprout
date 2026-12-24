@@ -26,8 +26,11 @@ public sealed record AzmCard(string Type, object Data);
 
 public sealed record AzmChatResponse(string Reply, AzmCard[] Cards, string[] Tools, string State, double Seconds, string? Model);
 
+// Name: the person's first name, for Azm's welcome. AudioProblem: why voice is off, in plain words.
+// EmailReady: SMTP is configured and the person has a verified email address, so Azm notices can be emailed.
 public sealed record AzmStatus(bool Enabled, bool SignedIn, bool Individual, bool ModelReady, string? Model,
-    bool AudioReady, string? Voice, string? RequestToken, string? Message, string? Person = null, string[]? Voices = null);
+    bool AudioReady, string? Voice, string? RequestToken, string? Message, string? Person = null, string[]? Voices = null,
+    string? Name = null, string? AudioProblem = null, bool EmailReady = false);
 
 public sealed record AzmVoiceInput([MaxLength(60)] string? Voice);
 
@@ -54,8 +57,8 @@ public sealed record AzmMemoryItem(Guid Id, string Text, DateTime CreatedAtUtc);
 
 public sealed record AzmMemoryInput([Required, MaxLength(160)] string Text);
 
-// Notification preferences for Azm's proactive messages.
-public sealed record AzmNotifySettings(bool Proactive, string QuietFrom, string QuietTo, int DailyLimit);
+// Notification preferences for Azm's proactive messages. Email: also send each Azm notice by email (SMTP).
+public sealed record AzmNotifySettings(bool Proactive, string QuietFrom, string QuietTo, int DailyLimit, bool Email = true);
 
 public sealed record AzmInitiativeDraftRequest([Required, MaxLength(1500)] string Instructions);
 

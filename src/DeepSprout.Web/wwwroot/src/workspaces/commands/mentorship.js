@@ -26,7 +26,7 @@ function programWorkOpen(s,g){
   requireThat(!['Archived','Completed','Closed'].includes(g.status),'This group has ended. Your earlier work stays in your history.');
 }
 /** Where a person reads their tasks: the regular Individual Activities page, or the limited Student workspace. */
-const taskLink=(s,pid,assignmentId)=>s.people.find(p=>p.id===pid)?.individual?'/member/activities#assigned':`/workspaces#/student/tasks${assignmentId?`/${assignmentId}`:''}`;
+const taskLink=(s,pid,assignmentId)=>s.people.find(p=>p.id===pid)?.individual?'/member/activities#assigned':`/workspaces/student/tasks${assignmentId?`/${assignmentId}`:''}`;
 const recipients=(g,a)=>taskAudience(a,g);
 
 export function startTask(s,p,actor){const a=find(s.assignments,p.id),g=find(s.groups,a.groupId);requireThat(a.status==='Active'&&memberOK(s,g,actor)&&taskIsFor(a,actor),'This task is outside your membership.');programWorkOpen(s,g);requireThat(!taskBlockReason(s,a,g,actor),taskBlockReason(s,a,g,actor));s.taskDrafts[`${actor}:${a.id}`]={status:'In Progress',text:s.taskDrafts[`${actor}:${a.id}`]?.text||'',started:now()};}
@@ -45,7 +45,7 @@ export function submitTask(s,p,actor){
   else s.submissions.push({id:id('submission'),assignmentId:a.id,studentId:actor,text,file,files,status:'Submitted',submitted:now(),feedback:'',history:[],attempt:1,assignmentVersion:a.version||1,activityReference:structuredClone(a.definitionSnapshot||null),instructionsSnapshot:a.instructions});
   delete s.taskDrafts[`${actor}:${a.id}`];
   const reviewer=g.parentType==='initiative'?g.coachId:(g.ownerId||a.ownerId);
-  if(reviewer)notify(s,reviewer,`New submission for “${a.title}”.`,'/workspaces#/mentor/reviews','review');
+  if(reviewer)notify(s,reviewer,`New submission for “${a.title}”.`,'/workspaces/mentor/reviews','review');
 }
 
 /** Accept a valid invitation for an already verified person (shared by OTP join and signed-in accept). */
@@ -63,7 +63,7 @@ export function acceptInvitation(s,inv,pp){
   if(inv.email){inv.status='Accepted';inv.acceptedBy=pp.id;inv.acceptedAt=now();}
   (inv.history||=[]).push({at:now(),actorId:pp.id,change:pending?'Accepted · awaiting approval':'Accepted'});
   const coach=g.ownerId;
-  notify(s,coach,`${pp.name} ${pending?'asked to join':'joined'} “${g.name}”.`,`/workspaces#/mentor/groups/${g.id}?tab=members`,'membership');
+  notify(s,coach,`${pp.name} ${pending?'asked to join':'joined'} “${g.name}”.`,`/workspaces/mentor/groups/${g.id}?tab=members`,'membership');
   return g;
 }
 
@@ -154,7 +154,7 @@ export function mentorshipCommand(s,action,p,actor) {
     requireThat(Date.parse(expires)>nowMs(s),'Choose a future expiry date.');
     const invite={id:id('invite'),token:id('join'),groupId:g.id,programId:pr.id,email,expires,limit:1,uses:0,status:'Active',invitedBy:actor,created:now(),history:[{at:now(),actorId:actor,change:'Created · copyable demo link (no email is sent)'}]};
     s.invitations.push(invite);
-    if(existing)notify(s,existing.id,`${s.people.find(x=>x.id===actor)?.name||'A Coach'} invited you to “${g.name}” (${pr.title}).`,`/workspaces#/join/${invite.token}`,'invitation');
+    if(existing)notify(s,existing.id,`${s.people.find(x=>x.id===actor)?.name||'A Coach'} invited you to “${g.name}” (${pr.title}).`,`/workspaces/join/${invite.token}`,'invitation');
     return invite.token;
   }
   if(action==='mentor.invite.resend') {
@@ -228,7 +228,7 @@ export function mentorshipCommand(s,action,p,actor) {
       if(s.programCompletions.some(c=>c.programId===pr.id&&c.groupId===g.id&&c.personId===pid))continue;
       const st=completionStatus(s,pr,g,pid);if(st.eligible)done++;
       s.programCompletions.push({id:id('completion'),programId:pr.id,groupId:g.id,personId:pid,status:st.eligible?'Completed':'Not completed',approved:st.approved,required:st.required,needed:st.needed,rule:{...(pr.completion||DEFAULT_COMPLETION)},programVersion:pr.version,decidedBy:actor,at:now()});
-      notify(s,pid,`“${pr.title}” is complete. Your status: ${st.eligible?'Completed':'Not completed'} (${st.approved}/${st.required} required tasks approved).`,s.people.find(x=>x.id===pid)?.individual?'/member/insights#beyond':'/workspaces#/student/progress','program');
+      notify(s,pid,`“${pr.title}” is complete. Your status: ${st.eligible?'Completed':'Not completed'} (${st.approved}/${st.required} required tasks approved).`,s.people.find(x=>x.id===pid)?.individual?'/member/insights#beyond':'/workspaces/student/progress','program');
     }
     for(const g of groups){if(g.status!=='Archived')g.status='Completed';history(g,actor,'Program completed');for(const inv of s.invitations.filter(i=>i.groupId===g.id&&invitationStatus(s,i)==='Active')){inv.status='Revoked';history(inv,actor,'Revoked · Program completed');}}
     pr.status='Completed';pr.completedAt=now();history(pr,actor,'Completed',{summary:`${done} of ${total} student(s) met the completion rule`});
@@ -355,7 +355,7 @@ export function mentorshipCommand(s,action,p,actor) {
     requireThat(!s.programLinks.some(l=>l.programId===pr.id&&l.initiativeId===i.id&&['Proposed','Active'].includes(l.status)),'This Program already has a proposed or active link to that Initiative.');
     const link={id:id('plink'),programId:pr.id,initiativeId:i.id,institutionId:i.ownerId,coachId:actor,status:'Proposed',shares:'Aggregate counts only: students, tasks, submissions, approvals and completion. No names, submitted text, feedback or private data.',note:String(p.note||'').trim(),created:now(),history:[{at:now(),actorId:actor,change:'Proposed by Coach'}]};
     s.programLinks.push(link);
-    for(const pid of s.organizations.find(o=>o.id===i.ownerId)?.memberIds||[])notify(s,pid,`A Coach proposed linking the Program “${pr.title}” to ${i.title}.`,'/workspaces#/organization/partners','partnership');
+    for(const pid of s.organizations.find(o=>o.id===i.ownerId)?.memberIds||[])notify(s,pid,`A Coach proposed linking the Program “${pr.title}” to ${i.title}.`,'/workspaces/organization/partners','partnership');
     return link.id;
   }
   if(action==='mentor.program.link.end') {
@@ -365,10 +365,10 @@ export function mentorshipCommand(s,action,p,actor) {
   if(action==='organization.program.link.decide') {
     const l=find(s.programLinks,p.id),org=s.organizations.find(o=>o.memberIds.includes(actor));
     requireThat(org&&l.institutionId===org.id,'This link belongs to another Institution.');
-    if(p.decision==='End'){requireThat(['Proposed','Active'].includes(l.status),'This link has already ended.');l.status='Ended';history(l,actor,'Ended by Institution',{reason:p.reason||''});notify(s,l.coachId,'An Institution ended the link to your Program. Your Program, groups and records are unchanged.','/workspaces#/mentor/programs','partnership');return;}
+    if(p.decision==='End'){requireThat(['Proposed','Active'].includes(l.status),'This link has already ended.');l.status='Ended';history(l,actor,'Ended by Institution',{reason:p.reason||''});notify(s,l.coachId,'An Institution ended the link to your Program. Your Program, groups and records are unchanged.','/workspaces/mentor/programs','partnership');return;}
     requireThat(l.status==='Proposed','This link has already been decided.');requireThat(['Active','Declined'].includes(p.decision),'Choose Accept or Decline.');
     l.status=p.decision;history(l,actor,p.decision==='Active'?'Accepted by Institution':'Declined by Institution',{reason:p.reason||''});
-    notify(s,l.coachId,`Your Program link was ${p.decision==='Active'?'accepted':'declined'}. Ownership and records stay with you.`,`/workspaces#/mentor/programs/${l.programId}?tab=link`,'partnership');
+    notify(s,l.coachId,`Your Program link was ${p.decision==='Active'?'accepted':'declined'}. Ownership and records stay with you.`,`/workspaces/mentor/programs/${l.programId}?tab=link`,'partnership');
     return;
   }
 

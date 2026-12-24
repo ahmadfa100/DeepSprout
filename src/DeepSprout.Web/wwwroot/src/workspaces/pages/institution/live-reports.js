@@ -489,13 +489,13 @@ async function openDetails(ctx,{rpDetail:kind,id,title},filter,trigger) {
   u.modal(modalTitle,'<div class="rp-modal"><p role="status">Loading details…</p></div>',null,'Close',{readonly:true,wide:true});
   const body = dialog.querySelector('.rp-modal');
   const navigation = new AbortController();
-  window.addEventListener('hashchange',()=>dialog.close(),{signal:navigation.signal});
+  for (const type of ['popstate','workspace-navigate']) window.addEventListener(type,()=>dialog.close(),{signal:navigation.signal});
   dialog.addEventListener('close',()=>{
     navigation.abort();
     trigger.focus({preventScroll:true});
   },{once:true});
   body.addEventListener('click',event=>{
-    if (event.target.closest('a[href^="#/"]')) dialog.close();
+    if (event.target.closest('a[href^="/workspaces/"]')) dialog.close();
   });
   const query = criteria(ctx.route.query);
   const current = ctx.institutionData.reporting;
