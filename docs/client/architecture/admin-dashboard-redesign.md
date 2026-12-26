@@ -1,6 +1,6 @@
 > Superseded by [the Admin/member IA audit](admin-member-ia-audit.md) for the current layout, typography, subscription screen and integration findings. The report below records the earlier implementation.
 
-> **Historical implementation report.** This file records behavior and verification at its original milestone. The [authoritative DeepSprout v4.0 specification](../../../DeepSprout.md) governs the approved target; see [§29](../../../DeepSprout.md#29-current-implementation-versus-agreed-target-15-october-2026) for the current-versus-target boundary.
+> **Historical implementation report.** This file records behavior and verification at its original milestone. The [authoritative DeepSprout v4.0 specification](../../DeepSprout.md) governs the approved target; see [§29](../../DeepSprout.md#29-current-implementation-versus-agreed-target-15-october-2026) for the current-versus-target boundary.
 
 # Admin dashboard redesign
 

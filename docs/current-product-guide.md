@@ -1,6 +1,6 @@
 # DeepSprout today: product, pages and connected cycles
 
-**Scope:** current MVC checkout and working-tree changes. For approved requirements use the [P0 decision map](architecture/p0-target-v4.1.md), [58-table database](architecture/database/README.md) and [master specification](../DeepSprout.md). The [persistence contract](architecture/database/persistence-contract.md) identifies the authoritative source for each workflow. Dated records describe their original milestones.
+**Scope:** current MVC checkout and working-tree changes. For approved requirements use the [P0 decision map](architecture/p0-target-v4.1.md), [58-table database](architecture/database/README.md) and [master specification](DeepSprout.md). The [persistence contract](architecture/database/persistence-contract.md) identifies the authoritative source for each workflow. Dated records describe their original milestones.
 
 ## What DeepSprout is
 
@@ -151,5 +151,5 @@ The [backend implementation plan](implementation/backend-start-plan.md) orders t
 
 - [README](../README.md): short project overview, local run and deployment.
 - [Database index](architecture/database/README.md): the approved 58-table design, persistence contract and EF Core adoption.
-- [Product specification](../DeepSprout.md): intended rules and open decisions, with its dated §29 implementation snapshot.
+- [Product specification](DeepSprout.md): intended rules and open decisions, with its dated §29 implementation snapshot.
 - [Documentation map](README.md): which document is authoritative for each question.

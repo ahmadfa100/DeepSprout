@@ -24,19 +24,19 @@ public sealed class AzmAudioClient(HttpClient http, AzmSettings settings, ILogge
             using var response = await http.SendAsync(request, timeout.Token);
             // 403 = an Azm audio service with another key; any other answer = a different program holds the port.
             if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
-                return new AzmAudioHealth(false, null, null, Problem: "The voice service is running with a different key. Restart it with scripts\\start-deepsprout.ps1.");
+                return new AzmAudioHealth(false, null, null, Problem: "The voice service is running with a different key. Restart it with tools\\start-deepsprout.ps1.");
             if (!response.IsSuccessStatusCode)
-                return new AzmAudioHealth(false, null, null, Problem: $"Another program is using the voice port ({Port}), so the voice service cannot start. Close that program, then run scripts\\start-deepsprout.ps1.");
+                return new AzmAudioHealth(false, null, null, Problem: $"Another program is using the voice port ({Port}), so the voice service cannot start. Close that program, then run tools\\start-deepsprout.ps1.");
             var health = await response.Content.ReadFromJsonAsync<AzmAudioHealth>(Web, timeout.Token);
             return health ?? new AzmAudioHealth(false, null, null, Problem: "The voice service gave an answer Azm could not read.");
         }
         catch (JsonException)
         {
-            return new AzmAudioHealth(false, null, null, Problem: $"Another program is using the voice port ({Port}), so the voice service cannot start. Close that program, then run scripts\\start-deepsprout.ps1.");
+            return new AzmAudioHealth(false, null, null, Problem: $"Another program is using the voice port ({Port}), so the voice service cannot start. Close that program, then run tools\\start-deepsprout.ps1.");
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
         {
-            return new AzmAudioHealth(false, null, null, Problem: "The voice service is not running on this computer. Start it with scripts\\start-deepsprout.ps1.");
+            return new AzmAudioHealth(false, null, null, Problem: "The voice service is not running on this computer. Start it with tools\\start-deepsprout.ps1.");
         }
     }
 

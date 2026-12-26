@@ -1,6 +1,6 @@
 # Admin / member information architecture and integration audit
 
-> **Historical implementation report.** This file records behavior and verification at its original milestone. The [authoritative DeepSprout v4.0 specification](../../../DeepSprout.md) governs the approved target; see [§29](../../../DeepSprout.md#29-current-implementation-versus-agreed-target-15-october-2026) for the current-versus-target boundary.
+> **Historical implementation report.** This file records behavior and verification at its original milestone. The [authoritative DeepSprout v4.0 specification](../../DeepSprout.md) governs the approved target; see [§29](../../DeepSprout.md#29-current-implementation-versus-agreed-target-15-october-2026) for the current-versus-target boundary.
 
 Updated 15 October 2026. This is a static frontend; `Server/` has no backend. Existing working-tree member changes were retained.
 

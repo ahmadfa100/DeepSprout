@@ -1,6 +1,6 @@
 # Client documentation
 
-The [authoritative DeepSprout specification](../../DeepSprout.md) defines the approved target and decision register. These files retain their original dates and test results. The [current product guide](../current-product-guide.md) compares current routes and behavior against the target. [Master §29](../../DeepSprout.md#29-current-implementation-versus-agreed-target-15-october-2026) is the October snapshot.
+The [authoritative DeepSprout specification](../DeepSprout.md) defines the approved target and decision register. These files retain their original dates and test results. The [current product guide](../current-product-guide.md) compares current routes and behavior against the target. [Master §29](../DeepSprout.md#29-current-implementation-versus-agreed-target-15-october-2026) is the October snapshot.
 
 ## Architecture and current-state reports
 
@@ -27,4 +27,4 @@ The [authoritative DeepSprout specification](../../DeepSprout.md) defines the ap
 - [Validation evidence](validation/README.md)
 - [Original design references](../references/README.md)
 
-Historical reports retain their original measurements and path strings. The next technical slice is defined in [master §30](../../DeepSprout.md#30-implementation-dependency-roadmap-and-handoff).
+Historical reports retain their original measurements and path strings. The next technical slice is defined in [master §30](../DeepSprout.md#30-implementation-dependency-roadmap-and-handoff).

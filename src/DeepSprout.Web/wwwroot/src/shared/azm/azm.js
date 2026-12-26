@@ -436,7 +436,7 @@
     } });
     const node = kind === 'ai'
       ? card('info', 'spark', 'The AI', el('p', { class: 'azm-headline', text: status?.modelReady ? `Ready · ${status.model}` : 'Offline' }),
-        el('p', { text: status?.modelReady ? 'Azm’s language model runs on this computer through Ollama. Nothing you type leaves it.' : `${status?.message || 'Ollama is not running.'} Start everything with scripts\\start-deepsprout.ps1. Your next step and the buttons below still work.` }), actions(again))
+        el('p', { text: status?.modelReady ? 'Azm’s language model runs on this computer through Ollama. Nothing you type leaves it.' : `${status?.message || 'Ollama is not running.'} Start everything with tools\\start-deepsprout.ps1. Your next step and the buttons below still work.` }), actions(again))
       : kind === 'voice'
         ? card('info', 'mic', 'Voice and calls', el('p', { class: 'azm-headline', text: voiceProblem() ? 'Voice is off' : `Ready · ${(status.voices || []).length || 1} voice${(status.voices || []).length === 1 ? '' : 's'} installed` }),
           el('p', { text: voiceProblem() || 'Press the microphone to say one thing, or Call to talk hands-free. Speech is turned into text on this computer and never stored.' }),

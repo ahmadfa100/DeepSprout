@@ -1,6 +1,6 @@
 # Backend implementation plan
 
-**Status:** current delivery order for the working checkout. Approved scope comes from the [P0 decisions](../architecture/p0-target-v4.1.md), the [58-table design](../architecture/database/README.md), and [DeepSprout.md](../../DeepSprout.md). The [current product guide](../current-product-guide.md) records what was exercised and where verification stops.
+**Status:** current delivery order for the working checkout. Approved scope comes from the [P0 decisions](../architecture/p0-target-v4.1.md), the [58-table design](../architecture/database/README.md), and [DeepSprout.md](../DeepSprout.md). The [current product guide](../current-product-guide.md) records what was exercised and where verification stops.
 
 ## Reuse the established backend
 

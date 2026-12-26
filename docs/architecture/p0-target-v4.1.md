@@ -1,6 +1,6 @@
 # P0 target architecture and scope — 4 November 2026
 
-**Status:** Owner-approved target direction. This document records requirements, not completed application or database work. It reconciles the 4 November consolidated owner notes with older v4.0 clauses in the [master specification](../../DeepSprout.md) and proposed database atlases. Existing routes, migrations, and demo data require inspection before changes.
+**Status:** Owner-approved target direction. This document records requirements, not completed application or database work. It reconciles the 4 November consolidated owner notes with older v4.0 clauses in the [master specification](../DeepSprout.md) and proposed database atlases. Existing routes, migrations, and demo data require inspection before changes.
 
 ## Authority and boundaries
 

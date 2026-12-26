@@ -5,7 +5,7 @@
 .DESCRIPTION
   One command for the owner's Windows machine (Windows PowerShell 5.1 or PowerShell 7):
 
-      powershell -ExecutionPolicy Bypass -File scripts\start-deepsprout.ps1
+      powershell -ExecutionPolicy Bypass -File tools\start-deepsprout.ps1
 
   It checks each requirement and explains clearly what is wrong instead of failing later:
     1. dotnet, python and SQL Server are available, and the HTTPS port is free (a busy port was the cause of

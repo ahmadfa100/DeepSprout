@@ -6,7 +6,7 @@ Start here. Each question has exactly one current answer; anything not listed as
 
 1. Latest explicit product-owner decisions: the [4 November v4.1 decision record](architecture/p0-target-v4.1.md) and its 8 November (approved 58-table database) and 1 December (Lab retirement and six-question onboarding) addenda.
 2. The approved database: [58-table design](architecture/database/README.md).
-3. The product specification: [DeepSprout.md](../DeepSprout.md) v4.1, including Onboarding 2.0 (§4).
+3. The product specification: [DeepSprout.md](DeepSprout.md) v4.1, including Onboarding 2.0 (§4).
 4. Implemented workflows that agree with 1–3: [current product guide](current-product-guide.md).
 5. Everything else (dated reports, design handoffs, validation screenshots) is evidence of what happened at the time, never a requirement.
 
@@ -14,7 +14,7 @@ Start here. Each question has exactly one current answer; anything not listed as
 
 | Question | Document |
 |---|---|
-| What should DeepSprout do? | [DeepSprout.md](../DeepSprout.md) (v4.1); decisions in [p0-target-v4.1.md](architecture/p0-target-v4.1.md) |
+| What should DeepSprout do? | [DeepSprout.md](DeepSprout.md) (v4.1); decisions in [p0-target-v4.1.md](architecture/p0-target-v4.1.md) |
 | What does the running product do, page by page? | [Current product guide](current-product-guide.md) |
 | What is the database? | [Database index](architecture/database/README.md): 58 application tables, v5-lean-2 |
 | Where does each feature store its data today, and where will it go? | [Persistence contract](architecture/database/persistence-contract.md) |
@@ -25,7 +25,7 @@ Start here. Each question has exactly one current answer; anything not listed as
 | What schema would cross-device quiz rooms need? | [Community quiz backend proposal](architecture/community-quiz-backend-proposal.md) (pending owner review) |
 | How does EF Core build or adopt the database? | [EF Core adoption](architecture/database/efcore-v5-adoption.md) |
 | What are the old 129-table database and EF code? | [Historical M1 database](architecture/database/historical-m1-validation-database.md) |
-| How should pages look? | [DESIGN.md](../DESIGN.md) → [DeepSprout-DESIGN.md](../DeepSprout-DESIGN.md); [client design notes](client/README.md) |
+| How should pages look? | [DESIGN.md](../DESIGN.md) → [DeepSprout-DESIGN.md](DeepSprout-DESIGN.md); [client design notes](client/README.md) |
 | How do I run and test it? | [README](../README.md#run-locally) |
 | What must coding agents never do? | [AGENTS.md](../AGENTS.md) |
 
