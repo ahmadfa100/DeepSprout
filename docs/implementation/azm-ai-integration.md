@@ -54,14 +54,14 @@ AzmContentController (Admin) ──► governance.ContentRelease Draft rows (pra
 | `wwwroot/azm-push-sw.js` | Push service worker |
 | `tools/azm-audio/azm_audio.py` | Faster Whisper + Piper over loopback HTTP (installed-voice allow-list) |
 | `tools/azm-bench/` | Benchmarks and acceptance suites (see section 10) |
-| `scripts/start-deepsprout.ps1` | One-command local startup (section 2) |
+| `tools/start-deepsprout.ps1` | One-command local startup (section 2) |
 
 No CQRS, repositories, event buses, vector database or second notification platform were added.
 
 ## 2. Starting everything (one command)
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\start-deepsprout.ps1
+powershell -ExecutionPolicy Bypass -File tools\start-deepsprout.ps1
 ```
 
 Options: `-Port 7443` (default, the launch-profile port), `-Database <name>` (use another database), `-NoAi`,

@@ -1,6 +1,6 @@
 # Role and resource permissions
 
-**Target:** [DeepSprout v4.1](../../DeepSprout.md) and the [4 November P0 map](p0-target-v4.1.md). The matrix states partner permission requirements. Independent Coach Program writes remain in the legacy demo. Provider entry routes show retirement. Database mapping: [persistence contract](database/persistence-contract.md).
+**Target:** [DeepSprout v4.1](../DeepSprout.md) and the [4 November P0 map](p0-target-v4.1.md). The matrix states partner permission requirements. Independent Coach Program writes remain in the legacy demo. Provider entry routes show retirement. Database mapping: [persistence contract](database/persistence-contract.md).
 
 `Own` means an authorized resource grant, never every record of that type. One human account can hold several scoped appointments. A platform account suspension denies protected access through existing sessions; revoking one appointment ends only that appointment's future access. A pending invitation grants nothing.
 

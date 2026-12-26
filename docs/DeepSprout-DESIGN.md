@@ -93,7 +93,7 @@ components:
 
 **Art direction:** calm, premium, friendly, credible, botanical and highly readable. Use warm ivory/cream, pastel sage, dark forest headings, generous whitespace, restrained original illustrations, and a clear hierarchy. Avoid gamified visual noise, repetitive generic cards, and unverifiable progress displays. English UI copy is the current product direction; support future Arabic RTL.
 
-**Important status:** The visual direction is derived from the [v4.1 target](DeepSprout.md) and [P0 scope map](docs/architecture/p0-target-v4.1.md). Exact hex values, sizes, Inter font choice, and radii are **starter proposals**, not approved brand tokens. Inspect current MVC Razor views, runtime CSS, assets and rendered pages before changing styles. See the [current product guide](docs/current-product-guide.md) for the verification scope. Preserve the ivory/sage identity and original Azm art. The one-main-plant Garden remains a separately scoped design change.
+**Important status:** The visual direction is derived from the [v4.1 target](DeepSprout.md) and [P0 scope map](architecture/p0-target-v4.1.md). Exact hex values, sizes, Inter font choice, and radii are **starter proposals**, not approved brand tokens. Inspect current MVC Razor views, runtime CSS, assets and rendered pages before changing styles. See the [current product guide](current-product-guide.md) for the verification scope. Preserve the ivory/sage identity and original Azm art. The one-main-plant Garden remains a separately scoped design change.
 
 ## Colors
 

@@ -17,7 +17,7 @@ public sealed class AzmSettings
     public bool RemindersEnabled { get; set; } = true;
     public int ReminderIntervalSeconds { get; set; } = 30;
     // Web Push (VAPID). Keep both keys in User Secrets or environment variables, never in appsettings.json.
-    // scripts/start-deepsprout.ps1 creates a key pair once if none exists.
+    // tools/start-deepsprout.ps1 creates a key pair once if none exists.
     public string? PushPublicKey { get; set; }
     public string? PushPrivateKey { get; set; }
     public string PushSubject { get; set; } = "mailto:owner@localhost";

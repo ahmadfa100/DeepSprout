@@ -1,6 +1,6 @@
 # DeepSprout design guidance
 
-Read [DeepSprout-DESIGN.md](DeepSprout-DESIGN.md) for visual direction and the [v4.1 P0 target](docs/architecture/p0-target-v4.1.md) for current role, registration and organizer scope. Exact colors, type sizes, spacing, radii, and Inter font are **provisional**, not approved brand tokens. Preserve the established ivory/sage identity while reconciling proposals with rendered UI before adopting them.
+Read [DeepSprout-DESIGN.md](docs/DeepSprout-DESIGN.md) for visual direction and the [v4.1 P0 target](docs/architecture/p0-target-v4.1.md) for current role, registration and organizer scope. Exact colors, type sizes, spacing, radii, and Inter font are **provisional**, not approved brand tokens. Preserve the established ivory/sage identity while reconciling proposals with rendered UI before adopting them.
 
 ## Current implementation evidence
 

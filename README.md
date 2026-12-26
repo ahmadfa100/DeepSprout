@@ -219,7 +219,7 @@ dotnet ef database update --project src/DeepSprout.Infrastructure --startup-proj
 dotnet run --project src/DeepSprout.Web -- --seed-showcase
 
 # 4. Run (checks SQL Server, Ollama and the audio service, then starts the app)
-powershell -ExecutionPolicy Bypass -File scripts/start-deepsprout.ps1
+powershell -ExecutionPolicy Bypass -File tools/start-deepsprout.ps1
 ```
 
 Open **https://localhost:7443/**. Partner workspaces live at `/workspaces/{area}/{page}`, and `?demo=1` opens a fictional local demo. Alternatively, open `DeepSprout.sln` in Visual Studio, set `DeepSprout.Web` as the startup project and press F5.
@@ -259,11 +259,12 @@ Known limitations are listed honestly in Chapter 5 of the [graduation documentat
 ├── tests/                          # Node + Playwright suites, C# verification projects
 ├── extensions/digital-shield/      # optional Chrome extension
 ├── docs/
+│   ├── DeepSprout.md               # product specification
 │   ├── graduation/                 # documentation (PDF/DOCX), UML diagrams, screenshots
 │   ├── architecture/database/      # v5-lean design, data dictionary, ERDs
 │   └── implementation/             # verification records and decisions
-├── tools/                          # Azm benchmarks, showcase verifiers, diagram helpers
-└── DeepSprout.md · DESIGN.md · AGENTS.md
+├── tools/                          # start-deepsprout.ps1, Azm benchmarks, showcase verifiers, diagram helpers
+└── DESIGN.md · AGENTS.md
 ```
 
 ## 🛣️ Status and roadmap
@@ -290,11 +291,11 @@ DeepSprout is a graduation project of the **[Orange Coding Academy](https://oran
 | Project documentation, 47 pages with UML, test cases and screenshots | [PDF](docs/graduation/DeepSprout_Graduation_Documentation.pdf) · [DOCX](docs/graduation/DeepSprout_Graduation_Documentation.docx) |
 | Diagrams (PNG + SVG sources) | [`docs/graduation/diagrams`](docs/graduation/diagrams) |
 | Application screenshots | [`docs/graduation/screenshots`](docs/graduation/screenshots) |
-| Product specification | [`DeepSprout.md`](DeepSprout.md) |
+| Product specification | [`docs/DeepSprout.md`](docs/DeepSprout.md) |
 
 ## 🤝 Contributing and license
 
-Start with [`DeepSprout.md`](DeepSprout.md), then [`AGENTS.md`](AGENTS.md), [`DESIGN.md`](DESIGN.md) and the [documentation map](docs/README.md). Keep changes scoped, add evidence for any cross-workspace effect, and preserve Azm’s approved artwork. Open an issue or pull request with the affected route, the expected behaviour and the test result.
+Start with [`docs/DeepSprout.md`](docs/DeepSprout.md), then [`AGENTS.md`](AGENTS.md), [`DESIGN.md`](DESIGN.md) and the [documentation map](docs/README.md). Keep changes scoped, add evidence for any cross-workspace effect, and preserve Azm’s approved artwork. Open an issue or pull request with the affected route, the expected behaviour and the test result.
 
 There is no repository-level `LICENSE` file. The root `package.json` has an `ISC` metadata field, but that alone is not a verified license for all source and artwork. Ask the repository owner before reusing or redistributing assets outside the project.
 
